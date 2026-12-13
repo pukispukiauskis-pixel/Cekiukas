@@ -391,7 +391,6 @@ class ClaudeAiProvider(
         val payload = buildJsonObject {
             put("model", modelId)
             put("max_tokens", 4096)
-            put("temperature", 0.1)
             put("system", prompt.systemPrompt)
             put("messages", buildJsonArray {
                 add(buildJsonObject {
