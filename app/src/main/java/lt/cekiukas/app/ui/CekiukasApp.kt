@@ -178,19 +178,23 @@ fun CekiukasApp(viewModel: CekiukasViewModel) {
                         receipts = allReceipts,
                         pinnedProducts = settings.pinnedShelfProducts,
                         accumulatedDeposit = settings.accumulatedDeposit,
+                        onReturnDeposit = { returned ->
+                            viewModel.returnDepositAmount(returned)
+                            showToast("Grąžinta taros: ${lt.cekiukas.app.util.Formatters.formatEur(returned)}")
+                        },
                         onResetDeposit = {
                             viewModel.resetAccumulatedDeposit()
-                            showToast("Taros suma nunulinta!")
+                            showToast("Taros likutis nurašytas (0,00 €)")
                         },
                         onTogglePin = viewModel::togglePinnedShelfProduct,
-                        onUpdateItemGenericName = { itemId, newGeneric ->
-                            viewModel.updateItemGenericName(itemId, newGeneric) {
-                                showToast("Priskirta grupei: $newGeneric")
+                        onUpdateItemSpecificName = { itemId, newSpecific ->
+                            viewModel.updateItemSpecificName(itemId, newSpecific) {
+                                showToast("Priskirta prekei: $newSpecific")
                             }
                         },
-                        onUpdateItemsGenericName = { itemIds, newGeneric ->
-                            viewModel.updateItemsGenericName(itemIds, newGeneric) {
-                                showToast("Sujungta į grupę: $newGeneric")
+                        onUpdateItemsSpecificName = { itemIds, newSpecific ->
+                            viewModel.updateItemsSpecificName(itemIds, newSpecific) {
+                                showToast("Sujungta į: $newSpecific")
                             }
                         }
                     )

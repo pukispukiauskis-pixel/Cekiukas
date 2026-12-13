@@ -27,6 +27,7 @@ data class ParsedReceiptItem(
     val category: String? = null,
     val subcategory: String? = null,
     val genericName: String? = null,
+    val specificName: String? = null,
     val packageSize: Double? = null,
     val baseUnit: String? = null
 )
@@ -56,6 +57,7 @@ data class ReceiptItemDraft(
     val category: String = CategoryCatalog.MAISTAS,
     val subcategory: String = "Kita (maistas)",
     val genericName: String? = null,
+    val specificName: String? = null,
     val packageSize: Double? = null,
     val baseUnit: String? = null,
     val normalizedPrice: Double? = null,

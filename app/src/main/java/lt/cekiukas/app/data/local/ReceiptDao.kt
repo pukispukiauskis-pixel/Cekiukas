@@ -68,6 +68,12 @@ interface ReceiptDao {
     @Query("UPDATE receipt_items SET genericName = :genericName WHERE id IN (:itemIds)")
     suspend fun updateItemsGenericName(itemIds: List<Long>, genericName: String)
 
+    @Query("UPDATE receipt_items SET specificName = :specificName WHERE id = :itemId")
+    suspend fun updateItemSpecificName(itemId: Long, specificName: String)
+
+    @Query("UPDATE receipt_items SET specificName = :specificName WHERE id IN (:itemIds)")
+    suspend fun updateItemsSpecificName(itemIds: List<Long>, specificName: String)
+
     @Query("UPDATE receipt_items SET category = :newName WHERE category = :oldName")
     suspend fun renameItemCategory(oldName: String, newName: String)
 

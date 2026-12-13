@@ -5,6 +5,7 @@ import kotlin.math.roundToInt
 
 data class NormalizedProductInfo(
     val genericName: String,
+    val specificName: String,
     val packageSize: Double?,
     val baseUnit: String?,
     val normalizedPrice: Double,
@@ -88,6 +89,54 @@ object ProductPriceNormalizer {
     private val weightGRegex = Regex("""(\d+(?:[.,]\d+)?)\s*(g|gr)\b""", RegexOption.IGNORE_CASE)
     private val weightKgRegex = Regex("""(\d+(?:[.,]\d+)?)\s*(kg)\b""", RegexOption.IGNORE_CASE)
     private val countVntRegex = Regex("""(\d+)\s*(vnt\.?|pcs|pak\.?)\b""", RegexOption.IGNORE_CASE)
+    private val quantityStripRegex = Regex(
+        """\b\d+(?:[.,]\d+)?\s*(ml|l|ltr|kg|g|gr|vnt\.?|pcs|pak\.?)\b""",
+        RegexOption.IGNORE_CASE
+    )
+    private val packCodeStripRegex = Regex(
+        """\b(sk\.?|skard\.?|pet|stikl\.?|but\.?|pak\.?|dėž\.?|dez\.?)\b""",
+        RegexOption.IGNORE_CASE
+    )
+
+    /**
+     * Išvalo seną čekio prekės pavadinimą į tvarkingą konkretų pavadinimą (gamintojas + rūšis),
+     * pašalindamas svorį/tūrį/pakuotės trumpinius ir perteklinį didžiųjų raidžių rašymą.
+     */
+    fun inferSpecificName(rawName: String): String {
+        val trimmed = rawName.trim()
+        if (trimmed.isBlank()) return "Prekė"
+
+        var s = trimmed
+            .replace(quantityStripRegex, " ")
+            .replace(packCodeStripRegex, " ")
+            .replace(Regex("""(\d+)\.(\d+)\s*%"""), "$1,$2%")
+            .replace(Regex("""[,;:/]+$"""), "")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+
+        if (s.length < 2) s = trimmed
+
+        // Jei pavadinimas užrašytas DIDŽIOSIOMIS RAIDĖMIS, paverčiame tvarkingu stiliumi
+        val letters = s.filter { it.isLetter() }
+        val mostlyUpper = letters.length >= 3 && letters.count { it.isUpperCase() } >= (letters.length * 0.75)
+        if (mostlyUpper) {
+            val ltLocale = Locale.forLanguageTag("lt-LT")
+            s = s.lowercase(ltLocale)
+                .replaceFirstChar { it.titlecase(ltLocale) }
+        } else {
+            val ltLocale = Locale.forLanguageTag("lt-LT")
+            s = s.replaceFirstChar { if (it.isLowerCase()) it.titlecase(ltLocale) else it.toString() }
+        }
+
+        // Suvienodiname dažniausius sutrumpinimus pradžioje
+        s = s.replace(Regex("""^Pien\.\s+""", RegexOption.IGNORE_CASE), "Pienas ")
+            .replace(Regex("""^Sviest\.\s+""", RegexOption.IGNORE_CASE), "Sviestas ")
+            .replace(Regex("""^Kiauš\.\s+""", RegexOption.IGNORE_CASE), "Kiaušiniai ")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+
+        return s.ifBlank { trimmed }
+    }
 
     fun inferGenericName(rawName: String): String {
         val cleaned = rawName.trim()
@@ -153,11 +202,13 @@ object ProductPriceNormalizer {
         linePrice: Double,
         quantity: Double,
         storedGenericName: String? = null,
+        storedSpecificName: String? = null,
         storedPackageSize: Double? = null,
         storedBaseUnit: String? = null,
         storedNormalizedPrice: Double? = null
     ): NormalizedProductInfo {
         val generic = storedGenericName?.trim()?.takeIf { it.isNotBlank() } ?: inferGenericName(rawName)
+        val specific = storedSpecificName?.trim()?.takeIf { it.isNotBlank() } ?: inferSpecificName(rawName)
         val safeQty = if (quantity > 0.0) quantity else 1.0
         val packPrice = round2((linePrice / safeQty).coerceAtLeast(0.0))
 
@@ -204,6 +255,7 @@ object ProductPriceNormalizer {
         val finalNorm = storedNormalizedPrice?.takeIf { it > 0.0 } ?: computedNorm
         return NormalizedProductInfo(
             genericName = generic,
+            specificName = specific,
             packageSize = pkgSize,
             baseUnit = unit,
             normalizedPrice = finalNorm,

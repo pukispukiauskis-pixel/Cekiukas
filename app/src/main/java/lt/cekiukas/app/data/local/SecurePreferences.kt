@@ -250,6 +250,14 @@ class SecurePreferences(context: Context) {
         _settingsFlow.value = _settingsFlow.value.copy(accumulatedDeposit = next)
     }
 
+    fun subtractAccumulatedDeposit(returnedAmount: Double) {
+        if (returnedAmount <= 0.0) return
+        val raw = (_settingsFlow.value.accumulatedDeposit - returnedAmount).coerceAtLeast(0.0)
+        val next = (raw * 100.0).roundToInt() / 100.0
+        prefs.edit().putString(KEY_ACCUMULATED_DEPOSIT, BigDecimal.valueOf(next).setScale(2, RoundingMode.HALF_UP).toPlainString()).apply()
+        _settingsFlow.value = _settingsFlow.value.copy(accumulatedDeposit = next)
+    }
+
     fun resetAccumulatedDeposit() {
         prefs.edit().putString(KEY_ACCUMULATED_DEPOSIT, "0.00").apply()
         _settingsFlow.value = _settingsFlow.value.copy(accumulatedDeposit = 0.0)

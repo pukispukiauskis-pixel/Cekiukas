@@ -24,16 +24,19 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.MergeType
 import androidx.compose.material.icons.filled.Recycling
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -134,10 +137,11 @@ fun ShelfScreen(
     receipts: List<ReceiptWithItems>,
     pinnedProducts: Set<String>,
     accumulatedDeposit: Double,
+    onReturnDeposit: (Double) -> Unit,
     onResetDeposit: () -> Unit,
     onTogglePin: (String) -> Unit,
-    onUpdateItemGenericName: (itemId: Long, newGenericName: String) -> Unit,
-    onUpdateItemsGenericName: (itemIds: List<Long>, newGenericName: String) -> Unit,
+    onUpdateItemSpecificName: (itemId: Long, newSpecificName: String) -> Unit,
+    onUpdateItemsSpecificName: (itemIds: List<Long>, newSpecificName: String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
@@ -145,6 +149,7 @@ fun ShelfScreen(
     var activeFilter by rememberSaveable { mutableStateOf(ShelfFilter.ALL) }
     var selectedGroupName by rememberSaveable { mutableStateOf<String?>(null) }
     var viewingWarrantyImagePath by remember { mutableStateOf<String?>(null) }
+    var showDepositReturnDialog by remember { mutableStateOf(false) }
 
     val warrantyReceipts = remember(receipts) {
         receipts.filter { it.receipt.isWarranty }.sortedByDescending { it.receipt.dateIso }
@@ -169,9 +174,9 @@ fun ShelfScreen(
             existingGroupNames = allGenericNames,
             onBack = { selectedGroupName = null },
             onTogglePin = { onTogglePin(selectedGroup.genericName) },
-            onUpdateItemGenericName = onUpdateItemGenericName,
-            onUpdateItemsGenericName = { ids, newName ->
-                onUpdateItemsGenericName(ids, newName)
+            onUpdateItemSpecificName = onUpdateItemSpecificName,
+            onUpdateItemsSpecificName = { ids, newName ->
+                onUpdateItemsSpecificName(ids, newName)
                 selectedGroupName = newName
             },
             modifier = modifier
@@ -243,7 +248,7 @@ fun ShelfScreen(
                     if (accumulatedDeposit > 0.0) {
                         Spacer(modifier = Modifier.width(8.dp))
                         OutlinedButton(
-                            onClick = onResetDeposit,
+                            onClick = { showDepositReturnDialog = true },
                             shape = RoundedCornerShape(12.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                         ) {
@@ -408,6 +413,21 @@ fun ShelfScreen(
                 )
             }
         }
+    }
+
+    if (showDepositReturnDialog) {
+        DepositReturnDialog(
+            accumulatedDeposit = accumulatedDeposit,
+            onConfirmReturn = { amount ->
+                onReturnDeposit(amount)
+                showDepositReturnDialog = false
+            },
+            onWriteOffZero = {
+                onResetDeposit()
+                showDepositReturnDialog = false
+            },
+            onDismiss = { showDepositReturnDialog = false }
+        )
     }
 
     viewingWarrantyImagePath?.let { path ->
@@ -679,14 +699,15 @@ private fun ShelfDetailScreen(
     existingGroupNames: List<String>,
     onBack: () -> Unit,
     onTogglePin: () -> Unit,
-    onUpdateItemGenericName: (itemId: Long, newGenericName: String) -> Unit,
-    onUpdateItemsGenericName: (itemIds: List<Long>, newGenericName: String) -> Unit,
+    onUpdateItemSpecificName: (itemId: Long, newSpecificName: String) -> Unit,
+    onUpdateItemsSpecificName: (itemIds: List<Long>, newSpecificName: String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
     var selectedRange by rememberSaveable { mutableStateOf(ShelfChartRange.ALL) }
     var priceMode by rememberSaveable { mutableStateOf(ShelfPriceMode.PER_UNIT) }
     var editingPoint by remember { mutableStateOf<ShelfPurchasePoint?>(null) }
+    var showMergeGroupDialog by remember { mutableStateOf(false) }
 
     val filteredPoints = remember(group.purchases, selectedRange) {
         val today = LocalDate.now()
@@ -755,6 +776,13 @@ private fun ShelfDetailScreen(
                         text = "${group.purchaseCount} ${strings.shelfPurchasesWord}",
                         style = MaterialTheme.typography.bodySmall,
                         color = ForestColors.TextSecondary
+                    )
+                }
+                IconButton(onClick = { showMergeGroupDialog = true }) {
+                    Icon(
+                        imageVector = Icons.Default.MergeType,
+                        contentDescription = "Sujungti su kita preke",
+                        tint = ForestColors.Mint
                     )
                 }
                 IconButton(onClick = onTogglePin) {
@@ -1020,17 +1048,42 @@ private fun ShelfDetailScreen(
         EditGenericNameDialog(
             point = target,
             groupSize = group.purchases.size,
+            defaultApplyToAll = false,
             suggestions = existingGroupNames.filter { it != target.genericName }.take(10),
             onDismiss = { editingPoint = null },
             onSave = { newName, applyToAll ->
                 if (applyToAll) {
-                    onUpdateItemsGenericName(group.purchases.map { it.itemId }, newName)
+                    onUpdateItemsSpecificName(group.purchases.map { it.itemId }, newName)
                 } else {
-                    onUpdateItemGenericName(target.itemId, newName)
+                    onUpdateItemSpecificName(target.itemId, newName)
                 }
                 editingPoint = null
             }
         )
+    }
+
+    if (showMergeGroupDialog) {
+        val representative = group.purchases.lastOrNull()
+        if (representative != null) {
+            EditGenericNameDialog(
+                point = representative,
+                groupSize = group.purchases.size,
+                defaultApplyToAll = true,
+                dialogTitle = "Sujungti su kita preke / pervadinti",
+                suggestions = existingGroupNames.filter { it != group.genericName }.take(12),
+                onDismiss = { showMergeGroupDialog = false },
+                onSave = { newName, applyToAll ->
+                    if (applyToAll) {
+                        onUpdateItemsSpecificName(group.purchases.map { it.itemId }, newName)
+                    } else {
+                        onUpdateItemSpecificName(representative.itemId, newName)
+                    }
+                    showMergeGroupDialog = false
+                }
+            )
+        } else {
+            showMergeGroupDialog = false
+        }
     }
 }
 
@@ -1277,17 +1330,19 @@ private fun InteractivePriceLineChart(
 private fun EditGenericNameDialog(
     point: ShelfPurchasePoint,
     groupSize: Int,
+    defaultApplyToAll: Boolean = false,
+    dialogTitle: String? = null,
     suggestions: List<String>,
     onDismiss: () -> Unit,
     onSave: (newName: String, applyToAllInGroup: Boolean) -> Unit
 ) {
     val strings = LocalAppStrings.current
-    var input by remember(point.itemId) { mutableStateOf(point.genericName) }
-    var applyToAll by remember(point.itemId) { mutableStateOf(false) }
+    var input by remember(point.itemId, defaultApplyToAll) { mutableStateOf(point.genericName) }
+    var applyToAll by remember(point.itemId, defaultApplyToAll) { mutableStateOf(defaultApplyToAll) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(strings.shelfEditGenericTitle) },
+        title = { Text(dialogTitle ?: strings.shelfEditGenericTitle) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
@@ -1298,7 +1353,7 @@ private fun EditGenericNameDialog(
                 OutlinedTextField(
                     value = input,
                     onValueChange = { input = it },
-                    label = { Text(strings.shelfEditGenericHint) },
+                    label = { Text("Konkretus prekės pavadinimas (gamintojas + rūšis)") },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -1360,6 +1415,119 @@ private fun EditGenericNameDialog(
     )
 }
 
+@Composable
+private fun DepositReturnDialog(
+    accumulatedDeposit: Double,
+    onConfirmReturn: (Double) -> Unit,
+    onWriteOffZero: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val strings = LocalAppStrings.current
+    val bottleCount = (accumulatedDeposit / 0.10).roundToInt().coerceAtLeast(0)
+    var amountInput by remember(accumulatedDeposit) {
+        mutableStateOf(Formatters.formatPriceInput(accumulatedDeposit))
+    }
+
+    val parsedAmount = (Formatters.parseDecimalInput(amountInput) ?: 0.0).coerceAtLeast(0.0)
+    val remainingAfter = ((accumulatedDeposit - parsedAmount).coerceAtLeast(0.0) * 100.0).roundToInt() / 100.0
+
+    fun adjustBy(delta: Double) {
+        val next = ((parsedAmount + delta).coerceIn(0.0, accumulatedDeposit) * 100.0).roundToInt() / 100.0
+        amountInput = Formatters.formatPriceInput(next)
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Taros grąžinimas") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Sukaupta: ${Formatters.formatEur(accumulatedDeposit)} ($bottleCount vnt.)",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = ForestColors.Mint
+                )
+
+                OutlinedTextField(
+                    value = amountInput,
+                    onValueChange = { amountInput = it },
+                    label = { Text("Grąžinta suma (€)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { adjustBy(-0.10) },
+                        enabled = parsedAmount > 0.0,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("-0,10 €", color = ForestColors.TextPrimary, fontWeight = FontWeight.SemiBold)
+                    }
+                    OutlinedButton(
+                        onClick = { adjustBy(+0.10) },
+                        enabled = parsedAmount < accumulatedDeposit,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("+0,10 €", color = ForestColors.TextPrimary, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+
+                Text(
+                    text = "Liks namie: ${Formatters.formatEur(remainingAfter)}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = ForestColors.TextPrimary
+                )
+
+                HorizontalDivider(color = ForestColors.CardBorder)
+
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    TextButton(
+                        onClick = onWriteOffZero,
+                        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = "Nurašyti likutį (0,00 €)",
+                            color = ForestColors.Coral,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Text(
+                        text = "Jei dalis taros pasimetė ar sulūžo – nustato realų likutį į 0,00 €.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ForestColors.TextSecondary
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { if (parsedAmount > 0.0) onConfirmReturn(parsedAmount) },
+                enabled = parsedAmount > 0.0,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = ForestColors.Mint,
+                    contentColor = ForestColors.OnAccent
+                )
+            ) {
+                Text("Patvirtinti grąžinimą", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(strings.cancel)
+            }
+        }
+    )
+}
+
 // ---------- Grupavimas ir formatavimas ----------
 
 private fun buildShelfGroups(
@@ -1380,6 +1548,7 @@ private fun buildShelfGroups(
                 linePrice = item.price,
                 quantity = qty,
                 storedGenericName = item.genericName,
+                storedSpecificName = item.specificName,
                 storedPackageSize = item.packageSize,
                 storedBaseUnit = item.baseUnit,
                 storedNormalizedPrice = item.normalizedPrice
@@ -1390,7 +1559,7 @@ private fun buildShelfGroups(
                 dateIso = receipt.dateIso,
                 storeName = receipt.storeName,
                 rawName = item.name.trim(),
-                genericName = info.genericName,
+                genericName = info.specificName,
                 packPrice = packPrice,
                 normalizedPrice = info.normalizedPrice,
                 displayUnitLabel = info.displayUnitLabel,

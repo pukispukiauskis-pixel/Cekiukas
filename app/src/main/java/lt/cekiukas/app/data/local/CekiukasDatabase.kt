@@ -19,7 +19,7 @@ import lt.cekiukas.app.data.model.CategoryCatalog
         InflationItemEntity::class,
         PendingReceiptEntity::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = false
 )
 abstract class CekiukasDatabase : RoomDatabase() {
@@ -167,6 +167,16 @@ abstract class CekiukasDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v7 -> v8: prideda neprivalomą `specificName` stulpelį `receipt_items` lentelėje,
+         * kad „Lentyna“ galėtų grupuoti kainų kreives pagal konkrečią prekę (gamintojas + rūšis).
+         */
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `receipt_items` ADD COLUMN `specificName` TEXT")
+            }
+        }
+
         fun getInstance(context: Context): CekiukasDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -180,7 +190,8 @@ abstract class CekiukasDatabase : RoomDatabase() {
                         MIGRATION_3_4,
                         MIGRATION_4_5,
                         MIGRATION_5_6,
-                        MIGRATION_6_7
+                        MIGRATION_6_7,
+                        MIGRATION_7_8
                     )
                     .build()
                     .also { INSTANCE = it }

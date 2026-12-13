@@ -54,6 +54,7 @@ data class ReceiptItemEntity(
     val category: String,
     val subcategory: String,
     val genericName: String? = null,
+    val specificName: String? = null,
     val packageSize: Double? = null,
     val baseUnit: String? = null,
     val normalizedPrice: Double? = null

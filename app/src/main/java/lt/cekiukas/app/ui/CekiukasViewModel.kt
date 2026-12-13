@@ -926,6 +926,7 @@ class CekiukasViewModel(
     fun setNotifyLimitThreshold(enabled: Boolean) = securePreferences.setNotifyLimitThreshold(enabled)
     fun setNotifyWeeklyReminder(enabled: Boolean) = securePreferences.setNotifyWeeklyReminder(enabled)
     fun setReserveRecurringBills(enabled: Boolean) = securePreferences.setReserveRecurringBills(enabled)
+    fun returnDepositAmount(amount: Double) = securePreferences.subtractAccumulatedDeposit(amount)
     fun resetAccumulatedDeposit() = securePreferences.resetAccumulatedDeposit()
 
     fun saveCategoryLimits(
@@ -1011,6 +1012,20 @@ class CekiukasViewModel(
         }
     }
 
+    fun updateItemSpecificName(itemId: Long, newSpecificName: String, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            repository.updateItemSpecificName(itemId, newSpecificName)
+            onDone()
+        }
+    }
+
+    fun updateItemsSpecificName(itemIds: List<Long>, newSpecificName: String, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            repository.updateItemsSpecificName(itemIds, newSpecificName)
+            onDone()
+        }
+    }
+
     // ---------- Pajamos ----------
 
     fun addIncome(title: String, amount: Double, dateIso: String, onDone: () -> Unit = {}) {
@@ -1087,11 +1102,13 @@ class CekiukasViewModel(
                                 linePrice = withRule.price,
                                 quantity = withRule.quantity,
                                 storedGenericName = withRule.genericName,
+                                storedSpecificName = withRule.specificName,
                                 storedPackageSize = withRule.packageSize,
                                 storedBaseUnit = withRule.baseUnit,
                                 storedNormalizedPrice = withRule.normalizedPrice
                             )
-                            val avg = avgPriceByGeneric[resolved.genericName.lowercase()]
+                            val avg = avgPriceByGeneric[resolved.specificName.lowercase()]
+                                ?: avgPriceByGeneric[resolved.genericName.lowercase()]
                             val spikePct = if (avg != null && avg > 0.0) {
                                 val pct = ((resolved.normalizedPrice - avg) / avg) * 100.0
                                 if (pct > 15.0) pct.roundToInt() else null
@@ -1137,11 +1154,12 @@ class CekiukasViewModel(
                     linePrice = item.price,
                     quantity = item.quantity,
                     storedGenericName = item.genericName,
+                    storedSpecificName = item.specificName,
                     storedPackageSize = item.packageSize,
                     storedBaseUnit = item.baseUnit,
                     storedNormalizedPrice = item.normalizedPrice
                 )
-                grouped.getOrPut(resolved.genericName.lowercase()) { mutableListOf() }
+                grouped.getOrPut(resolved.specificName.lowercase()) { mutableListOf() }
                     .add(resolved.normalizedPrice)
             }
         }
@@ -1202,6 +1220,7 @@ class CekiukasViewModel(
                                     linePrice = draftItem.price,
                                     quantity = draftItem.quantity,
                                     storedGenericName = draftItem.genericName,
+                                    storedSpecificName = draftItem.specificName,
                                     storedPackageSize = draftItem.packageSize,
                                     storedBaseUnit = draftItem.baseUnit,
                                     storedNormalizedPrice = draftItem.normalizedPrice
@@ -1213,6 +1232,7 @@ class CekiukasViewModel(
                                     category = cat,
                                     subcategory = sub,
                                     genericName = resolved.genericName,
+                                    specificName = resolved.specificName,
                                     packageSize = resolved.packageSize,
                                     baseUnit = resolved.baseUnit,
                                     normalizedPrice = resolved.normalizedPrice
@@ -1310,6 +1330,7 @@ class CekiukasViewModel(
                     category = CategoryCatalog.normalizeCategory(item.category),
                     subcategory = item.subcategory,
                     genericName = item.genericName,
+                    specificName = item.specificName,
                     packageSize = item.packageSize,
                     baseUnit = item.baseUnit,
                     normalizedPrice = item.normalizedPrice
@@ -1437,6 +1458,7 @@ class CekiukasViewModel(
                         linePrice = cleanPrice,
                         quantity = cleanQty,
                         storedGenericName = item.genericName,
+                        storedSpecificName = item.specificName,
                         storedPackageSize = item.packageSize,
                         storedBaseUnit = item.baseUnit,
                         storedNormalizedPrice = item.normalizedPrice
@@ -1450,6 +1472,7 @@ class CekiukasViewModel(
                             CategoryCatalog.defaultSubcategoryFor(normalizedCat)
                         },
                         genericName = resolved.genericName,
+                        specificName = resolved.specificName,
                         packageSize = resolved.packageSize,
                         baseUnit = resolved.baseUnit,
                         normalizedPrice = resolved.normalizedPrice

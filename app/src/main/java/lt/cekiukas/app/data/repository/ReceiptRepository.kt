@@ -271,6 +271,20 @@ class ReceiptRepository(
         }
     }
 
+    suspend fun updateItemSpecificName(itemId: Long, newSpecificName: String) {
+        val cleaned = newSpecificName.trim()
+        if (cleaned.isNotBlank()) {
+            receiptDao.updateItemSpecificName(itemId, cleaned)
+        }
+    }
+
+    suspend fun updateItemsSpecificName(itemIds: List<Long>, newSpecificName: String) {
+        val cleaned = newSpecificName.trim()
+        if (cleaned.isNotBlank() && itemIds.isNotEmpty()) {
+            receiptDao.updateItemsSpecificName(itemIds, cleaned)
+        }
+    }
+
     suspend fun recategorizeAllItemsByDictionary(): Int = withContext(Dispatchers.IO) {
         val rulesByKey = categoryRuleDao.getAll().associateBy { it.normalizedName }
         val items = receiptDao.getAllItems()

@@ -178,11 +178,12 @@ class GeminiReceiptService(
 
         val userPrompt = """
             Nuskaityk čekį į minified JSON:
-            {"storeName":"","date":"YYYY-MM-DD","totalAmount":0.0,"discountSaved":0.0,"loyaltyUsed":0.0,"loyaltyEarned":0.0,"depositAmount":0.0,"category":"Maistas","items":[{"name":"","price":0.0,"unitPrice":0.0,"quantity":1.0,"category":"Maistas","subcategory":"","genericName":"","packageSize":1.0,"baseUnit":"vnt"}]}
+            {"storeName":"","date":"YYYY-MM-DD","totalAmount":0.0,"discountSaved":0.0,"loyaltyUsed":0.0,"loyaltyEarned":0.0,"depositAmount":0.0,"category":"Maistas","items":[{"name":"","price":0.0,"unitPrice":0.0,"quantity":1.0,"category":"Maistas","subcategory":"","specificName":"","genericName":"","packageSize":1.0,"baseUnit":"vnt"}]}
             $multiPartNote- `totalAmount`: faktiškai sumokėta EUR (po nuolaidų/lojalumo). `discountSaved`, `loyaltyUsed`, `loyaltyEarned`: EUR (0 jei nėra).
             - `depositAmount`: taros/užstato suma EUR (0,10 € eilutės); taros NEĮTRAUK į `items`.
             - Prekės nuolaidą atimk iš jos `price` (be neigiamų eilučių). `unitPrice` = price / quantity. `date`: YYYY-MM-DD (atsarginė: $today).
-            - `genericName`: bendrinis produktas be gamintojo/svorio (pvz. „Pienas“, „Kiaušiniai“). `packageSize` + `baseUnit` (`"kg"`, `"l"`, `"vnt"`).
+            - `specificName`: švarus suvienodintas konkrečios prekės pavadinimas su gamintoju ir rūšimi BE parduotuvės sutrumpinimų, svorio/tūrio/kiekio (pvz. „ALUS KALNAPILIS ORIGINAL 5% 0.5L SK.“ -> „Kalnapilis Original“, „ŠVYTURYS EKSTRA 0.568L“ -> „Švyturys Ekstra“, „PIENAS DVARO 2.5% 1L“ / „Dvaro pienas 2,5% 0,9l“ -> „Dvaro pienas 2,5%“, „KIAUŠINIAI RIMI M 10VNT“ -> „Rimi kiaušiniai M“).
+            - `genericName`: bendras produktas (pvz. „Pienas“, „Alus“, „Kiaušiniai“). `packageSize` + `baseUnit` (`"kg"`, `"l"`, `"vnt"`).
         """.trimIndent()
 
         return ReceiptPromptBundle(systemPrompt = systemPrompt, userPrompt = userPrompt)
@@ -321,6 +322,7 @@ class GeminiReceiptService(
                 linePrice = cleanPrice,
                 quantity = qty,
                 storedGenericName = item.genericName,
+                storedSpecificName = item.specificName,
                 storedPackageSize = item.packageSize,
                 storedBaseUnit = item.baseUnit
             )
@@ -331,6 +333,7 @@ class GeminiReceiptService(
                 category = normalizedCategory,
                 subcategory = normalizedSubcategory,
                 genericName = normalized.genericName,
+                specificName = normalized.specificName,
                 packageSize = normalized.packageSize,
                 baseUnit = normalized.baseUnit,
                 normalizedPrice = normalized.normalizedPrice
