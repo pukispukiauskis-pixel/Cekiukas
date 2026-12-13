@@ -338,16 +338,16 @@ class ClaudeAiProvider(
     ): RawAiResponse {
         var attempt = callMessages(PRIMARY_MODEL, prepared, prompt, apiKey)
 
-        // Jei 404 ar 529 -> tyliai pakartojame su claude-3-5-sonnet-latest
-        if (attempt is RawAiResponse.HttpError && (attempt.code == 404 || attempt.code == 529)) {
+        // Jei 404, 529 ar 503 -> tyliai pakartojame su atsarginiu modeliu (claude-sonnet-5-5)
+        if (attempt is RawAiResponse.HttpError && (attempt.code == 404 || attempt.code == 529 || attempt.code == 503)) {
             onProgress(RETRY_PROGRESS_MSG)
-            if (attempt.code == 529) delay(RETRY_DELAY_MS)
+            if (attempt.code != 404) delay(RETRY_DELAY_MS)
             attempt = callMessages(FALLBACK_MODEL, prepared, prompt, apiKey)
         } else if (attempt.isRetryableLoadIssue()) {
             onProgress(RETRY_PROGRESS_MSG)
             delay(RETRY_DELAY_MS)
             attempt = callMessages(PRIMARY_MODEL, prepared, prompt, apiKey)
-            if (attempt is RawAiResponse.HttpError && (attempt.code == 404 || attempt.code == 529)) {
+            if (attempt is RawAiResponse.HttpError && (attempt.code == 404 || attempt.code == 529 || attempt.code == 503)) {
                 attempt = callMessages(FALLBACK_MODEL, prepared, prompt, apiKey)
             }
         }
@@ -431,7 +431,7 @@ class ClaudeAiProvider(
     }
 
     companion object {
-        private const val PRIMARY_MODEL = "claude-3-5-haiku-latest"
-        private const val FALLBACK_MODEL = "claude-3-5-sonnet-latest"
+        private const val PRIMARY_MODEL = "claude-haiku-5-5"
+        private const val FALLBACK_MODEL = "claude-sonnet-5-5"
     }
 }
