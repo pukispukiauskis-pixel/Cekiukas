@@ -1,7 +1,16 @@
 package lt.cekiukas.app.ui.screens
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,89 +23,243 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Inventory2
-import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import lt.cekiukas.app.data.local.ReceiptWithItems
-import lt.cekiukas.app.data.model.CategoryCatalog
+import lt.cekiukas.app.data.model.ProductPriceNormalizer
 import lt.cekiukas.app.ui.components.ForestCard
 import lt.cekiukas.app.ui.components.ScreenHeader
-import lt.cekiukas.app.ui.components.StoreBadge
 import lt.cekiukas.app.ui.theme.ForestColors
 import lt.cekiukas.app.ui.theme.LocalAppStrings
 import lt.cekiukas.app.util.Formatters
+import java.time.LocalDate
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
-private data class ShelfProduct(
-    val name: String,
-    val category: String,
-    val purchaseCount: Int,
-    val lastUnitPrice: Double,
-    val lastStore: String,
-    val lastDateIso: String
+private enum class ShelfFilter {
+    PINNED, FREQUENT, ALL
+}
+
+private enum class ShelfChartRange {
+    THREE_MONTHS, SIX_MONTHS, YEAR, ALL
+}
+
+private enum class ShelfPriceMode {
+    PER_UNIT, PER_PACK
+}
+
+private data class ShelfPurchasePoint(
+    val itemId: Long,
+    val date: LocalDate,
+    val dateIso: String,
+    val storeName: String,
+    val rawName: String,
+    val genericName: String,
+    val packPrice: Double,
+    val normalizedPrice: Double,
+    val displayUnitLabel: String,
+    val category: String
 )
 
-/** „Lentyna“ – karkasas 2-ajam etapui: kol kas rodo dažniausiai perkamas prekes. */
+private data class ShelfProductGroup(
+    val genericName: String,
+    val isPinned: Boolean,
+    val purchases: List<ShelfPurchasePoint>, // chronologiškai (seniausi -> naujausi)
+    val latestNormalizedPrice: Double,
+    val displayUnitLabel: String,
+    val changePercent: Double? // pokytis nuo pirmos (arba vidutinės) kainos
+) {
+    val purchaseCount: Int get() = purchases.size
+    val sparklineValues: List<Double> get() = purchases.takeLast(12).map { it.normalizedPrice }
+}
+
+/**
+ * „Lentyna“ – pasikartojančių prekių kainų kreivių statistika (nepriklausomai nuo gamintojo,
+ * su vieneto kainos suvienodinimu €/l, €/kg, €/10 vnt., €/vnt.).
+ */
 @Composable
 fun ShelfScreen(
     receipts: List<ReceiptWithItems>,
+    pinnedProducts: Set<String>,
+    onTogglePin: (String) -> Unit,
+    onUpdateItemGenericName: (itemId: Long, newGenericName: String) -> Unit,
+    onUpdateItemsGenericName: (itemIds: List<Long>, newGenericName: String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
-    val products = remember(receipts) { buildShelf(receipts) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var activeFilter by rememberSaveable { mutableStateOf(ShelfFilter.ALL) }
+    var selectedGroupName by rememberSaveable { mutableStateOf<String?>(null) }
+
+    val allGroups = remember(receipts, pinnedProducts) {
+        buildShelfGroups(receipts, pinnedProducts)
+    }
+
+    val allGenericNames = remember(allGroups) {
+        allGroups.map { it.genericName }
+    }
+
+    val selectedGroup = remember(allGroups, selectedGroupName) {
+        selectedGroupName?.let { name -> allGroups.firstOrNull { it.genericName == name } }
+    }
+
+    if (selectedGroup != null) {
+        BackHandler { selectedGroupName = null }
+        ShelfDetailScreen(
+            group = selectedGroup,
+            existingGroupNames = allGenericNames,
+            onBack = { selectedGroupName = null },
+            onTogglePin = { onTogglePin(selectedGroup.genericName) },
+            onUpdateItemGenericName = onUpdateItemGenericName,
+            onUpdateItemsGenericName = { ids, newName ->
+                onUpdateItemsGenericName(ids, newName)
+                selectedGroupName = newName
+            },
+            modifier = modifier
+        )
+        return
+    }
+
+    val filteredGroups = remember(allGroups, activeFilter, searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        allGroups.filter { group ->
+            val matchesFilter = when (activeFilter) {
+                ShelfFilter.PINNED -> group.isPinned
+                ShelfFilter.FREQUENT -> group.purchaseCount >= 2
+                ShelfFilter.ALL -> true
+            }
+            val matchesSearch = q.isEmpty() ||
+                group.genericName.lowercase().contains(q) ||
+                group.purchases.any { it.rawName.lowercase().contains(q) }
+            matchesFilter && matchesSearch
+        }
+    }
 
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
             .statusBarsPadding(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item {
+        item(key = "header") {
             ScreenHeader(
                 title = strings.shelfTitle,
                 subtitle = strings.shelfSubtitle
             )
         }
 
-        item {
-            ForestCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+        // Paieškos laukas
+        item(key = "search") {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = { Text(strings.shelfSearchPlaceholder) },
+                leadingIcon = {
                     Icon(
-                        imageVector = Icons.Default.Storefront,
+                        imageVector = Icons.Default.Search,
                         contentDescription = null,
-                        tint = ForestColors.Amber,
-                        modifier = Modifier.size(28.dp)
+                        tint = ForestColors.TextSecondary
                     )
-                    Spacer(modifier = Modifier.width(14.dp))
-                    Column(modifier = Modifier.weight(1f)) {
+                },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { searchQuery = "" }) {
+                            Icon(Icons.Default.Close, contentDescription = null)
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        // Greiti filtrai: Sekamos / Dažniausios / Visos
+        item(key = "filters") {
+            val pillShape = RoundedCornerShape(20.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(pillShape)
+                    .background(ForestColors.Card)
+                    .border(1.dp, ForestColors.CardBorder, pillShape)
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                listOf(
+                    ShelfFilter.PINNED to strings.shelfFilterPinned,
+                    ShelfFilter.FREQUENT to strings.shelfFilterFrequent,
+                    ShelfFilter.ALL to strings.shelfFilterAll
+                ).forEach { (filter, label) ->
+                    val isActive = activeFilter == filter
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(if (isActive) ForestColors.Mint else Color.Transparent)
+                            .clickable { activeFilter = filter }
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
                         Text(
-                            text = strings.shelfSoonTitle,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = ForestColors.TextPrimary
-                        )
-                        Text(
-                            text = strings.shelfSoonDesc,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = ForestColors.TextSecondary
+                            text = label,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                            color = if (isActive) ForestColors.OnAccent else ForestColors.TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
             }
         }
 
-        if (products.isEmpty()) {
-            item {
+        if (filteredGroups.isEmpty()) {
+            item(key = "empty") {
                 ForestCard(contentPadding = PaddingValues(24.dp)) {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
@@ -110,12 +273,18 @@ fun ShelfScreen(
                         )
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            text = strings.shelfEmptyTitle,
+                            text = if (allGroups.isEmpty()) strings.shelfEmptyTitle else strings.noSearchResultsTitle,
                             style = MaterialTheme.typography.titleMedium,
-                            color = ForestColors.TextPrimary
+                            color = ForestColors.TextPrimary,
+                            textAlign = TextAlign.Center
                         )
+                        Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = strings.shelfEmptyDesc,
+                            text = when {
+                                allGroups.isEmpty() -> strings.shelfEmptyDesc
+                                activeFilter == ShelfFilter.PINNED -> strings.shelfNoPinnedEmpty
+                                else -> strings.noSearchResultsSubtitle
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = ForestColors.TextSecondary,
                             textAlign = TextAlign.Center
@@ -124,81 +293,916 @@ fun ShelfScreen(
                 }
             }
         } else {
-            item {
-                Text(
-                    text = "Dažniausiai perkamos",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = ForestColors.TextPrimary,
-                    modifier = Modifier.padding(top = 4.dp)
+            items(filteredGroups, key = { it.genericName }) { group ->
+                ShelfProductCard(
+                    group = group,
+                    onClick = { selectedGroupName = group.genericName },
+                    onTogglePin = { onTogglePin(group.genericName) }
                 )
             }
-            items(products, key = { it.name.lowercase() }) { product ->
-                ForestCard(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        StoreBadge(
-                            name = product.name,
-                            size = 38.dp,
-                            color = CategoryCatalog.colorFor(product.category)
+        }
+    }
+}
+
+@Composable
+private fun ShelfProductCard(
+    group: ShelfProductGroup,
+    onClick: () -> Unit,
+    onTogglePin: () -> Unit
+) {
+    val strings = LocalAppStrings.current
+    val pct = group.changePercent
+    val trendColor = when {
+        pct == null -> ForestColors.Mint
+        pct > 0.5 -> ForestColors.Coral
+        pct < -0.5 -> ForestColors.Mint
+        else -> ForestColors.TextSecondary
+    }
+
+    ForestCard(
+        onClick = onClick,
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Kairė: pavadinimas, pirkimų skaičius ir sparkline
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = group.genericName,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = ForestColors.TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (group.isPinned) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Icon(
+                            imageVector = Icons.Filled.Star,
+                            contentDescription = null,
+                            tint = ForestColors.Amber,
+                            modifier = Modifier.size(15.dp)
                         )
-                        Spacer(modifier = Modifier.width(12.dp))
+                    }
+                }
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "${group.purchaseCount} ${strings.shelfPurchasesWord}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ForestColors.TextSecondary
+                )
+                if (group.sparklineValues.size >= 2) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    MiniSparkline(
+                        values = group.sparklineValues,
+                        lineColor = trendColor,
+                        modifier = Modifier
+                            .width(108.dp)
+                            .height(24.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.width(8.dp))
+
+            // Dešinė: paskutinė bazinė kaina ir % pokytis
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    text = formatUnitPrice(group.latestNormalizedPrice, group.displayUnitLabel),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = ForestColors.TextPrimary
+                )
+                if (pct != null) {
+                    val sign = if (pct > 0.0) "+" else ""
+                    val pctText = String.format(Locale.forLanguageTag("lt-LT"), "%s%.1f %%", sign, pct)
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = trendColor.copy(alpha = 0.14f)
+                    ) {
+                        Text(
+                            text = pctText,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = trendColor,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+            }
+
+            // Žvaigždutės mygtukas prisegimui
+            IconButton(
+                onClick = onTogglePin,
+                modifier = Modifier.size(36.dp)
+            ) {
+                Icon(
+                    imageVector = if (group.isPinned) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                    contentDescription = null,
+                    tint = if (group.isPinned) ForestColors.Amber else ForestColors.TextSecondary,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniSparkline(
+    values: List<Double>,
+    lineColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        if (values.size < 2) return@Canvas
+        val minVal = values.minOrNull() ?: 0.0
+        val maxVal = values.maxOrNull() ?: 1.0
+        val range = (maxVal - minVal).takeIf { it > 0.0001 } ?: 1.0
+        val padY = 3.dp.toPx()
+        val usableH = (size.height - padY * 2f).coerceAtLeast(1f)
+        val stepX = size.width / (values.size - 1).coerceAtLeast(1)
+
+        val path = Path()
+        values.forEachIndexed { i, v ->
+            val x = i * stepX
+            val y = size.height - padY - (((v - minVal) / range).toFloat() * usableH)
+            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        drawPath(
+            path = path,
+            color = lineColor,
+            style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+    }
+}
+
+// ---------- Detalus kainos kreivės ekranas ----------
+
+@Composable
+private fun ShelfDetailScreen(
+    group: ShelfProductGroup,
+    existingGroupNames: List<String>,
+    onBack: () -> Unit,
+    onTogglePin: () -> Unit,
+    onUpdateItemGenericName: (itemId: Long, newGenericName: String) -> Unit,
+    onUpdateItemsGenericName: (itemIds: List<Long>, newGenericName: String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val strings = LocalAppStrings.current
+    var selectedRange by rememberSaveable { mutableStateOf(ShelfChartRange.ALL) }
+    var priceMode by rememberSaveable { mutableStateOf(ShelfPriceMode.PER_UNIT) }
+    var editingPoint by remember { mutableStateOf<ShelfPurchasePoint?>(null) }
+
+    val filteredPoints = remember(group.purchases, selectedRange) {
+        val today = LocalDate.now()
+        val cutoff = when (selectedRange) {
+            ShelfChartRange.THREE_MONTHS -> today.minusMonths(3)
+            ShelfChartRange.SIX_MONTHS -> today.minusMonths(6)
+            ShelfChartRange.YEAR -> today.minusYears(1)
+            ShelfChartRange.ALL -> null
+        }
+        val list = if (cutoff == null) group.purchases else group.purchases.filter { !it.date.isBefore(cutoff) }
+        list.ifEmpty { group.purchases }
+    }
+
+    var selectedIndex by remember(filteredPoints) {
+        mutableStateOf((filteredPoints.size - 1).coerceAtLeast(0))
+    }
+    val safeSelectedIdx = selectedIndex.coerceIn(0, (filteredPoints.size - 1).coerceAtLeast(0))
+    val activePoint = filteredPoints.getOrNull(safeSelectedIdx)
+
+    val activeValues = remember(filteredPoints, priceMode) {
+        filteredPoints.map { pt ->
+            if (priceMode == ShelfPriceMode.PER_UNIT) pt.normalizedPrice else pt.packPrice
+        }
+    }
+    val activeUnit = if (priceMode == ShelfPriceMode.PER_UNIT) group.displayUnitLabel else "€"
+
+    val cheapestPoint = remember(filteredPoints, priceMode) {
+        filteredPoints.minByOrNull { if (priceMode == ShelfPriceMode.PER_UNIT) it.normalizedPrice else it.packPrice }
+    }
+    val expensivePoint = remember(filteredPoints, priceMode) {
+        filteredPoints.maxByOrNull { if (priceMode == ShelfPriceMode.PER_UNIT) it.normalizedPrice else it.packPrice }
+    }
+    val averageValue = remember(activeValues) {
+        if (activeValues.isEmpty()) 0.0 else activeValues.average()
+    }
+
+    LazyColumn(
+        modifier = modifier
+            .fillMaxSize()
+            .statusBarsPadding(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // Viršutinė juosta su atgal ir žvaigždute
+        item(key = "detail_top") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onBack) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = null,
+                        tint = ForestColors.TextPrimary
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = group.genericName,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = ForestColors.TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${group.purchaseCount} ${strings.shelfPurchasesWord}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ForestColors.TextSecondary
+                    )
+                }
+                IconButton(onClick = onTogglePin) {
+                    Icon(
+                        imageVector = if (group.isPinned) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                        contentDescription = null,
+                        tint = if (group.isPinned) ForestColors.Amber else ForestColors.TextSecondary
+                    )
+                }
+            }
+        }
+
+        // Laikotarpio piliulės: 3 mėn. / 6 mėn. / Metai / Viskas
+        item(key = "range_pills") {
+            val pillShape = RoundedCornerShape(20.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(pillShape)
+                    .background(ForestColors.Card)
+                    .border(1.dp, ForestColors.CardBorder, pillShape)
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                listOf(
+                    ShelfChartRange.THREE_MONTHS to strings.shelfRange3m,
+                    ShelfChartRange.SIX_MONTHS to strings.shelfRange6m,
+                    ShelfChartRange.YEAR to strings.shelfRangeYear,
+                    ShelfChartRange.ALL to strings.shelfRangeAll
+                ).forEach { (range, label) ->
+                    val isActive = selectedRange == range
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(if (isActive) ForestColors.Mint else Color.Transparent)
+                            .clickable { selectedRange = range }
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                            color = if (isActive) ForestColors.OnAccent else ForestColors.TextSecondary,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+
+        // Režimo perjungiklis: Už vienetą / Už pakuotę
+        item(key = "mode_toggle") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(
+                    ShelfPriceMode.PER_UNIT to strings.shelfModePerUnit,
+                    ShelfPriceMode.PER_PACK to strings.shelfModePerPack
+                ).forEach { (mode, label) ->
+                    val isActive = priceMode == mode
+                    val shape = RoundedCornerShape(14.dp)
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(shape)
+                            .background(if (isActive) ForestColors.AmberDark else ForestColors.Card)
+                            .border(
+                                1.dp,
+                                if (isActive) ForestColors.Amber else ForestColors.CardBorder,
+                                shape
+                            )
+                            .clickable { priceMode = mode }
+                            .padding(horizontal = 10.dp, vertical = 9.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                            color = if (isActive) ForestColors.TextPrimary else ForestColors.TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+
+        // Interaktyvus linijinis grafikas su pasirinkto taško info
+        item(key = "chart_card") {
+            ForestCard(contentPadding = PaddingValues(16.dp)) {
+                if (activePoint != null) {
+                    val activeVal = if (priceMode == ShelfPriceMode.PER_UNIT) activePoint.normalizedPrice else activePoint.packPrice
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = product.name,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = ForestColors.TextPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                text = "${Formatters.formatDateLt(activePoint.dateIso)} · ${activePoint.storeName}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = ForestColors.Mint,
+                                fontWeight = FontWeight.SemiBold
                             )
+                            Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = "Pirkta ${product.purchaseCount} k. · ${product.lastStore}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = ForestColors.TextSecondary,
-                                maxLines = 1,
+                                text = activePoint.rawName,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = ForestColors.TextPrimary,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Spacer(modifier = Modifier.width(8.dp))
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                text = formatUnitPrice(activeVal, activeUnit),
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = ForestColors.TextPrimary
+                            )
+                            if (priceMode == ShelfPriceMode.PER_UNIT && activePoint.displayUnitLabel != "€/vnt.") {
+                                Text(
+                                    text = Formatters.formatEur(activePoint.packPrice),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ForestColors.TextSecondary
+                                )
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(14.dp))
+                }
+
+                InteractivePriceLineChart(
+                    points = filteredPoints,
+                    values = activeValues,
+                    unitLabel = activeUnit,
+                    selectedIndex = safeSelectedIdx,
+                    onSelectIndex = { selectedIndex = it }
+                )
+
+                if (filteredPoints.size > 1) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = strings.shelfTapPointHint,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ForestColors.TextSecondary,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        }
+
+        // 3 statistikos kortelės: Pigiausia / Vidurkis / Brangiausia
+        item(key = "stat_cards") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                val cheapestVal = cheapestPoint?.let {
+                    if (priceMode == ShelfPriceMode.PER_UNIT) it.normalizedPrice else it.packPrice
+                } ?: 0.0
+                val expensiveVal = expensivePoint?.let {
+                    if (priceMode == ShelfPriceMode.PER_UNIT) it.normalizedPrice else it.packPrice
+                } ?: 0.0
+
+                StatMiniCard(
+                    label = strings.shelfCheapest,
+                    value = formatUnitPrice(cheapestVal, activeUnit),
+                    subtitle = cheapestPoint?.storeName.orEmpty(),
+                    valueColor = ForestColors.Mint,
+                    modifier = Modifier.weight(1f)
+                )
+                StatMiniCard(
+                    label = strings.shelfAverage,
+                    value = formatUnitPrice(averageValue, activeUnit),
+                    subtitle = "${filteredPoints.size} ${strings.shelfPurchasesWord}",
+                    valueColor = ForestColors.TextPrimary,
+                    modifier = Modifier.weight(1f)
+                )
+                StatMiniCard(
+                    label = strings.shelfMostExpensive,
+                    value = formatUnitPrice(expensiveVal, activeUnit),
+                    subtitle = expensivePoint?.storeName.orEmpty(),
+                    valueColor = ForestColors.Coral,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        // Chronologinis pirkimų sąrašas su rankiniu genericName koregavimu
+        item(key = "history_heading") {
+            Text(
+                text = strings.shelfHistoryHeading,
+                style = MaterialTheme.typography.titleSmall,
+                color = ForestColors.TextSecondary,
+                modifier = Modifier.padding(top = 4.dp)
+            )
+        }
+
+        val newestFirst = filteredPoints.asReversed()
+        items(newestFirst, key = { it.itemId }) { point ->
+            val shownPrice = if (priceMode == ShelfPriceMode.PER_UNIT) point.normalizedPrice else point.packPrice
+            ForestCard(
+                onClick = { editingPoint = point },
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = Formatters.formatEur(product.lastUnitPrice),
+                            text = point.rawName,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = ForestColors.TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${Formatters.formatDateLt(point.dateIso)} · ${point.storeName}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ForestColors.TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            text = formatUnitPrice(shownPrice, activeUnit),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             color = ForestColors.TextPrimary
                         )
+                        if (priceMode == ShelfPriceMode.PER_UNIT && point.displayUnitLabel != "€/vnt.") {
+                            Text(
+                                text = Formatters.formatEur(point.packPrice),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ForestColors.TextSecondary
+                            )
+                        }
                     }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Icon(
+                        imageVector = Icons.Default.Edit,
+                        contentDescription = null,
+                        tint = ForestColors.TextSecondary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+        }
+    }
+
+    editingPoint?.let { target ->
+        EditGenericNameDialog(
+            point = target,
+            groupSize = group.purchases.size,
+            suggestions = existingGroupNames.filter { it != target.genericName }.take(10),
+            onDismiss = { editingPoint = null },
+            onSave = { newName, applyToAll ->
+                if (applyToAll) {
+                    onUpdateItemsGenericName(group.purchases.map { it.itemId }, newName)
+                } else {
+                    onUpdateItemGenericName(target.itemId, newName)
+                }
+                editingPoint = null
+            }
+        )
+    }
+}
+
+@Composable
+private fun StatMiniCard(
+    label: String,
+    value: String,
+    subtitle: String,
+    valueColor: Color,
+    modifier: Modifier = Modifier
+) {
+    ForestCard(
+        modifier = modifier,
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = ForestColors.TextSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            color = valueColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        if (subtitle.isNotBlank()) {
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = ForestColors.TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun InteractivePriceLineChart(
+    points: List<ShelfPurchasePoint>,
+    values: List<Double>,
+    unitLabel: String,
+    selectedIndex: Int,
+    onSelectIndex: (Int) -> Unit
+) {
+    val gridColor = ForestColors.CardBorder
+    val lineColor = ForestColors.Mint
+    val selectedColor = ForestColors.Amber
+    val cardFillColor = ForestColors.Card
+
+    val minVal = values.minOrNull() ?: 0.0
+    val maxVal = values.maxOrNull() ?: 1.0
+    val padSpan = ((maxVal - minVal) * 0.15).coerceAtLeast(0.05)
+    val axisMin = (minVal - padSpan).coerceAtLeast(0.0)
+    val axisMax = maxVal + padSpan
+    val axisRange = (axisMax - axisMin).coerceAtLeast(0.01)
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(176.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Y ašies kainų etiketės
+            Column(
+                modifier = Modifier
+                    .width(56.dp)
+                    .height(168.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+                horizontalAlignment = Alignment.End
+            ) {
+                val midVal = (axisMin + axisMax) / 2.0
+                Text(
+                    text = formatCompactPrice(axisMax),
+                    fontSize = 10.sp,
+                    color = ForestColors.TextSecondary,
+                    maxLines = 1
+                )
+                Text(
+                    text = formatCompactPrice(midVal),
+                    fontSize = 10.sp,
+                    color = ForestColors.TextSecondary,
+                    maxLines = 1
+                )
+                Text(
+                    text = formatCompactPrice(axisMin),
+                    fontSize = 10.sp,
+                    color = ForestColors.TextSecondary,
+                    maxLines = 1
+                )
+            }
+
+            Spacer(modifier = Modifier.width(6.dp))
+
+            Canvas(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(168.dp)
+                    .pointerInput(values) {
+                        detectTapGestures { tapOffset ->
+                            if (values.isEmpty()) return@detectTapGestures
+                            val padX = 12.dp.toPx()
+                            val usableW = (size.width - padX * 2f).coerceAtLeast(1f)
+                            val closestIdx = if (values.size == 1) {
+                                0
+                            } else {
+                                values.indices.minByOrNull { idx ->
+                                    val px = padX + (idx.toFloat() / (values.size - 1)) * usableW
+                                    abs(tapOffset.x - px)
+                                } ?: 0
+                            }
+                            onSelectIndex(closestIdx)
+                        }
+                    }
+            ) {
+                val padX = 12.dp.toPx()
+                val padY = 12.dp.toPx()
+                val usableW = (size.width - padX * 2f).coerceAtLeast(1f)
+                val usableH = (size.height - padY * 2f).coerceAtLeast(1f)
+
+                // Subtilus tinklelis (3 horizontalios linijos)
+                for (step in 0..2) {
+                    val y = padY + (step / 2f) * usableH
+                    drawLine(
+                        color = gridColor,
+                        start = Offset(0f, y),
+                        end = Offset(size.width, y),
+                        strokeWidth = 1.dp.toPx()
+                    )
+                }
+
+                if (values.isEmpty()) return@Canvas
+
+                val coords = values.mapIndexed { idx, v ->
+                    val x = if (values.size == 1) {
+                        size.width / 2f
+                    } else {
+                        padX + (idx.toFloat() / (values.size - 1)) * usableW
+                    }
+                    val y = padY + (1f - ((v - axisMin) / axisRange).toFloat().coerceIn(0f, 1f)) * usableH
+                    Offset(x, y)
+                }
+
+                if (coords.size >= 2) {
+                    val linePath = Path().apply {
+                        moveTo(coords.first().x, coords.first().y)
+                        for (i in 1 until coords.size) {
+                            val prev = coords[i - 1]
+                            val curr = coords[i]
+                            val midX = (prev.x + curr.x) / 2f
+                            cubicTo(midX, prev.y, midX, curr.y, curr.x, curr.y)
+                        }
+                    }
+
+                    val fillPath = Path().apply {
+                        addPath(linePath)
+                        lineTo(coords.last().x, size.height - padY)
+                        lineTo(coords.first().x, size.height - padY)
+                        close()
+                    }
+                    drawPath(
+                        path = fillPath,
+                        brush = Brush.verticalGradient(
+                            colors = listOf(lineColor.copy(alpha = 0.22f), Color.Transparent),
+                            startY = padY,
+                            endY = size.height - padY
+                        )
+                    )
+                    drawPath(
+                        path = linePath,
+                        color = lineColor,
+                        style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    )
+                }
+
+                // Vertikali pagalbinė linija pasirinktam taškui
+                coords.getOrNull(selectedIndex)?.let { sel ->
+                    drawLine(
+                        color = selectedColor.copy(alpha = 0.45f),
+                        start = Offset(sel.x, padY),
+                        end = Offset(sel.x, size.height - padY),
+                        strokeWidth = 1.2.dp.toPx()
+                    )
+                }
+
+                // Taškai kiekvienam pirkimui
+                coords.forEachIndexed { idx, pt ->
+                    val isSel = idx == selectedIndex
+                    if (isSel) {
+                        drawCircle(color = selectedColor.copy(alpha = 0.25f), radius = 10.dp.toPx(), center = pt)
+                        drawCircle(color = selectedColor, radius = 5.5.dp.toPx(), center = pt)
+                        drawCircle(color = cardFillColor, radius = 2.2.dp.toPx(), center = pt)
+                    } else {
+                        drawCircle(color = lineColor, radius = 4.dp.toPx(), center = pt)
+                        drawCircle(color = cardFillColor, radius = 1.6.dp.toPx(), center = pt)
+                    }
+                }
+            }
+        }
+
+        // X ašies datų etiketės
+        if (points.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 62.dp),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = Formatters.formatShortDate(points.first().date),
+                    fontSize = 10.sp,
+                    color = ForestColors.TextSecondary
+                )
+                if (points.size >= 3) {
+                    Text(
+                        text = Formatters.formatShortDate(points[points.size / 2].date),
+                        fontSize = 10.sp,
+                        color = ForestColors.TextSecondary
+                    )
+                }
+                if (points.size >= 2) {
+                    Text(
+                        text = Formatters.formatShortDate(points.last().date),
+                        fontSize = 10.sp,
+                        color = ForestColors.TextSecondary
+                    )
                 }
             }
         }
     }
 }
 
-private fun buildShelf(receipts: List<ReceiptWithItems>): List<ShelfProduct> {
-    data class Purchase(val name: String, val category: String, val unitPrice: Double, val store: String, val dateIso: String)
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EditGenericNameDialog(
+    point: ShelfPurchasePoint,
+    groupSize: Int,
+    suggestions: List<String>,
+    onDismiss: () -> Unit,
+    onSave: (newName: String, applyToAllInGroup: Boolean) -> Unit
+) {
+    val strings = LocalAppStrings.current
+    var input by remember(point.itemId) { mutableStateOf(point.genericName) }
+    var applyToAll by remember(point.itemId) { mutableStateOf(false) }
 
-    return receipts
-        .flatMap { r ->
-            r.items.map { item ->
-                Purchase(
-                    name = item.name.trim(),
-                    category = CategoryCatalog.normalizeCategory(item.category),
-                    unitPrice = if (item.quantity > 0.0) item.price / item.quantity else item.price,
-                    store = r.receipt.storeName,
-                    dateIso = r.receipt.dateIso
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(strings.shelfEditGenericTitle) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "${point.rawName} (${point.storeName})",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ForestColors.TextSecondary
                 )
+                OutlinedTextField(
+                    value = input,
+                    onValueChange = { input = it },
+                    label = { Text(strings.shelfEditGenericHint) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (groupSize > 1) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { applyToAll = !applyToAll }
+                            .padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(checked = applyToAll, onCheckedChange = { applyToAll = it })
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "Pritaikyti visiems $groupSize šios grupės pirkimams",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ForestColors.TextPrimary
+                        )
+                    }
+                }
+                if (suggestions.isNotEmpty()) {
+                    HorizontalDivider(color = ForestColors.CardBorder)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        suggestions.forEach { existing ->
+                            SuggestionChip(
+                                onClick = { input = existing },
+                                label = { Text(existing, maxLines = 1) }
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val cleaned = input.trim()
+                    if (cleaned.isNotBlank()) onSave(cleaned, applyToAll)
+                },
+                enabled = input.isNotBlank(),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = ForestColors.Mint,
+                    contentColor = ForestColors.OnAccent
+                )
+            ) {
+                Text(strings.save)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(strings.cancel)
             }
         }
-        .filter { it.name.isNotBlank() }
-        .groupBy { it.name.lowercase() }
-        .map { (_, purchases) ->
-            val last = purchases.maxBy { it.dateIso }
-            ShelfProduct(
-                name = last.name,
-                category = last.category,
-                purchaseCount = purchases.size,
-                lastUnitPrice = last.unitPrice,
-                lastStore = last.store,
-                lastDateIso = last.dateIso
+    )
+}
+
+// ---------- Grupavimas ir formatavimas ----------
+
+private fun buildShelfGroups(
+    receipts: List<ReceiptWithItems>,
+    pinnedProducts: Set<String>
+): List<ShelfProductGroup> {
+    val points = mutableListOf<ShelfPurchasePoint>()
+
+    receipts.forEach { receiptWithItems ->
+        val receipt = receiptWithItems.receipt
+        val parsedDate = runCatching { LocalDate.parse(receipt.dateIso) }.getOrElse { LocalDate.now() }
+        receiptWithItems.items.forEach { item ->
+            if (item.name.isBlank() || item.price <= 0.0) return@forEach
+            val qty = if (item.quantity > 0.0) item.quantity else 1.0
+            val packPrice = ((item.price / qty) * 100.0).roundToInt() / 100.0
+            val info = ProductPriceNormalizer.resolve(
+                rawName = item.name,
+                linePrice = item.price,
+                quantity = qty,
+                storedGenericName = item.genericName,
+                storedPackageSize = item.packageSize,
+                storedBaseUnit = item.baseUnit,
+                storedNormalizedPrice = item.normalizedPrice
+            )
+            points += ShelfPurchasePoint(
+                itemId = item.id,
+                date = parsedDate,
+                dateIso = receipt.dateIso,
+                storeName = receipt.storeName,
+                rawName = item.name.trim(),
+                genericName = info.genericName,
+                packPrice = packPrice,
+                normalizedPrice = info.normalizedPrice,
+                displayUnitLabel = info.displayUnitLabel,
+                category = item.category
             )
         }
-        .sortedWith(compareByDescending<ShelfProduct> { it.purchaseCount }.thenByDescending { it.lastDateIso })
-        .take(25)
+    }
+
+    return points
+        .groupBy { it.genericName.lowercase(Locale.getDefault()) }
+        .values
+        .map { groupPoints ->
+            val sorted = groupPoints.sortedWith(compareBy<ShelfPurchasePoint> { it.date }.thenBy { it.itemId })
+            val displayName = sorted.last().genericName
+            val latest = sorted.last()
+            val firstPrice = sorted.first().normalizedPrice
+            val changePct = if (sorted.size >= 2 && firstPrice > 0.0) {
+                ((latest.normalizedPrice - firstPrice) / firstPrice) * 100.0
+            } else {
+                null
+            }
+            val isPinned = pinnedProducts.any { it.equals(displayName, ignoreCase = true) }
+            ShelfProductGroup(
+                genericName = displayName,
+                isPinned = isPinned,
+                purchases = sorted,
+                latestNormalizedPrice = latest.normalizedPrice,
+                displayUnitLabel = latest.displayUnitLabel,
+                changePercent = changePct
+            )
+        }
+        .sortedWith(
+            compareByDescending<ShelfProductGroup> { it.isPinned }
+                .thenByDescending { it.purchaseCount }
+                .thenBy { it.genericName }
+        )
+}
+
+private fun formatUnitPrice(value: Double, unitLabel: String): String {
+    val num = String.format(Locale.forLanguageTag("lt-LT"), "%.2f", value)
+    return "$num $unitLabel"
+}
+
+private fun formatCompactPrice(value: Double): String {
+    return String.format(Locale.forLanguageTag("lt-LT"), "%.2f €", value)
 }

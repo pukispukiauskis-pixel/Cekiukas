@@ -41,6 +41,7 @@ import lt.cekiukas.app.data.local.RecurringEntryEntity
 import lt.cekiukas.app.data.local.SecurePreferences
 import lt.cekiukas.app.data.model.CategoryCatalog
 import lt.cekiukas.app.data.model.ProductDictionary
+import lt.cekiukas.app.data.model.ProductPriceNormalizer
 import lt.cekiukas.app.data.remote.ApkInstallResult
 import lt.cekiukas.app.data.remote.AppReleaseInfo
 import lt.cekiukas.app.data.remote.AppUpdateService
@@ -974,6 +975,26 @@ class CekiukasViewModel(
         }
     }
 
+    // ---------- Lentyna (kainų kreivės) ----------
+
+    fun togglePinnedShelfProduct(genericName: String) {
+        securePreferences.togglePinnedShelfProduct(genericName)
+    }
+
+    fun updateItemGenericName(itemId: Long, newGenericName: String, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            repository.updateItemGenericName(itemId, newGenericName)
+            onDone()
+        }
+    }
+
+    fun updateItemsGenericName(itemIds: List<Long>, newGenericName: String, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            repository.updateItemsGenericName(itemIds, newGenericName)
+            onDone()
+        }
+    }
+
     // ---------- Pajamos ----------
 
     fun addIncome(title: String, amount: Double, dateIso: String, onDone: () -> Unit = {}) {
@@ -1165,7 +1186,11 @@ class CekiukasViewModel(
                     price = item.price,
                     quantity = item.quantity,
                     category = CategoryCatalog.normalizeCategory(item.category),
-                    subcategory = item.subcategory
+                    subcategory = item.subcategory,
+                    genericName = item.genericName,
+                    packageSize = item.packageSize,
+                    baseUnit = item.baseUnit,
+                    normalizedPrice = item.normalizedPrice
                 )
             }
         )
@@ -1274,14 +1299,30 @@ class CekiukasViewModel(
                 .filter { it.name.isNotBlank() || it.price > 0.0 }
                 .map { item ->
                     val normalizedCat = CategoryCatalog.normalizeCategory(item.category)
+                    val cleanName = item.name.trim().ifBlank { "Prekė" }
+                    val cleanPrice = round2(item.price.coerceAtLeast(0.0))
+                    val cleanQty = if (item.quantity > 0.0) item.quantity else 1.0
+                    val resolved = ProductPriceNormalizer.resolve(
+                        rawName = cleanName,
+                        linePrice = cleanPrice,
+                        quantity = cleanQty,
+                        storedGenericName = item.genericName,
+                        storedPackageSize = item.packageSize,
+                        storedBaseUnit = item.baseUnit,
+                        storedNormalizedPrice = item.normalizedPrice
+                    )
                     ReceiptItemEntity(
-                        name = item.name.trim().ifBlank { "Prekė" },
-                        price = round2(item.price.coerceAtLeast(0.0)),
-                        quantity = if (item.quantity > 0.0) item.quantity else 1.0,
+                        name = cleanName,
+                        price = cleanPrice,
+                        quantity = cleanQty,
                         category = normalizedCat,
                         subcategory = item.subcategory.trim().ifBlank {
                             CategoryCatalog.defaultSubcategoryFor(normalizedCat)
-                        }
+                        },
+                        genericName = resolved.genericName,
+                        packageSize = resolved.packageSize,
+                        baseUnit = resolved.baseUnit,
+                        normalizedPrice = resolved.normalizedPrice
                     )
                 }
 

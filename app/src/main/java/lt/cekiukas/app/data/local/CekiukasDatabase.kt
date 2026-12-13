@@ -18,7 +18,7 @@ import lt.cekiukas.app.data.model.CategoryCatalog
         CategoryEntity::class,
         InflationItemEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 abstract class CekiukasDatabase : RoomDatabase() {
@@ -129,6 +129,19 @@ abstract class CekiukasDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v5 -> v6: prideda neprivalomus bendrinio pavadinimo ir vieneto kainos laukus `receipt_items` lentelėje
+         * „Lentyna“ kainų kreivių statistikai (nekeičiant esamų įrašų).
+         */
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `receipt_items` ADD COLUMN `genericName` TEXT")
+                db.execSQL("ALTER TABLE `receipt_items` ADD COLUMN `packageSize` REAL")
+                db.execSQL("ALTER TABLE `receipt_items` ADD COLUMN `baseUnit` TEXT")
+                db.execSQL("ALTER TABLE `receipt_items` ADD COLUMN `normalizedPrice` REAL")
+            }
+        }
+
         fun getInstance(context: Context): CekiukasDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -136,7 +149,7 @@ abstract class CekiukasDatabase : RoomDatabase() {
                     CekiukasDatabase::class.java,
                     "cekiukas.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .build()
                     .also { INSTANCE = it }
             }

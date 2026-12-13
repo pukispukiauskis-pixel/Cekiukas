@@ -54,7 +54,8 @@ data class AppSettings(
     val notifyWeeklyReminder: Boolean = false,
     val categoryLimits: Map<String, Double> = emptyMap(),
     val expectedInflationPercent: Double? = null,
-    val officialAnnualInflationPercent: Double? = null
+    val officialAnnualInflationPercent: Double? = null,
+    val pinnedShelfProducts: Set<String> = emptySet()
 )
 
 class SecurePreferences(context: Context) {
@@ -173,11 +174,25 @@ class SecurePreferences(context: Context) {
         _settingsFlow.value = _settingsFlow.value.copy(categoryLimits = cleaned)
     }
 
+    fun togglePinnedShelfProduct(genericName: String) {
+        val cleaned = genericName.trim()
+        if (cleaned.isBlank()) return
+        val current = _settingsFlow.value.pinnedShelfProducts
+        val updated = if (cleaned in current) current - cleaned else current + cleaned
+        val encoded = runCatching { json.encodeToString(updated.toList()) }.getOrDefault("[]")
+        prefs.edit().putString(KEY_PINNED_SHELF, encoded).apply()
+        _settingsFlow.value = _settingsFlow.value.copy(pinnedShelfProducts = updated)
+    }
+
     private fun readSettings(): AppSettings {
         val limitsJson = prefs.getString(KEY_CATEGORY_LIMITS, "{}").orEmpty()
         val parsedLimits = runCatching {
             json.decodeFromString<Map<String, Double>>(limitsJson)
         }.getOrDefault(emptyMap())
+        val pinnedJson = prefs.getString(KEY_PINNED_SHELF, "[]").orEmpty()
+        val parsedPinned = runCatching {
+            json.decodeFromString<List<String>>(pinnedJson).toSet()
+        }.getOrDefault(emptySet())
 
         return AppSettings(
             showBasketComposition = prefs.getBoolean(KEY_SHOW_BASKET, true),
@@ -194,7 +209,8 @@ class SecurePreferences(context: Context) {
             },
             officialAnnualInflationPercent = prefs.getString(KEY_OFFICIAL_INFLATION, null)?.let {
                 runCatching { BigDecimal(it).setScale(2, RoundingMode.HALF_UP).toDouble() }.getOrNull()
-            }
+            },
+            pinnedShelfProducts = parsedPinned
         )
     }
 
@@ -213,6 +229,7 @@ class SecurePreferences(context: Context) {
         private const val KEY_CATEGORY_LIMITS = "category_limits_json"
         private const val KEY_EXPECTED_INFLATION = "expected_inflation_percent"
         private const val KEY_OFFICIAL_INFLATION = "official_annual_inflation_percent"
+        private const val KEY_PINNED_SHELF = "pinned_shelf_products_json"
         const val DEFAULT_MODEL = "gemini-2.5-flash"
 
         val FALLBACK_MODELS = listOf(

@@ -168,7 +168,21 @@ fun CekiukasApp(viewModel: CekiukasViewModel) {
                 }
 
                 composable(Routes.SHELF) {
-                    ShelfScreen(receipts = allReceipts)
+                    ShelfScreen(
+                        receipts = allReceipts,
+                        pinnedProducts = settings.pinnedShelfProducts,
+                        onTogglePin = viewModel::togglePinnedShelfProduct,
+                        onUpdateItemGenericName = { itemId, newGeneric ->
+                            viewModel.updateItemGenericName(itemId, newGeneric) {
+                                showToast("Priskirta grupei: $newGeneric")
+                            }
+                        },
+                        onUpdateItemsGenericName = { itemIds, newGeneric ->
+                            viewModel.updateItemsGenericName(itemIds, newGeneric) {
+                                showToast("Sujungta į grupę: $newGeneric")
+                            }
+                        }
+                    )
                 }
 
                 composable(Routes.MONEY) {

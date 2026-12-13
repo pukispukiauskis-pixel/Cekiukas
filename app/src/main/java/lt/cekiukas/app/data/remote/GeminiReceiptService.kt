@@ -25,6 +25,7 @@ import lt.cekiukas.app.data.local.CategoryNode
 import lt.cekiukas.app.data.local.GeminiModelOption
 import lt.cekiukas.app.data.local.SecurePreferences
 import lt.cekiukas.app.data.model.CategoryCatalog
+import lt.cekiukas.app.data.model.ProductPriceNormalizer
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -346,12 +347,26 @@ class GeminiReceiptService(
                 itemUnitPrice > 0.0 -> itemUnitPrice * qty
                 else -> 0.0
             }
+            val cleanName = item.name?.trim().orEmpty().ifBlank { "Prekė" }
+            val cleanPrice = round2(linePrice.coerceAtLeast(0.0))
+            val normalized = ProductPriceNormalizer.resolve(
+                rawName = cleanName,
+                linePrice = cleanPrice,
+                quantity = qty,
+                storedGenericName = item.genericName,
+                storedPackageSize = item.packageSize,
+                storedBaseUnit = item.baseUnit
+            )
             ReceiptItemDraft(
-                name = item.name?.trim().orEmpty().ifBlank { "Prekė" },
-                price = round2(linePrice.coerceAtLeast(0.0)),
+                name = cleanName,
+                price = cleanPrice,
                 quantity = qty,
                 category = normalizedCategory,
-                subcategory = normalizedSubcategory
+                subcategory = normalizedSubcategory,
+                genericName = normalized.genericName,
+                packageSize = normalized.packageSize,
+                baseUnit = normalized.baseUnit,
+                normalizedPrice = normalized.normalizedPrice
             )
         }
 
@@ -581,7 +596,7 @@ class GeminiReceiptService(
         } else {
             """
             Grąžink TIK galiojantį JSON objektą tokios struktūros (be jokio papildomo teksto):
-            {"storeName":"...","date":"YYYY-MM-DD","totalAmount":0.0,"discountSaved":0.0,"loyaltyUsed":0.0,"loyaltyEarned":0.0,"category":"Maistas","items":[{"name":"...","price":0.0,"unitPrice":0.0,"quantity":1.0,"category":"Maistas","subcategory":"..."}]}
+            {"storeName":"...","date":"YYYY-MM-DD","totalAmount":0.0,"discountSaved":0.0,"loyaltyUsed":0.0,"loyaltyEarned":0.0,"category":"Maistas","items":[{"name":"...","price":0.0,"unitPrice":0.0,"quantity":1.0,"category":"Maistas","subcategory":"...","genericName":"Pienas","packageSize":1.0,"baseUnit":"l"}]}
             """.trimIndent()
         }
 
@@ -594,6 +609,8 @@ class GeminiReceiptService(
             - Prekės nuolaidą atimk iš tos prekės `price` (nenaudok neigiamų eilučių). `unitPrice` = price / quantity.
             - `date`: YYYY-MM-DD (jei neįskaitoma: $today).
             - Čekiui ir kiekvienai prekei parink tikslią `category` ir `subcategory` iš sąrašo.
+            - Kiekvienai prekei pridėk `genericName` – trumpą bendrinį produkto pavadinimą lietuvių kalba BE gamintojo, procentų ir svorio (pvz., „Dvaro pienas 2.5% 1L“ -> „Pienas“, „Rimi kiaušiniai M 10 vnt.“ -> „Kiaušiniai“, „Sviestas 82% 180g“ -> „Sviestas“).
+            - Kiekvienai prekei pridėk `packageSize` ir `baseUnit` (tik `"kg"`, `"l"` arba `"vnt"`): pvz., `180g` -> `0.18` ir `"kg"`, `900ml` -> `0.9` ir `"l"`, `10 vnt.` -> `10.0` ir `"vnt"`.
         """.trimIndent()
 
         val categoryEnumArray = JsonArray(activeMainNames.map { JsonPrimitive(it) })
@@ -625,6 +642,9 @@ class GeminiReceiptService(
                                 put("enum", categoryEnumArray)
                             })
                             put("subcategory", buildJsonObject { put("type", "STRING") })
+                            put("genericName", buildJsonObject { put("type", "STRING") })
+                            put("packageSize", buildJsonObject { put("type", "NUMBER") })
+                            put("baseUnit", buildJsonObject { put("type", "STRING") })
                         })
                         put("required", buildJsonArray {
                             add(JsonPrimitive("name"))

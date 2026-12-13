@@ -251,6 +251,20 @@ class ReceiptRepository(
         learnCategoryRule(itemName, normalized, defaultSub)
     }
 
+    suspend fun updateItemGenericName(itemId: Long, newGenericName: String) {
+        val cleaned = newGenericName.trim()
+        if (cleaned.isNotBlank()) {
+            receiptDao.updateItemGenericName(itemId, cleaned)
+        }
+    }
+
+    suspend fun updateItemsGenericName(itemIds: List<Long>, newGenericName: String) {
+        val cleaned = newGenericName.trim()
+        if (cleaned.isNotBlank() && itemIds.isNotEmpty()) {
+            receiptDao.updateItemsGenericName(itemIds, cleaned)
+        }
+    }
+
     suspend fun recategorizeAllItemsByDictionary(): Int = withContext(Dispatchers.IO) {
         val rulesByKey = categoryRuleDao.getAll().associateBy { it.normalizedName }
         val items = receiptDao.getAllItems()
