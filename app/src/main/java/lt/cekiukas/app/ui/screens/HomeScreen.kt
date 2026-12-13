@@ -29,8 +29,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.LocalOffer
@@ -43,24 +45,42 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import lt.cekiukas.app.ui.components.InteractiveReceiptCalendarDialog
+import java.time.YearMonth
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -99,6 +119,7 @@ fun HomeScreen(
     onNextPeriod: () -> Unit,
     onJumpToDate: (LocalDate) -> Unit,
     onReceiptClick: (Long) -> Unit,
+    onDeleteReceipt: (Long) -> Unit = {},
     onImageSelected: (Uri) -> Unit,
     onManualExpense: () -> Unit,
     onAddIncome: (title: String, amount: Double, dateIso: String) -> Unit,
@@ -106,14 +127,28 @@ fun HomeScreen(
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
+    val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
     var fabExpanded by rememberSaveable { mutableStateOf(false) }
-    var searchActive by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    var selectedFilterDateIso by rememberSaveable { mutableStateOf<String?>(null) }
     var backupBannerDismissed by rememberSaveable { mutableStateOf(false) }
     var showIncomeDialog by remember { mutableStateOf(false) }
     var showPriceCheck by remember { mutableStateOf(false) }
-    var showPeriodDatePicker by remember { mutableStateOf(false) }
+    var showReceiptCalendar by remember { mutableStateOf(false) }
     var incomePendingDelete by remember { mutableStateOf<IncomeEntity?>(null) }
+    var pendingDeleteReceiptIds by remember { mutableStateOf(setOf<Long>()) }
+
+    val selectedFilterDate = remember(selectedFilterDateIso) {
+        selectedFilterDateIso?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+    }
+
+    val receiptDates = remember(allReceipts, pendingDeleteReceiptIds) {
+        allReceipts
+            .filter { it.receipt.id !in pendingDeleteReceiptIds }
+            .mapNotNull { runCatching { LocalDate.parse(it.receipt.dateIso) }.getOrNull() }
+            .toSet()
+    }
 
     val galleryLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -126,11 +161,61 @@ fun HomeScreen(
     BackHandler(enabled = fabExpanded) { fabExpanded = false }
 
     val today = LocalDate.now()
-    val filteredGroups = remember(state.dayGroups, allReceipts, searchQuery) {
-        if (searchQuery.isBlank()) {
-            state.dayGroups
+    val filteredGroups = remember(
+        state.dayGroups,
+        allReceipts,
+        searchQuery,
+        selectedFilterDate,
+        pendingDeleteReceiptIds
+    ) {
+        val visibleReceipts = allReceipts.filter { it.receipt.id !in pendingDeleteReceiptIds }
+        val baseGroups = if (searchQuery.isNotBlank()) {
+            searchAcrossAllReceipts(visibleReceipts, state.dayGroups, searchQuery)
         } else {
-            searchAcrossAllReceipts(allReceipts, state.dayGroups, searchQuery)
+            state.dayGroups
+        }
+        baseGroups.mapNotNull { group ->
+            if (selectedFilterDate != null && group.date != selectedFilterDate) {
+                return@mapNotNull null
+            }
+            val remainingEntries = group.entries.filter { entry ->
+                entry !is TimelineEntry.Receipt || entry.data.receipt.id !in pendingDeleteReceiptIds
+            }
+            if (remainingEntries.isEmpty()) {
+                null
+            } else {
+                group.copy(
+                    entries = remainingEntries,
+                    expenseTotal = remainingEntries.filterIsInstance<TimelineEntry.Receipt>()
+                        .sumOf { it.data.receipt.totalAmount },
+                    incomeTotal = remainingEntries.filterIsInstance<TimelineEntry.Income>()
+                        .sumOf { it.data.amount }
+                )
+            }
+        }
+    }
+
+    fun handleSwipeDeleteReceipt(receiptWithItems: ReceiptWithItems) {
+        val receipt = receiptWithItems.receipt
+        pendingDeleteReceiptIds = pendingDeleteReceiptIds + receipt.id
+        coroutineScope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            val timeoutJob = launch {
+                delay(5_000L)
+                snackbarHostState.currentSnackbarData?.dismiss()
+            }
+            val result = snackbarHostState.showSnackbar(
+                message = "Čekis ištrintas (${receipt.storeName} · ${Formatters.formatEur(receipt.totalAmount)})",
+                actionLabel = "Atšaukti",
+                duration = SnackbarDuration.Indefinite
+            )
+            timeoutJob.cancel()
+            if (result == SnackbarResult.ActionPerformed) {
+                pendingDeleteReceiptIds = pendingDeleteReceiptIds - receipt.id
+            } else {
+                onDeleteReceipt(receipt.id)
+                pendingDeleteReceiptIds = pendingDeleteReceiptIds - receipt.id
+            }
         }
     }
 
@@ -157,20 +242,21 @@ fun HomeScreen(
             item(key = "period") {
                 PeriodSwitcher(
                     label = Formatters.formatPeriodLt(state.periodStart, state.periodEnd),
-                    onPrevious = onPreviousPeriod,
-                    onNext = onNextPeriod,
-                    onDateClick = { showPeriodDatePicker = true },
+                    onPrevious = {
+                        selectedFilterDateIso = null
+                        onPreviousPeriod()
+                    },
+                    onNext = {
+                        selectedFilterDateIso = null
+                        onNextPeriod()
+                    },
+                    onDateClick = { showReceiptCalendar = true },
                     trailing = {
-                        IconButton(
-                            onClick = {
-                                searchActive = !searchActive
-                                if (!searchActive) searchQuery = ""
-                            }
-                        ) {
+                        IconButton(onClick = { showReceiptCalendar = true }) {
                             Icon(
-                                imageVector = if (searchActive) Icons.Default.SearchOff else Icons.Default.Search,
-                                contentDescription = "Paieška",
-                                tint = if (searchActive) ForestColors.Mint else ForestColors.TextPrimary
+                                imageVector = Icons.Default.CalendarMonth,
+                                contentDescription = "Čekių kalendorius",
+                                tint = if (selectedFilterDate != null) ForestColors.Mint else ForestColors.TextPrimary
                             )
                         }
                     }
@@ -241,9 +327,59 @@ fun HomeScreen(
                 }
             }
 
+            if (selectedFilterDate != null) {
+                item(key = "day_filter_banner") {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = ForestColors.Mint.copy(alpha = 0.14f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.CalendarMonth,
+                                    contentDescription = null,
+                                    tint = ForestColors.Mint,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = Formatters.formatDateLt(selectedFilterDate.toString()),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = ForestColors.TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            TextButton(
+                                onClick = { selectedFilterDateIso = null },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = "Rodyti visą mėnesį",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = ForestColors.Mint
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             if (filteredGroups.isEmpty()) {
                 item(key = "empty") {
-                    EmptyTimelineCard(isSearching = searchQuery.isNotBlank())
+                    EmptyTimelineCard(isSearching = searchQuery.isNotBlank() || selectedFilterDate != null)
                 }
             } else {
                 filteredGroups.forEach { group ->
@@ -252,6 +388,7 @@ fun HomeScreen(
                             group = group,
                             today = today,
                             onReceiptClick = onReceiptClick,
+                            onSwipeDeleteReceipt = ::handleSwipeDeleteReceipt,
                             onIncomeClick = { incomePendingDelete = it }
                         )
                     }
@@ -283,16 +420,34 @@ fun HomeScreen(
                 .align(Alignment.BottomEnd)
                 .padding(end = 16.dp, bottom = 16.dp)
         )
+
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+        )
     }
 
-    if (showPeriodDatePicker) {
-        ForestDatePickerDialog(
-            initialDate = state.periodStart,
-            onDateSelected = { picked ->
-                showPeriodDatePicker = false
+    if (showReceiptCalendar) {
+        val initialMonth = remember(selectedFilterDate, state.periodStart) {
+            val ref = selectedFilterDate ?: state.periodStart
+            YearMonth.of(ref.year, ref.month)
+        }
+        InteractiveReceiptCalendarDialog(
+            initialMonth = initialMonth,
+            selectedDate = selectedFilterDate,
+            receiptDates = receiptDates,
+            onSelectDate = { picked ->
+                selectedFilterDateIso = picked.toString()
                 onJumpToDate(picked)
+                showReceiptCalendar = false
             },
-            onDismiss = { showPeriodDatePicker = false }
+            onClearFilter = {
+                selectedFilterDateIso = null
+                showReceiptCalendar = false
+            },
+            onDismiss = { showReceiptCalendar = false }
         )
     }
 
@@ -508,6 +663,7 @@ private fun DayGroupSection(
     group: DayGroup,
     today: LocalDate,
     onReceiptClick: (Long) -> Unit,
+    onSwipeDeleteReceipt: (ReceiptWithItems) -> Unit,
     onIncomeClick: (IncomeEntity) -> Unit
 ) {
     Column {
@@ -546,10 +702,15 @@ private fun DayGroupSection(
                     )
                 }
                 when (entry) {
-                    is TimelineEntry.Receipt -> ReceiptRow(
-                        entry = entry,
-                        onClick = { onReceiptClick(entry.data.receipt.id) }
-                    )
+                    is TimelineEntry.Receipt -> {
+                        key(entry.data.receipt.id) {
+                            SwipeableReceiptRow(
+                                entry = entry,
+                                onClick = { onReceiptClick(entry.data.receipt.id) },
+                                onSwipeDelete = { onSwipeDeleteReceipt(entry.data) }
+                            )
+                        }
+                    }
                     is TimelineEntry.Income -> IncomeRow(
                         entry = entry,
                         onClick = { onIncomeClick(entry.data) }
@@ -558,6 +719,59 @@ private fun DayGroupSection(
             }
         }
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SwipeableReceiptRow(
+    entry: TimelineEntry.Receipt,
+    onClick: () -> Unit,
+    onSwipeDelete: () -> Unit
+) {
+    val haptic = LocalHapticFeedback.current
+    val dismissState = rememberSwipeToDismissBoxState(
+        confirmValueChange = { target ->
+            if (target == SwipeToDismissBoxValue.EndToStart) {
+                onSwipeDelete()
+                true
+            } else {
+                false
+            }
+        }
+    )
+
+    LaunchedEffect(dismissState.targetValue) {
+        if (dismissState.targetValue == SwipeToDismissBoxValue.EndToStart) {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        }
+    }
+
+    SwipeToDismissBox(
+        state = dismissState,
+        enableDismissFromStartToEnd = false,
+        enableDismissFromEndToStart = true,
+        backgroundContent = {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(ForestColors.Coral)
+                    .padding(horizontal = 20.dp),
+                contentAlignment = Alignment.CenterEnd
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Delete,
+                    contentDescription = "Ištrinti čekį",
+                    tint = Color.White,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+        },
+        content = {
+            Box(modifier = Modifier.background(ForestColors.Card)) {
+                ReceiptRow(entry = entry, onClick = onClick)
+            }
+        }
+    )
 }
 
 @Composable

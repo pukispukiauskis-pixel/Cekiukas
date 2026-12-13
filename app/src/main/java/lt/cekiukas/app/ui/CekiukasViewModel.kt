@@ -841,6 +841,24 @@ class CekiukasViewModel(
         _selectedStore.value = null
     }
 
+    private fun maxAllowedAnchorMonth(): YearMonth {
+        val startDay = securePreferences.getPeriodStartDay()
+        var maxMonth = BudgetPeriods.anchorMonthFor(LocalDate.now(), startDay)
+        allReceipts.value.forEach { rwi ->
+            runCatching { LocalDate.parse(rwi.receipt.dateIso) }.getOrNull()?.let { d ->
+                val m = BudgetPeriods.anchorMonthFor(d, startDay)
+                if (m.isAfter(maxMonth)) maxMonth = m
+            }
+        }
+        allIncomes.value.forEach { inc ->
+            runCatching { LocalDate.parse(inc.dateIso) }.getOrNull()?.let { d ->
+                val m = BudgetPeriods.anchorMonthFor(d, startDay)
+                if (m.isAfter(maxMonth)) maxMonth = m
+            }
+        }
+        return maxMonth
+    }
+
     fun nextPeriod() {
         val step = when (_statsRange.value) {
             StatsRange.MONTH -> 1L
@@ -848,7 +866,15 @@ class CekiukasViewModel(
             StatsRange.YEAR -> 12L
             StatsRange.ALL -> 1L
         }
-        _anchorMonth.update { it.plusMonths(step) }
+        val maxAllowed = maxAllowedAnchorMonth()
+        _anchorMonth.update { current ->
+            if (!current.isBefore(maxAllowed)) {
+                current
+            } else {
+                val candidate = current.plusMonths(step)
+                if (candidate.isAfter(maxAllowed)) maxAllowed else candidate
+            }
+        }
         _expandedCategory.value = null
         _selectedStore.value = null
     }
@@ -858,7 +884,11 @@ class CekiukasViewModel(
     }
 
     fun nextHomePeriod() {
-        _anchorMonth.update { it.plusMonths(1) }
+        val maxAllowed = maxAllowedAnchorMonth()
+        _anchorMonth.update { current ->
+            val candidate = current.plusMonths(1)
+            if (candidate.isAfter(maxAllowed)) current else candidate
+        }
     }
 
     fun jumpToDate(date: LocalDate, switchOutOfAllRange: Boolean = false) {

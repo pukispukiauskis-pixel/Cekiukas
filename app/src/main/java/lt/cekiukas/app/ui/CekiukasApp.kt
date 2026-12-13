@@ -175,6 +175,7 @@ fun CekiukasApp(viewModel: CekiukasViewModel) {
                         onNextPeriod = viewModel::nextHomePeriod,
                         onJumpToDate = { picked -> viewModel.jumpToDate(picked, switchOutOfAllRange = false) },
                         onReceiptClick = { id -> navController.navigate(Routes.detail(id)) },
+                        onDeleteReceipt = { id -> viewModel.deleteReceipt(id) },
                         onImageSelected = ::handleReceiptUri,
                         onManualExpense = {
                             viewModel.startManualDraft()
