@@ -84,10 +84,9 @@ fun CekiukasApp(viewModel: CekiukasViewModel) {
     val allReceipts by viewModel.allReceipts.collectAsStateWithLifecycle()
     val scanState by viewModel.scanState.collectAsStateWithLifecycle()
     val draft by viewModel.draft.collectAsStateWithLifecycle()
-    val apiKey by viewModel.apiKeyFlow.collectAsStateWithLifecycle()
-    val selectedModel by viewModel.modelFlow.collectAsStateWithLifecycle()
-    val modelsState by viewModel.modelsState.collectAsStateWithLifecycle()
+    val apiKeysByProvider by viewModel.apiKeysFlow.collectAsStateWithLifecycle()
     val settings by viewModel.settingsFlow.collectAsStateWithLifecycle()
+    val hasActiveApiKey = settings.aiEnabled && !apiKeysByProvider[settings.aiProvider].isNullOrBlank()
     val recurringEntries by viewModel.recurringEntries.collectAsStateWithLifecycle()
     val learnedRules by viewModel.categoryRules.collectAsStateWithLifecycle()
     val categoryTree by viewModel.categoryTree.collectAsStateWithLifecycle()
@@ -217,9 +216,7 @@ fun CekiukasApp(viewModel: CekiukasViewModel) {
                 composable(Routes.MORE) {
                     SettingsScreen(
                         settings = settings,
-                        savedApiKey = apiKey,
-                        selectedModel = selectedModel,
-                        modelsState = modelsState,
+                        apiKeysByProvider = apiKeysByProvider,
                         recurringEntries = recurringEntries,
                         learnedRules = learnedRules,
                         categoryTree = categoryTree,
@@ -307,10 +304,10 @@ fun CekiukasApp(viewModel: CekiukasViewModel) {
                                 )
                             }
                         },
+                        onAiEnabledChange = viewModel::setAiEnabled,
+                        onAiProviderChange = viewModel::setAiProvider,
                         onSaveApiKey = viewModel::saveApiKey,
                         onClearApiKey = viewModel::clearApiKey,
-                        onSelectModel = viewModel::saveModel,
-                        onRefreshModels = { viewModel.refreshAvailableModels(autoSelectNewestIfNeeded = false) },
                         isCheckingUpdate = updateState.isChecking,
                         updateStatusMessage = updateState.statusMessage,
                         onCheckForUpdates = {
@@ -322,7 +319,7 @@ fun CekiukasApp(viewModel: CekiukasViewModel) {
                 composable(Routes.SCAN) {
                     ScanScreen(
                         isAnalyzing = scanState.isAnalyzing,
-                        hasApiKey = apiKey.isNotBlank(),
+                        hasApiKey = hasActiveApiKey,
                         onImageSelected = ::handleReceiptUri,
                         onManualEntry = {
                             viewModel.startManualDraft()
@@ -408,6 +405,14 @@ fun CekiukasApp(viewModel: CekiukasViewModel) {
             ScanErrorDialog(
                 message = errorMsg,
                 isMissingApiKey = scanState.isMissingApiKey,
+                canRetry = scanState.lastImageUri != null,
+                onRetry = {
+                    viewModel.retryLastScan {
+                        navController.navigate(Routes.REVIEW) {
+                            launchSingleTop = true
+                        }
+                    }
+                },
                 onDismiss = viewModel::clearScanError,
                 onOpenSettings = {
                     viewModel.clearScanError()

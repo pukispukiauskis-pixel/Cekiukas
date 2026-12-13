@@ -11,6 +11,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -102,6 +103,7 @@ import lt.cekiukas.app.BuildConfig
 import lt.cekiukas.app.data.backup.BackupRestoreMode
 import lt.cekiukas.app.data.backup.CsvColumnMapping
 import lt.cekiukas.app.data.backup.CsvExportType
+import lt.cekiukas.app.data.local.AiProvider
 import lt.cekiukas.app.data.local.AppLanguage
 import lt.cekiukas.app.data.local.AppSettings
 import lt.cekiukas.app.data.local.AppThemeMode
@@ -115,7 +117,6 @@ import lt.cekiukas.app.data.model.CategoryCatalog
 import lt.cekiukas.app.data.model.ProductDictionary
 import lt.cekiukas.app.ui.BackupUiState
 import lt.cekiukas.app.ui.BudgetPeriods
-import lt.cekiukas.app.ui.ModelsUiState
 import lt.cekiukas.app.ui.components.ForestCard
 import lt.cekiukas.app.ui.components.ForestDatePickerDialog
 import lt.cekiukas.app.ui.components.ScreenHeader
@@ -142,9 +143,7 @@ private enum class SettingsSection {
 @Composable
 fun SettingsScreen(
     settings: AppSettings,
-    savedApiKey: String,
-    selectedModel: String,
-    modelsState: ModelsUiState,
+    apiKeysByProvider: Map<AiProvider, String>,
     recurringEntries: List<RecurringEntryEntity>,
     learnedRules: List<CategoryRuleEntity>,
     categoryTree: List<CategoryNode>,
@@ -180,10 +179,10 @@ fun SettingsScreen(
     onExecuteForeignJsonImport: () -> Unit,
     onDismissBackupDialogs: () -> Unit,
     onSaveOfficialInflation: (BigDecimal?) -> Unit,
-    onSaveApiKey: (String) -> Unit,
-    onClearApiKey: () -> Unit,
-    onSelectModel: (String) -> Unit,
-    onRefreshModels: () -> Unit,
+    onAiEnabledChange: (Boolean) -> Unit,
+    onAiProviderChange: (AiProvider) -> Unit,
+    onSaveApiKey: (AiProvider, String) -> Unit,
+    onClearApiKey: (AiProvider) -> Unit,
     isCheckingUpdate: Boolean,
     updateStatusMessage: String?,
     onCheckForUpdates: () -> Unit,
@@ -197,9 +196,11 @@ fun SettingsScreen(
         expandedSection = if (expandedSection == section) null else section
     }
 
-    var keyInput by remember(savedApiKey) { mutableStateOf(savedApiKey) }
-    var showKey by remember { mutableStateOf(false) }
-    var savedKeyBanner by remember { mutableStateOf(false) }
+    val activeProvider = settings.aiProvider
+    val activeSavedKey = apiKeysByProvider[activeProvider].orEmpty()
+    var keyInput by remember(activeProvider, activeSavedKey) { mutableStateOf(activeSavedKey) }
+    var showKey by remember(activeProvider) { mutableStateOf(false) }
+    var savedKeyBanner by remember(activeProvider) { mutableStateOf(false) }
 
     var startDayInput by remember(settings.periodStartDay) {
         mutableStateOf(settings.periodStartDay.toString())
@@ -1063,9 +1064,24 @@ fun SettingsScreen(
             }
         }
 
-        // 10) Dirbtinis intelektas (Gemini API raktas + DI modelis)
+        // 10) Dirbtinis intelektas (Naudoti AI + Gemini / ChatGPT / Claude + aktyvaus tiekėjo API raktas)
         item(key = "sec_ai") {
-            val aiSummary = if (savedApiKey.isNotBlank()) "Gemini · ${strings.aiEnabled} ($selectedModel)" else "Gemini · ${strings.aiDisabled}"
+            val aiSummary = when {
+                !settings.aiEnabled -> strings.aiDisabled
+                activeSavedKey.isNotBlank() -> "${activeProvider.label} · ${strings.aiEnabled}"
+                else -> "${activeProvider.label} · ${strings.aiDisabled}"
+            }
+            val providerKeyTitle = when (activeProvider) {
+                AiProvider.GEMINI -> strings.geminiKeyTitle
+                AiProvider.CHATGPT -> strings.openaiKeyTitle
+                AiProvider.CLAUDE -> strings.claudeKeyTitle
+            }
+            val providerKeyPlaceholder = when (activeProvider) {
+                AiProvider.GEMINI -> "AIzaSy..."
+                AiProvider.CHATGPT -> "sk-..."
+                AiProvider.CLAUDE -> "sk-ant-..."
+            }
+
             CollapsibleSettingsCard(
                 icon = Icons.Default.SmartToy,
                 title = strings.secAiTitle,
@@ -1073,8 +1089,58 @@ fun SettingsScreen(
                 expanded = expandedSection == SettingsSection.AI_GEMINI,
                 onToggle = { toggleSection(SettingsSection.AI_GEMINI) }
             ) {
+                SettingsSwitchRow(
+                    title = strings.useAiSwitch,
+                    checked = settings.aiEnabled,
+                    onCheckedChange = onAiEnabledChange,
+                    switchColors = mintSwitchColors
+                )
+
+                HorizontalDivider(color = ForestColors.CardBorder, modifier = Modifier.padding(vertical = 8.dp))
+
                 Text(
-                    text = strings.geminiKeyTitle,
+                    text = strings.aiProviderHeading,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = ForestColors.TextSecondary
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+
+                val pillShape = RoundedCornerShape(16.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(pillShape)
+                        .background(ForestColors.Background)
+                        .border(1.dp, ForestColors.CardBorder, pillShape)
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    AiProvider.entries.forEach { provider ->
+                        val selected = activeProvider == provider
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (selected) ForestColors.Mint else Color.Transparent)
+                                .clickable { onAiProviderChange(provider) }
+                                .padding(vertical = 9.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = provider.label,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (selected) ForestColors.OnAccent else ForestColors.TextSecondary,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Text(
+                    text = providerKeyTitle,
                     style = MaterialTheme.typography.titleSmall,
                     color = ForestColors.TextPrimary
                 )
@@ -1091,8 +1157,8 @@ fun SettingsScreen(
                         keyInput = it
                         savedKeyBanner = false
                     },
-                    label = { Text(strings.pasteKeyLabel) },
-                    placeholder = { Text("AIzaSy...") },
+                    label = { Text(providerKeyTitle) },
+                    placeholder = { Text(providerKeyPlaceholder) },
                     singleLine = true,
                     visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
                     trailingIcon = {
@@ -1103,29 +1169,36 @@ fun SettingsScreen(
                             )
                         }
                     },
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Button(
                         onClick = {
-                            onSaveApiKey(keyInput)
+                            onSaveApiKey(activeProvider, keyInput)
                             savedKeyBanner = true
                         },
                         enabled = keyInput.isNotBlank(),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = ForestColors.Mint,
+                            contentColor = ForestColors.OnAccent
+                        ),
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.weight(1f)
                     ) {
                         Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(strings.save)
+                        Text(strings.save, fontWeight = FontWeight.Bold)
                     }
-                    if (savedApiKey.isNotBlank()) {
+                    if (activeSavedKey.isNotBlank()) {
                         OutlinedButton(
                             onClick = {
-                                onClearApiKey()
+                                onClearApiKey(activeProvider)
                                 keyInput = ""
                                 savedKeyBanner = false
-                            }
+                            },
+                            shape = RoundedCornerShape(14.dp)
                         ) {
                             Icon(Icons.Default.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(4.dp))
@@ -1133,7 +1206,7 @@ fun SettingsScreen(
                         }
                     }
                 }
-                if (savedKeyBanner || savedApiKey.isNotBlank()) {
+                if (savedKeyBanner || activeSavedKey.isNotBlank()) {
                     Spacer(modifier = Modifier.height(8.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
@@ -1144,91 +1217,10 @@ fun SettingsScreen(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = if (savedKeyBanner) strings.keySavedChecking else strings.keyConfigured,
+                            text = strings.keyConfigured,
                             style = MaterialTheme.typography.bodySmall,
                             color = ForestColors.Mint
                         )
-                    }
-                }
-
-                HorizontalDivider(color = ForestColors.CardBorder, modifier = Modifier.padding(vertical = 12.dp))
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = strings.aiModelTitle,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = ForestColors.TextPrimary,
-                        modifier = Modifier.weight(1f)
-                    )
-                    FilledTonalButton(
-                        onClick = onRefreshModels,
-                        enabled = !modelsState.isLoading && savedApiKey.isNotBlank()
-                    ) {
-                        if (modelsState.isLoading) {
-                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                        } else {
-                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                        }
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(strings.refreshModelsBtn)
-                    }
-                }
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "Aktyvus modelis: $selectedModel",
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = ForestColors.Mint
-                )
-                modelsState.statusMessage?.let { status ->
-                    Text(text = status, style = MaterialTheme.typography.bodySmall, color = ForestColors.TextSecondary)
-                }
-                modelsState.errorMessage?.let { error ->
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Surface(
-                        color = MaterialTheme.colorScheme.errorContainer,
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(10.dp),
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.ErrorOutline,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onErrorContainer,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = error,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onErrorContainer
-                            )
-                        }
-                    }
-                }
-                Spacer(modifier = Modifier.height(4.dp))
-                modelsState.models.forEachIndexed { index, model ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onSelectModel(model.id) }
-                            .padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        RadioButton(selected = selectedModel == model.id, onClick = { onSelectModel(model.id) })
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (index == 0 && model.isDynamic) "${model.displayName} (Naujausias)" else model.displayName,
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = ForestColors.TextPrimary
-                            )
-                            Text(text = model.id, style = MaterialTheme.typography.bodySmall, color = ForestColors.TextSecondary)
-                        }
                     }
                 }
             }

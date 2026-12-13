@@ -8,18 +8,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -33,17 +32,21 @@ import androidx.compose.ui.unit.dp
 import lt.cekiukas.app.ui.theme.ForestColors
 import lt.cekiukas.app.ui.theme.LocalAppStrings
 
-/** Uždengia visą programėlę, kol „Gemini“ analizuoja čekį, rodydamas etapą ir sekundžių laikmatį. */
+/**
+ * Paprastas, aiškus analizės progresas be techninių modelių kodų:
+ * „Analizuojamas čekis… 3 s“ arba „Dar akimirką, tikslinami duomenys…“.
+ */
 @Composable
 fun AnalyzingOverlay(
-    stageMessage: String = "Ruošiama nuotrauka…",
+    stageMessage: String = "Analizuojamas čekis…",
     elapsedSeconds: Int = 0
 ) {
     val strings = LocalAppStrings.current
-    val headline = if (elapsedSeconds > 0 && stageMessage.startsWith("Analizuoja")) {
-        "$stageMessage $elapsedSeconds s"
-    } else {
-        stageMessage
+    val isRetryNote = stageMessage.startsWith("Dar akimirką")
+    val headline = when {
+        isRetryNote -> stageMessage
+        elapsedSeconds > 0 -> "${strings.analyzingTitle} $elapsedSeconds s"
+        else -> strings.analyzingTitle
     }
 
     Box(
@@ -68,20 +71,7 @@ fun AnalyzingOverlay(
                     color = ForestColors.TextPrimary,
                     textAlign = TextAlign.Center
                 )
-                Spacer(modifier = Modifier.height(8.dp))
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = ForestColors.Mint.copy(alpha = 0.14f)
-                ) {
-                    Text(
-                        text = "${strings.elapsedTimePrefix} $elapsedSeconds s",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = ForestColors.Mint,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = strings.analyzingDesc,
                     style = MaterialTheme.typography.bodySmall,
@@ -93,31 +83,47 @@ fun AnalyzingOverlay(
     }
 }
 
-/** Aiškus klaidos langas su HTTP kodu, modelio ID ir klaidos tekstu. */
+/** Aiškus žmogiškas klaidos langas su mygtuku „Bandyti dar kartą“, kad nereikėtų vėl fotografuoti čekio. */
 @Composable
 fun ScanErrorDialog(
     message: String,
     isMissingApiKey: Boolean,
+    canRetry: Boolean,
+    onRetry: () -> Unit,
     onDismiss: () -> Unit,
     onOpenSettings: () -> Unit,
     onManualEntry: () -> Unit
 ) {
     val strings = LocalAppStrings.current
-    val suggestSettings = isMissingApiKey ||
-        message.contains("HTTP 401") ||
-        message.contains("HTTP 403") ||
-        message.contains("HTTP 404")
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(strings.scanErrorTitle) },
         text = { Text(message) },
         confirmButton = {
-            if (suggestSettings) {
-                Button(onClick = onOpenSettings) {
+            if (isMissingApiKey) {
+                Button(
+                    onClick = onOpenSettings,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ForestColors.Mint,
+                        contentColor = ForestColors.OnAccent
+                    )
+                ) {
                     Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(strings.openSettingsBtn)
+                }
+            } else if (canRetry) {
+                Button(
+                    onClick = onRetry,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ForestColors.Mint,
+                        contentColor = ForestColors.OnAccent
+                    )
+                ) {
+                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(strings.retryBtn)
                 }
             } else {
                 TextButton(onClick = onDismiss) {

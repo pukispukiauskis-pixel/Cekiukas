@@ -10,26 +10,12 @@ import androidx.exifinterface.media.ExifInterface
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.buildJsonArray
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.put
+import lt.cekiukas.app.data.local.AiProvider
 import lt.cekiukas.app.data.local.CategoryNode
-import lt.cekiukas.app.data.local.GeminiModelOption
 import lt.cekiukas.app.data.local.SecurePreferences
 import lt.cekiukas.app.data.model.CategoryCatalog
 import lt.cekiukas.app.data.model.ProductPriceNormalizer
-import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
@@ -46,11 +32,10 @@ sealed class GeminiReceiptResult {
     data class Error(val message: String, val isMissingApiKey: Boolean = false) : GeminiReceiptResult()
 }
 
-sealed class GeminiModelsResult {
-    data class Success(val models: List<GeminiModelOption>) : GeminiModelsResult()
-    data class Error(val message: String) : GeminiModelsResult()
-}
-
+/**
+ * Bendras čekių DI analizės servisas, vienodai ruošiantis nuotraukas, dinaminį promptą
+ * bei JSON atsakymų apdorojimą visiems 3 tiekėjams (Gemini, ChatGPT, Claude).
+ */
 class GeminiReceiptService(
     private val context: Context,
     private val securePreferences: SecurePreferences,
@@ -71,103 +56,33 @@ class GeminiReceiptService(
         coerceInputValues = true
     }
 
-    /**
-     * Queries Google Gemini API ListModels (GET /v1beta/models), filters active Flash models
-     * supporting generateContent, strips any "models/" prefix, and sorts newest stable Flash first.
-     */
-    suspend fun fetchAvailableFlashModels(overrideApiKey: String? = null): GeminiModelsResult =
-        withContext(Dispatchers.IO) {
-            val apiKey = (overrideApiKey ?: securePreferences.getApiKey()).trim()
-            if (apiKey.isBlank()) {
-                return@withContext GeminiModelsResult.Error(
-                    "Nenurodytas „Gemini API“ raktas."
-                )
-            }
-
-            val url = "$BASE_V1BETA_URL/models?pageSize=100"
-            val request = Request.Builder()
-                .url(url)
-                .header("x-goog-api-key", apiKey)
-                .get()
-                .build()
-
-            try {
-                client.newCall(request).execute().use { response ->
-                    val rawBody = response.body?.string().orEmpty()
-                    if (!response.isSuccessful) {
-                        val apiErr = extractApiErrorMessage(rawBody) ?: rawBody.take(250).ifBlank { "Nežinoma klaida" }
-                        return@withContext GeminiModelsResult.Error(
-                            "Nepavyko gauti modelių sąrašo (HTTP ${response.code}).\n" +
-                                "Klaida: $apiErr"
-                        )
-                    }
-
-                    val root = json.parseToJsonElement(rawBody).jsonObject
-                    val modelsArray = root["models"]?.jsonArray ?: return@withContext GeminiModelsResult.Error(
-                        "API grąžino tuščią modelių sąrašą."
-                    )
-
-                    val excludedKeywords = listOf(
-                        "tts", "audio", "live", "embedding", "imagen", "veo", "aqa", "robotics", "computer-use"
-                    )
-
-                    val flashModels = modelsArray.mapNotNull { element ->
-                        val obj = element.jsonObject
-                        val rawName = obj["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                        val cleanId = SecurePreferences.normalizeModelId(rawName)
-                        if (cleanId.isBlank()) return@mapNotNull null
-
-                        val methods = obj["supportedGenerationMethods"]?.jsonArray
-                            ?.mapNotNull { it.jsonPrimitive.contentOrNull }
-                            .orEmpty()
-                        val supportsGenerate = methods.any { it.equals("generateContent", ignoreCase = true) }
-                        if (!supportsGenerate) return@mapNotNull null
-
-                        val lowerId = cleanId.lowercase()
-                        if (!lowerId.contains("flash")) return@mapNotNull null
-                        if (excludedKeywords.any { lowerId.contains(it) }) return@mapNotNull null
-
-                        val displayName = obj["displayName"]?.jsonPrimitive?.contentOrNull
-                            ?.trim()
-                            ?.ifBlank { cleanId }
-                            ?: cleanId
-
-                        GeminiModelOption(
-                            id = cleanId,
-                            displayName = displayName,
-                            isDynamic = true
-                        )
-                    }.distinctBy { it.id }
-                        .sortedWith(flashModelComparator)
-
-                    if (flashModels.isEmpty()) {
-                        return@withContext GeminiModelsResult.Error(
-                            "Nerasta aktyvių „Flash“ modelių, palaikančių generateContent."
-                        )
-                    }
-
-                    GeminiModelsResult.Success(flashModels)
-                }
-            } catch (e: Exception) {
-                GeminiModelsResult.Error(
-                    "Nepavyko prisijungti prie Google API: ${e.localizedMessage ?: "patikrinkite interneto ryšį"}"
-                )
-            }
-        }
+    private val providers: Map<AiProvider, ReceiptAiProvider> = mapOf(
+        AiProvider.GEMINI to GeminiAiProvider(client, json),
+        AiProvider.CHATGPT to ChatGptAiProvider(client, json),
+        AiProvider.CLAUDE to ClaudeAiProvider(client, json)
+    )
 
     suspend fun analyzeReceiptImage(
         imageUri: Uri,
         onProgress: (String) -> Unit = {}
     ): GeminiReceiptResult = withContext(Dispatchers.IO) {
-        val apiKey = securePreferences.getApiKey()
-        if (apiKey.isBlank()) {
+        if (!securePreferences.isAiEnabled()) {
             return@withContext GeminiReceiptResult.Error(
-                message = "Nenurodytas „Gemini API“ raktas. Eikite į „Nustatymai“ ir įklijuokite savo API raktą.",
+                message = "DI čekių atpažinimas išjungtas. Įjunkite „Naudoti AI“ skiltyje „Daugiau“ → „Dirbtinis intelektas“.",
                 isMissingApiKey = true
             )
         }
 
-        onProgress("Ruošiama nuotrauka…")
+        val activeProviderType = securePreferences.getAiProvider()
+        val apiKey = securePreferences.getApiKey(activeProviderType)
+        if (apiKey.isBlank()) {
+            return@withContext GeminiReceiptResult.Error(
+                message = "Nenurodytas ${activeProviderType.label} API raktas. Eikite į „Daugiau“ → „Dirbtinis intelektas“ ir įveskite raktą.",
+                isMissingApiKey = true
+            )
+        }
+
+        onProgress("Analizuojamas čekis…")
         val prepared = try {
             prepareInput(imageUri)
         } catch (t: Throwable) {
@@ -176,152 +91,82 @@ class GeminiReceiptService(
             )
         }
 
-        val prepLabel = if (prepared.mimeType == "application/pdf") {
-            "Ruošiamas PDF (${prepared.sizeKb} KB)…"
-        } else {
-            "Ruošiama nuotrauka (${prepared.sizeKb} KB)…"
-        }
-        onProgress(prepLabel)
-
-        var modelId = SecurePreferences.normalizeModelId(securePreferences.getModel())
-            .ifBlank { SecurePreferences.DEFAULT_MODEL }
-
         val liveCategoryTree = runCatching { categoriesProvider() }.getOrDefault(emptyList())
-        var requestPayload = buildRequestJson(
-            base64Data = prepared.base64Data,
-            mimeType = prepared.mimeType,
-            categoryTree = liveCategoryTree,
-            useStructuredJsonConfig = true
+        val prompt = buildSharedPrompt(liveCategoryTree)
+        val providerImpl = providers[activeProviderType] ?: providers.getValue(AiProvider.GEMINI)
+
+        val response = providerImpl.analyze(
+            prepared = prepared,
+            prompt = prompt,
+            apiKey = apiKey,
+            onProgress = onProgress
         )
 
-        onProgress("Analizuoja Gemini…")
-        var attempt = executeGenerateContent(apiKey, modelId, requestPayload)
-
-        // Saugiklis: jei modelis grąžina HTTP 400 (pvz., nepalaiko responseSchema / responseMimeType),
-        // automatiškai pakartojame užklausą universaliu režimu (be thinkingConfig ir be responseMimeType/schema).
-        if (attempt is RawApiAttempt.HttpError && attempt.code == 400) {
-            requestPayload = buildRequestJson(
-                base64Data = prepared.base64Data,
-                mimeType = prepared.mimeType,
-                categoryTree = liveCategoryTree,
-                useStructuredJsonConfig = false
-            )
-            attempt = executeGenerateContent(apiKey, modelId, requestPayload)
-        }
-
-        // If 404 Model Not Found, dynamically query ListModels, pick newest active Flash model, and retry once!
-        val finalAttempt = if (attempt is RawApiAttempt.HttpError && attempt.code == 404) {
-            onProgress("Parenkamas aktyvus modelis…")
-            val dynamicModels = fetchAvailableFlashModels(apiKey)
-            val fallbackModel = (dynamicModels as? GeminiModelsResult.Success)
-                ?.models
-                ?.firstOrNull { it.id != modelId }
-                ?: (dynamicModels as? GeminiModelsResult.Success)?.models?.firstOrNull()
-
-            if (fallbackModel != null && fallbackModel.id != modelId) {
-                modelId = fallbackModel.id
-                securePreferences.saveModel(modelId)
-                onProgress("Analizuoja Gemini…")
-                var retryAttempt = executeGenerateContent(apiKey, modelId, requestPayload)
-                if (retryAttempt is RawApiAttempt.HttpError && retryAttempt.code == 400) {
-                    val plainPayload = buildRequestJson(
-                        base64Data = prepared.base64Data,
-                        mimeType = prepared.mimeType,
-                        categoryTree = liveCategoryTree,
-                        useStructuredJsonConfig = false
-                    )
-                    retryAttempt = executeGenerateContent(apiKey, modelId, plainPayload)
+        when (response) {
+            is RawAiResponse.NetworkError -> {
+                val msg = if (response.isTimeout) {
+                    "Serveris laikinai neatsakė per nustatytą laiką. Bandykite dar kartą."
+                } else {
+                    "Nepavyko prisijungti prie ${activeProviderType.label} serverio. Patikrinkite interneto ryšį ir bandykite dar kartą."
                 }
-                retryAttempt
-            } else {
-                attempt
-            }
-        } else {
-            attempt
-        }
-
-        when (finalAttempt) {
-            is RawApiAttempt.NetworkError -> {
-                GeminiReceiptResult.Error(
-                    message = "Nepavyko susisiekti su „Gemini API“.\n" +
-                        "Modelis: $modelId\n" +
-                        "Klaida: ${finalAttempt.message}"
-                )
+                GeminiReceiptResult.Error(message = msg)
             }
 
-            is RawApiAttempt.HttpError -> {
-                val hint = when (finalAttempt.code) {
-                    400 -> "Patikrinkite užklausą arba API raktą."
-                    401, 403 -> "Neteisingas arba neaktyvus „Gemini API“ raktas."
-                    404 -> "Modelis nerastas – atidarykite „Nustatymai“ ir atnaujinkite modelių sąrašą."
-                    429 -> "Viršytas užklausų limitas. Pabandykite po kelių akimirkų."
-                    else -> "API serverio klaida."
+            is RawAiResponse.HttpError -> {
+                val isAuthErr = response.code == 401 || response.code == 403
+                val humanMessage = when {
+                    isAuthErr ->
+                        "Neteisingas ${activeProviderType.label} API raktas. Patikrinkite jį skiltyje „Daugiau“ → „Dirbtinis intelektas“."
+                    response.code == 429 ->
+                        "Baigėsi ${activeProviderType.label} API limitas. Palaukite akimirką arba pasirinkite kitą tiekėją."
+                    response.code == 503 || response.code == 529 || response.code >= 500 ->
+                        "Serveris laikinai užimtas, bandykite dar kartą."
+                    response.apiMessage.isNotBlank() ->
+                        response.apiMessage
+                    else ->
+                        "Nepavyko išanalizuoti čekio (HTTP ${response.code}). Bandykite dar kartą."
                 }
-                val details = finalAttempt.apiMessage.ifBlank { "Nėra papildomo klaidos aprašymo" }
-                GeminiReceiptResult.Error(
-                    message = "HTTP ${finalAttempt.code} • $hint\n" +
-                        "Modelis: $modelId\n" +
-                        "Klaidos tekstas: $details"
-                )
+                GeminiReceiptResult.Error(message = humanMessage, isMissingApiKey = isAuthErr)
             }
 
-            is RawApiAttempt.Success -> {
-                onProgress("Apdorojami rezultatai…")
-                val textPayload = extractCandidateText(finalAttempt.body)
-                    ?: return@withContext GeminiReceiptResult.Error(
-                        "DI negrąžino čekio duomenų (Modelis: $modelId). Pabandykite nufotografuoti ryškesnę nuotrauką."
-                    )
-
+            is RawAiResponse.Success -> {
                 try {
-                    val cleanedJson = stripMarkdownFences(textPayload)
+                    val cleanedJson = cleanJsonResponse(response.text)
                     val parsed = json.decodeFromString<ParsedReceiptResponse>(cleanedJson)
                     GeminiReceiptResult.Success(buildDraftFromParsed(parsed, prepared.savedImagePath))
-                } catch (e: Exception) {
+                } catch (_: Exception) {
                     GeminiReceiptResult.Error(
-                        "Nepavyko apdoroti DI JSON atsakymo.\n" +
-                            "Modelis: $modelId\n" +
-                            "Klaida: ${e.localizedMessage ?: "neteisingas JSON formatas"}"
+                        "Nepavyko atpažinti čekio struktūros. Pabandykite dar kartą arba nufotografuokite ryškiau."
                     )
                 }
             }
         }
     }
 
-    private sealed class RawApiAttempt {
-        data class Success(val body: String) : RawApiAttempt()
-        data class HttpError(val code: Int, val apiMessage: String) : RawApiAttempt()
-        data class NetworkError(val message: String) : RawApiAttempt()
-    }
+    private fun buildSharedPrompt(categoryTree: List<CategoryNode>): ReceiptPromptBundle {
+        val today = LocalDate.now().toString()
+        val taxonomy = CategoryCatalog.buildPromptTaxonomy(categoryTree)
 
-    private fun executeGenerateContent(
-        apiKey: String,
-        cleanModelId: String,
-        requestPayload: JsonObject
-    ): RawApiAttempt {
-        val safeModel = SecurePreferences.normalizeModelId(cleanModelId)
-        val url = "$BASE_V1BETA_URL/models/$safeModel:generateContent"
-        val requestBody = requestPayload.toString()
-            .toRequestBody("application/json; charset=utf-8".toMediaType())
+        val systemPrompt = """
+            Esi „Čekiukas“ čekių OCR asistentas. Grąžink TIK kompaktišką JSON objektą be jokio papildomo teksto ar markdown blokų, lietuvių kalba.
+            Aktyvios kategorijos ir subkategorijos (naudok TIK šiuos pavadinimus):
+            $taxonomy
+        """.trimIndent()
 
-        val request = Request.Builder()
-            .url(url)
-            .header("x-goog-api-key", apiKey)
-            .post(requestBody)
-            .build()
+        val userPrompt = """
+            Išanalizuok čekį/sąskaitą ir grąžink TIK galiojantį JSON objektą šios struktūros:
+            {"storeName":"...","date":"YYYY-MM-DD","totalAmount":0.0,"discountSaved":0.0,"loyaltyUsed":0.0,"loyaltyEarned":0.0,"category":"Maistas","items":[{"name":"...","price":0.0,"unitPrice":0.0,"quantity":1.0,"category":"Maistas","subcategory":"...","genericName":"Pienas","packageSize":1.0,"baseUnit":"l"}]}
+            Taisyklės:
+            - Visus pavadinimus rašyk lietuviškai, išskleisk trumpinius (pvz., „PIEN. DVARO 2.5%“ -> „Dvaro pienas 2,5%“).
+            - `totalAmount`: galutinė faktiškai sumokėta suma EUR (jau atėmus nuolaidas ir panaudotus lojalumo pinigus).
+            - `discountSaved`: bendra nuolaidų suma EUR (0 jei nėra); `loyaltyUsed`: sumokėta lojalumo pinigais EUR (0); `loyaltyEarned`: sukaupta lojalumo pinigų EUR (0).
+            - Prekės nuolaidą atimk iš tos prekės `price` (nenaudok neigiamų nuolaidos eilučių). `unitPrice` = price / quantity.
+            - `date`: YYYY-MM-DD (jei neįskaitoma: $today).
+            - Kiekvienai prekei parink `genericName` – trumpą bendrinį produkto pavadinimą BE gamintojo, procentų ir svorio (pvz., „Pienas“, „Kiaušiniai“, „Sviestas“).
+            - Kiekvienai prekei parink `packageSize` ir `baseUnit` (tik `"kg"`, `"l"` arba `"vnt"`: pvz. `180g` -> `0.18` ir `"kg"`, `900ml` -> `0.9` ir `"l"`, `10 vnt.` -> `10.0` ir `"vnt"`).
+        """.trimIndent()
 
-        return try {
-            client.newCall(request).execute().use { response ->
-                val rawBody = response.body?.string().orEmpty()
-                if (response.isSuccessful) {
-                    RawApiAttempt.Success(rawBody)
-                } else {
-                    val apiMsg = extractApiErrorMessage(rawBody) ?: rawBody.take(300)
-                    RawApiAttempt.HttpError(response.code, apiMsg)
-                }
-            }
-        } catch (e: Exception) {
-            RawApiAttempt.NetworkError(e.localizedMessage ?: "patikrinkite interneto ryšį")
-        }
+        return ReceiptPromptBundle(systemPrompt = systemPrompt, userPrompt = userPrompt)
     }
 
     private fun buildDraftFromParsed(
@@ -411,15 +256,7 @@ class GeminiReceiptService(
         )
     }
 
-    private data class PreparedInput(
-        val base64Data: String,
-        val mimeType: String,
-        val savedImagePath: String?,
-        val sizeKb: Int
-    )
-
-    /** Nuotraukos (JPEG/PNG/HEIC...) arba PDF failai (pvz., elektroninės sąskaitos). */
-    private fun prepareInput(uri: Uri): PreparedInput {
+    private fun prepareInput(uri: Uri): PreparedReceiptInput {
         val mime = runCatching { context.contentResolver.getType(uri) }.getOrNull().orEmpty().lowercase()
         val isPdf = mime == "application/pdf" || uri.toString().lowercase().endsWith(".pdf")
         return if (isPdf) preparePdf(uri) else prepareImageAndSaveCopy(uri)
@@ -434,12 +271,12 @@ class GeminiReceiptService(
             ?: throw IllegalStateException("Nepavyko atidaryti nuotraukos srauto")
     }
 
-    private fun preparePdf(uri: Uri): PreparedInput {
+    private fun preparePdf(uri: Uri): PreparedReceiptInput {
         val bytes = openUriStream(uri).use { it.readBytes() }
         if (bytes.size > MAX_PDF_BYTES) {
             throw IllegalStateException("PDF failas per didelis (daugiau nei 15 MB)")
         }
-        return PreparedInput(
+        return PreparedReceiptInput(
             base64Data = Base64.encodeToString(bytes, Base64.NO_WRAP),
             mimeType = "application/pdf",
             savedImagePath = null,
@@ -448,14 +285,10 @@ class GeminiReceiptService(
     }
 
     /**
-     * Patikimas ir atmintį taupantis nuotraukos paruošimas (Galaxy A10 / Android 8–11 suderinamumui):
-     * 1. VIENĄ kartą nukopijuoja URI srautą į laikiną failą `cacheDir` (8 KB buferis, beveik 0 RAM).
-     *    Taip išvengiama `ContentResolver` vienkartinių srautų klaidų su galerija ir FileProvider URI.
-     * 2. Nuskaito EXIF orientaciją ir matmenis iš vietinio failo, dekoduoja su `inSampleSize` (ARGB_8888).
-     * 3. Pasuka pagal EXIF, sumažina iki max 1600 px (siauresnė kraštinė <= 1080 px), suspaudžia į JPEG (~150–350 KB)
-     *    ir tik PO `compress()` saugiai iškviečia `Bitmap.recycle()`.
+     * Bendras greitas nuotraukos suspaudimas visiems 3 tiekėjams (Galaxy A10 RAM riboms):
+     * max 1400 px ilgesnė kraštinė, max 1080 px plotis, EXIF pasukimas, JPEG 75 % (~150–280 KB).
      */
-    private fun prepareImageAndSaveCopy(uri: Uri): PreparedInput {
+    private fun prepareImageAndSaveCopy(uri: Uri): PreparedReceiptInput {
         val tempFile = File(context.cacheDir, "tmp_scan_${System.currentTimeMillis()}.img")
         try {
             openUriStream(uri).use { input ->
@@ -549,7 +382,7 @@ class GeminiReceiptService(
             FileOutputStream(savedFile).use { it.write(jpegBytes) }
 
             val base64 = Base64.encodeToString(jpegBytes, Base64.NO_WRAP)
-            return PreparedInput(
+            return PreparedReceiptInput(
                 base64Data = base64,
                 mimeType = "image/jpeg",
                 savedImagePath = savedFile.absolutePath,
@@ -561,9 +394,9 @@ class GeminiReceiptService(
     }
 
     private fun compressToTargetJpeg(bitmap: Bitmap): ByteArray {
-        val qualities = intArrayOf(80, 72, 65)
+        val qualities = intArrayOf(75, 68, 60)
         var bestBytes = ByteArray(0)
-        val out = ByteArrayOutputStream(200 * 1024)
+        val out = ByteArrayOutputStream(180 * 1024)
         for (q in qualities) {
             out.reset()
             bitmap.compress(Bitmap.CompressFormat.JPEG, q, out)
@@ -575,162 +408,7 @@ class GeminiReceiptService(
         return bestBytes
     }
 
-    private fun buildRequestJson(
-        base64Data: String,
-        mimeType: String,
-        categoryTree: List<CategoryNode>,
-        useStructuredJsonConfig: Boolean
-    ): JsonObject {
-        val today = LocalDate.now().toString()
-        val activeMainNames = categoryTree.map { it.category.name }.ifEmpty { CategoryCatalog.categoryNames }
-        val taxonomy = CategoryCatalog.buildPromptTaxonomy(categoryTree)
-
-        val systemPrompt = """
-            Esi „Čekiukas“ čekių OCR asistentas. Grąžink TIK kompaktišką JSON be markdown blokų, lietuvių kalba.
-            Kategorijos ir subkategorijos (naudok TIK šiuos pavadinimus):
-            $taxonomy
-        """.trimIndent()
-
-        val schemaHint = if (useStructuredJsonConfig) {
-            "Nuskaityk čekį/sąskaitą į JSON pagal schemą."
-        } else {
-            """
-            Grąžink TIK galiojantį JSON objektą tokios struktūros (be jokio papildomo teksto):
-            {"storeName":"...","date":"YYYY-MM-DD","totalAmount":0.0,"discountSaved":0.0,"loyaltyUsed":0.0,"loyaltyEarned":0.0,"category":"Maistas","items":[{"name":"...","price":0.0,"unitPrice":0.0,"quantity":1.0,"category":"Maistas","subcategory":"...","genericName":"Pienas","packageSize":1.0,"baseUnit":"l"}]}
-            """.trimIndent()
-        }
-
-        val userPrompt = """
-            $schemaHint
-            Taisyklės:
-            - Pavadinimus išskleisk lietuviškai (pvz. „PIEN. DVARO 2.5%“ -> „Dvaro pienas 2,5%“).
-            - `totalAmount`: faktiškai sumokėta suma EUR (po nuolaidų ir lojalumo pinigų).
-            - `discountSaved`: nuolaidų suma EUR (0 jei nėra); `loyaltyUsed`: sumokėta lojalumo pinigais EUR (0); `loyaltyEarned`: sukaupta lojalumo pinigų EUR (0).
-            - Prekės nuolaidą atimk iš tos prekės `price` (nenaudok neigiamų eilučių). `unitPrice` = price / quantity.
-            - `date`: YYYY-MM-DD (jei neįskaitoma: $today).
-            - Čekiui ir kiekvienai prekei parink tikslią `category` ir `subcategory` iš sąrašo.
-            - Kiekvienai prekei pridėk `genericName` – trumpą bendrinį produkto pavadinimą lietuvių kalba BE gamintojo, procentų ir svorio (pvz., „Dvaro pienas 2.5% 1L“ -> „Pienas“, „Rimi kiaušiniai M 10 vnt.“ -> „Kiaušiniai“, „Sviestas 82% 180g“ -> „Sviestas“).
-            - Kiekvienai prekei pridėk `packageSize` ir `baseUnit` (tik `"kg"`, `"l"` arba `"vnt"`): pvz., `180g` -> `0.18` ir `"kg"`, `900ml` -> `0.9` ir `"l"`, `10 vnt.` -> `10.0` ir `"vnt"`.
-        """.trimIndent()
-
-        val categoryEnumArray = JsonArray(activeMainNames.map { JsonPrimitive(it) })
-
-        val responseSchema = buildJsonObject {
-            put("type", "OBJECT")
-            put("properties", buildJsonObject {
-                put("storeName", buildJsonObject { put("type", "STRING") })
-                put("date", buildJsonObject { put("type", "STRING") })
-                put("totalAmount", buildJsonObject { put("type", "NUMBER") })
-                put("discountSaved", buildJsonObject { put("type", "NUMBER") })
-                put("loyaltyUsed", buildJsonObject { put("type", "NUMBER") })
-                put("loyaltyEarned", buildJsonObject { put("type", "NUMBER") })
-                put("category", buildJsonObject {
-                    put("type", "STRING")
-                    put("enum", categoryEnumArray)
-                })
-                put("items", buildJsonObject {
-                    put("type", "ARRAY")
-                    put("items", buildJsonObject {
-                        put("type", "OBJECT")
-                        put("properties", buildJsonObject {
-                            put("name", buildJsonObject { put("type", "STRING") })
-                            put("price", buildJsonObject { put("type", "NUMBER") })
-                            put("unitPrice", buildJsonObject { put("type", "NUMBER") })
-                            put("quantity", buildJsonObject { put("type", "NUMBER") })
-                            put("category", buildJsonObject {
-                                put("type", "STRING")
-                                put("enum", categoryEnumArray)
-                            })
-                            put("subcategory", buildJsonObject { put("type", "STRING") })
-                            put("genericName", buildJsonObject { put("type", "STRING") })
-                            put("packageSize", buildJsonObject { put("type", "NUMBER") })
-                            put("baseUnit", buildJsonObject { put("type", "STRING") })
-                        })
-                        put("required", buildJsonArray {
-                            add(JsonPrimitive("name"))
-                            add(JsonPrimitive("price"))
-                            add(JsonPrimitive("unitPrice"))
-                            add(JsonPrimitive("quantity"))
-                            add(JsonPrimitive("category"))
-                            add(JsonPrimitive("subcategory"))
-                        })
-                    })
-                })
-            })
-            put("required", buildJsonArray {
-                add(JsonPrimitive("storeName"))
-                add(JsonPrimitive("date"))
-                add(JsonPrimitive("totalAmount"))
-                add(JsonPrimitive("discountSaved"))
-                add(JsonPrimitive("loyaltyUsed"))
-                add(JsonPrimitive("loyaltyEarned"))
-                add(JsonPrimitive("category"))
-                add(JsonPrimitive("items"))
-            })
-        }
-
-        return buildJsonObject {
-            put("systemInstruction", buildJsonObject {
-                put("parts", buildJsonArray {
-                    add(buildJsonObject { put("text", systemPrompt) })
-                })
-            })
-            put("contents", buildJsonArray {
-                add(buildJsonObject {
-                    put("role", "user")
-                    put("parts", buildJsonArray {
-                        add(buildJsonObject { put("text", userPrompt) })
-                        add(buildJsonObject {
-                            put("inlineData", buildJsonObject {
-                                put("mimeType", mimeType)
-                                put("data", base64Data)
-                            })
-                        })
-                    })
-                })
-            })
-            put("generationConfig", buildJsonObject {
-                put("temperature", 0.1)
-                if (useStructuredJsonConfig) {
-                    put("responseMimeType", "application/json")
-                    put("responseSchema", responseSchema)
-                }
-            })
-        }
-    }
-
-    private fun extractCandidateText(rawBody: String): String? {
-        return try {
-            val root = json.parseToJsonElement(rawBody).jsonObject
-            val candidates = root["candidates"]?.jsonArray ?: return null
-            val first = candidates.firstOrNull()?.jsonObject ?: return null
-            val parts = first["content"]?.jsonObject?.get("parts")?.jsonArray ?: return null
-            // Praleidžiame „thought“ dalis, jei modelis jas grąžina, ir paimame tik atsakymo tekstą
-            val nonThoughtTexts = parts.mapNotNull { elem ->
-                val obj = elem.jsonObject
-                val isThought = obj["thought"]?.jsonPrimitive?.booleanOrNull == true
-                if (isThought) null else obj["text"]?.jsonPrimitive?.contentOrNull
-            }
-            if (nonThoughtTexts.isNotEmpty()) {
-                nonThoughtTexts.joinToString("\n")
-            } else {
-                parts.firstNotNullOfOrNull { it.jsonObject["text"]?.jsonPrimitive?.contentOrNull }
-            }
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    private fun extractApiErrorMessage(rawBody: String): String? {
-        return try {
-            val root = json.parseToJsonElement(rawBody).jsonObject
-            root["error"]?.jsonObject?.get("message")?.jsonPrimitive?.contentOrNull
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    private fun stripMarkdownFences(raw: String): String {
+    private fun cleanJsonResponse(raw: String): String {
         var cleaned = raw.trim()
         if (cleaned.startsWith("```")) {
             cleaned = cleaned
@@ -761,48 +439,9 @@ class GeminiReceiptService(
     private fun round2(value: Double): Double = (value * 100.0).roundToInt() / 100.0
 
     companion object {
-        private const val BASE_V1BETA_URL = "https://generativelanguage.googleapis.com/v1beta"
         private const val MAX_PDF_BYTES = 15 * 1024 * 1024
-        private const val MAX_IMAGE_LONGEST_PX = 1600
+        private const val MAX_IMAGE_LONGEST_PX = 1400
         private const val MAX_IMAGE_SHORTEST_PX = 1080
-        private const val TARGET_MAX_JPEG_BYTES = 350 * 1024
-
-        private val versionRegex = Regex("""gemini-(\d+)(?:\.(\d+))?""")
-
-        private fun modelScore(id: String): Triple<Int, Int, Int> {
-            val lower = id.lowercase()
-            val match = versionRegex.find(lower)
-            val major = match?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
-            val minor = match?.groupValues?.getOrNull(2)?.toIntOrNull() ?: 0
-            val versionScore = major * 100 + minor
-
-            // Prefer stable (no preview/exp/dated suffix) and standard flash over flash-lite/8b
-            val stabilityScore = when {
-                lower.contains("exp") -> 0
-                lower.contains("preview") -> 1
-                Regex("""-\d{3,}$""").containsMatchIn(lower) -> 2
-                lower.endsWith("-latest") -> 3
-                else -> 4
-            }
-
-            val tierScore = when {
-                lower.contains("8b") -> 0
-                lower.contains("lite") -> 1
-                else -> 2
-            }
-
-            return Triple(versionScore, stabilityScore, tierScore)
-        }
-
-        private val flashModelComparator = Comparator<GeminiModelOption> { a, b ->
-            val sa = modelScore(a.id)
-            val sb = modelScore(b.id)
-            when {
-                sb.first != sa.first -> sb.first.compareTo(sa.first)
-                sb.second != sa.second -> sb.second.compareTo(sa.second)
-                sb.third != sa.third -> sb.third.compareTo(sa.third)
-                else -> a.id.compareTo(b.id)
-            }
-        }
+        private const val TARGET_MAX_JPEG_BYTES = 280 * 1024
     }
 }

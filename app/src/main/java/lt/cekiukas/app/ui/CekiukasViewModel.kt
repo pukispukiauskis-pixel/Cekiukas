@@ -25,13 +25,13 @@ import lt.cekiukas.app.data.backup.ExternalFileInspection
 import lt.cekiukas.app.data.backup.ExternalImportParser
 import lt.cekiukas.app.data.backup.ImportedTransactionRecord
 import lt.cekiukas.app.data.backup.ParsedCsvTable
+import lt.cekiukas.app.data.local.AiProvider
 import lt.cekiukas.app.data.local.AppLanguage
 import lt.cekiukas.app.data.local.AppSettings
 import lt.cekiukas.app.data.local.AppThemeMode
 import lt.cekiukas.app.data.local.CategoryEntity
 import lt.cekiukas.app.data.local.CategoryNode
 import lt.cekiukas.app.data.local.CategoryRuleEntity
-import lt.cekiukas.app.data.local.GeminiModelOption
 import lt.cekiukas.app.data.local.IncomeEntity
 import lt.cekiukas.app.data.local.InflationItemEntity
 import lt.cekiukas.app.data.local.ReceiptEntity
@@ -45,7 +45,6 @@ import lt.cekiukas.app.data.model.ProductPriceNormalizer
 import lt.cekiukas.app.data.remote.ApkInstallResult
 import lt.cekiukas.app.data.remote.AppReleaseInfo
 import lt.cekiukas.app.data.remote.AppUpdateService
-import lt.cekiukas.app.data.remote.GeminiModelsResult
 import lt.cekiukas.app.data.remote.GeminiReceiptResult
 import lt.cekiukas.app.data.remote.GeminiReceiptService
 import lt.cekiukas.app.data.remote.ReceiptDraft
@@ -192,17 +191,11 @@ data class HomeUiState(
 
 data class ScanUiState(
     val isAnalyzing: Boolean = false,
-    val stageMessage: String = "Ruošiama nuotrauka…",
+    val stageMessage: String = "Analizuojamas čekis…",
     val elapsedSeconds: Int = 0,
     val errorMessage: String? = null,
-    val isMissingApiKey: Boolean = false
-)
-
-data class ModelsUiState(
-    val models: List<GeminiModelOption> = SecurePreferences.FALLBACK_MODELS,
-    val isLoading: Boolean = false,
-    val statusMessage: String? = null,
-    val errorMessage: String? = null
+    val isMissingApiKey: Boolean = false,
+    val lastImageUri: Uri? = null
 )
 
 data class AppUpdateUiState(
@@ -367,24 +360,17 @@ class CekiukasViewModel(
     private val _draft = MutableStateFlow<ReceiptDraft?>(null)
     val draft: StateFlow<ReceiptDraft?> = _draft.asStateFlow()
 
-    private val _modelsState = MutableStateFlow(ModelsUiState())
-    val modelsState: StateFlow<ModelsUiState> = _modelsState.asStateFlow()
-
     private val _updateState = MutableStateFlow(AppUpdateUiState())
     val updateState: StateFlow<AppUpdateUiState> = _updateState.asStateFlow()
 
     private val _backupState = MutableStateFlow(BackupUiState())
     val backupState: StateFlow<BackupUiState> = _backupState.asStateFlow()
 
-    val apiKeyFlow: StateFlow<String> = securePreferences.apiKeyFlow
-    val modelFlow: StateFlow<String> = securePreferences.modelFlow
+    val apiKeysFlow: StateFlow<Map<AiProvider, String>> = securePreferences.apiKeysFlow
 
     init {
         viewModelScope.launch {
             repository.ensureCategoriesSeeded(securePreferences.settingsFlow.value.categoryLimits)
-        }
-        if (securePreferences.getApiKey().isNotBlank()) {
-            refreshAvailableModels(autoSelectNewestIfNeeded = true)
         }
         // Check GitHub releases in background on startup without blocking UI
         checkForAppUpdate(silent = true)
@@ -1024,62 +1010,6 @@ class CekiukasViewModel(
         }
     }
 
-    // ---------- Gemini modeliai ----------
-
-    fun refreshAvailableModels(autoSelectNewestIfNeeded: Boolean = false) {
-        val apiKey = securePreferences.getApiKey()
-        if (apiKey.isBlank()) {
-            _modelsState.update {
-                it.copy(
-                    isLoading = false,
-                    statusMessage = null,
-                    errorMessage = "Pirmiausia įveskite ir išsaugokite „Gemini API“ raktą."
-                )
-            }
-            return
-        }
-
-        viewModelScope.launch {
-            _modelsState.update { it.copy(isLoading = true, errorMessage = null, statusMessage = null) }
-            when (val result = geminiReceiptService.fetchAvailableFlashModels(apiKey)) {
-                is GeminiModelsResult.Success -> {
-                    val fetched = result.models
-                    val currentModel = securePreferences.getModel()
-                    val currentStillAvailable = fetched.any { it.id == currentModel }
-
-                    val chosenModel = if (!currentStillAvailable || (autoSelectNewestIfNeeded && currentModel.isBlank())) {
-                        fetched.first().id.also { securePreferences.saveModel(it) }
-                    } else {
-                        currentModel
-                    }
-
-                    val note = if (!currentStillAvailable) {
-                        "Rasti ${fetched.size} aktyvūs „Flash“ modeliai. Automatiškai parinktas: $chosenModel"
-                    } else {
-                        "Rasti ${fetched.size} aktyvūs „Flash“ modeliai iš Google API."
-                    }
-
-                    _modelsState.value = ModelsUiState(
-                        models = fetched,
-                        isLoading = false,
-                        statusMessage = note,
-                        errorMessage = null
-                    )
-                }
-
-                is GeminiModelsResult.Error -> {
-                    _modelsState.update {
-                        it.copy(
-                            isLoading = false,
-                            statusMessage = null,
-                            errorMessage = result.message
-                        )
-                    }
-                }
-            }
-        }
-    }
-
     // ---------- Čekiai ----------
 
     fun observeReceipt(receiptId: Long): Flow<ReceiptWithItems?> =
@@ -1090,8 +1020,9 @@ class CekiukasViewModel(
         viewModelScope.launch {
             _scanState.value = ScanUiState(
                 isAnalyzing = true,
-                stageMessage = "Ruošiama nuotrauka…",
-                elapsedSeconds = 0
+                stageMessage = "Analizuojamas čekis…",
+                elapsedSeconds = 0,
+                lastImageUri = imageUri
             )
             val tickerJob = launch {
                 while (isActive) {
@@ -1111,8 +1042,7 @@ class CekiukasViewModel(
                 )
                 when (result) {
                     is GeminiReceiptResult.Success -> {
-                        _scanState.update { it.copy(stageMessage = "Išsaugoma…") }
-                        // Apply user-learned category rules on top of Gemini results
+                        // Apply user-learned category rules on top of AI results
                         val learnedRules = repository.getAllCategoryRules().associateBy { it.normalizedName }
                         val enrichedItems = result.draft.items.map { item ->
                             val learned = learnedRules[ProductDictionary.normalizeProductKey(item.name)]
@@ -1130,19 +1060,26 @@ class CekiukasViewModel(
                         _scanState.value = ScanUiState(
                             isAnalyzing = false,
                             errorMessage = result.message,
-                            isMissingApiKey = result.isMissingApiKey
+                            isMissingApiKey = result.isMissingApiKey,
+                            lastImageUri = imageUri
                         )
                     }
                 }
             } catch (t: Throwable) {
                 _scanState.value = ScanUiState(
                     isAnalyzing = false,
-                    errorMessage = "Netikėta klaida analizuojant čekį: ${t.localizedMessage ?: t.javaClass.simpleName}"
+                    errorMessage = "Nepavyko išanalizuoti čekio: ${t.localizedMessage ?: "bandykite dar kartą"}",
+                    lastImageUri = imageUri
                 )
             } finally {
                 tickerJob.cancel()
             }
         }
+    }
+
+    fun retryLastScan(onReadyForReview: () -> Unit) {
+        val uri = _scanState.value.lastImageUri ?: return
+        analyzeReceipt(uri, onReadyForReview)
     }
 
     fun clearScanError() {
@@ -1378,20 +1315,20 @@ class CekiukasViewModel(
         }
     }
 
-    fun saveApiKey(key: String) {
-        securePreferences.saveApiKey(key)
-        if (key.isNotBlank()) {
-            refreshAvailableModels(autoSelectNewestIfNeeded = true)
-        }
+    fun setAiEnabled(enabled: Boolean) {
+        securePreferences.setAiEnabled(enabled)
     }
 
-    fun clearApiKey() {
-        securePreferences.clearApiKey()
-        _modelsState.value = ModelsUiState()
+    fun setAiProvider(provider: AiProvider) {
+        securePreferences.setAiProvider(provider)
     }
 
-    fun saveModel(model: String) {
-        securePreferences.saveModel(model)
+    fun saveApiKey(provider: AiProvider, key: String) {
+        securePreferences.saveApiKey(provider, key)
+    }
+
+    fun clearApiKey(provider: AiProvider) {
+        securePreferences.clearApiKey(provider)
     }
 
     // ---------- Pradžia skaičiavimai ----------

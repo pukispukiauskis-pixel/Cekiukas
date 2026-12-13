@@ -43,6 +43,17 @@ enum class AppLanguage(val code: String, val label: String) {
     }
 }
 
+enum class AiProvider(val id: String, val label: String) {
+    GEMINI("gemini", "Gemini"),
+    CHATGPT("chatgpt", "ChatGPT"),
+    CLAUDE("claude", "Claude");
+
+    companion object {
+        fun fromId(id: String?): AiProvider =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: GEMINI
+    }
+}
+
 data class AppSettings(
     val showBasketComposition: Boolean = true,
     val includeLoyaltyInSpending: Boolean = false,
@@ -55,7 +66,9 @@ data class AppSettings(
     val categoryLimits: Map<String, Double> = emptyMap(),
     val expectedInflationPercent: Double? = null,
     val officialAnnualInflationPercent: Double? = null,
-    val pinnedShelfProducts: Set<String> = emptySet()
+    val pinnedShelfProducts: Set<String> = emptySet(),
+    val aiEnabled: Boolean = true,
+    val aiProvider: AiProvider = AiProvider.GEMINI
 )
 
 class SecurePreferences(context: Context) {
@@ -63,7 +76,10 @@ class SecurePreferences(context: Context) {
     private val prefs: SharedPreferences = createEncryptedPrefs(context)
     private val json = Json { ignoreUnknownKeys = true }
 
-    private val _apiKeyFlow = MutableStateFlow(getApiKey())
+    private val _apiKeysFlow = MutableStateFlow(readAllApiKeys())
+    val apiKeysFlow: StateFlow<Map<AiProvider, String>> = _apiKeysFlow.asStateFlow()
+
+    private val _apiKeyFlow = MutableStateFlow(getApiKey(AiProvider.GEMINI))
     val apiKeyFlow: StateFlow<String> = _apiKeyFlow.asStateFlow()
 
     private val _modelFlow = MutableStateFlow(getModel())
@@ -75,17 +91,54 @@ class SecurePreferences(context: Context) {
     private val _settingsFlow = MutableStateFlow(readSettings())
     val settingsFlow: StateFlow<AppSettings> = _settingsFlow.asStateFlow()
 
-    fun getApiKey(): String = prefs.getString(KEY_GEMINI_API_KEY, "")?.trim().orEmpty()
-
-    fun saveApiKey(apiKey: String) {
-        val cleaned = apiKey.trim()
-        prefs.edit().putString(KEY_GEMINI_API_KEY, cleaned).apply()
-        _apiKeyFlow.value = cleaned
+    private fun prefKeyFor(provider: AiProvider): String = when (provider) {
+        AiProvider.GEMINI -> KEY_GEMINI_API_KEY
+        AiProvider.CHATGPT -> KEY_OPENAI_API_KEY
+        AiProvider.CLAUDE -> KEY_CLAUDE_API_KEY
     }
 
-    fun clearApiKey() {
-        prefs.edit().remove(KEY_GEMINI_API_KEY).apply()
-        _apiKeyFlow.value = ""
+    private fun readAllApiKeys(): Map<AiProvider, String> = mapOf(
+        AiProvider.GEMINI to prefs.getString(KEY_GEMINI_API_KEY, "")?.trim().orEmpty(),
+        AiProvider.CHATGPT to prefs.getString(KEY_OPENAI_API_KEY, "")?.trim().orEmpty(),
+        AiProvider.CLAUDE to prefs.getString(KEY_CLAUDE_API_KEY, "")?.trim().orEmpty()
+    )
+
+    fun getApiKey(provider: AiProvider = getAiProvider()): String =
+        prefs.getString(prefKeyFor(provider), "")?.trim().orEmpty()
+
+    fun saveApiKey(provider: AiProvider, apiKey: String) {
+        val cleaned = apiKey.trim()
+        prefs.edit().putString(prefKeyFor(provider), cleaned).apply()
+        _apiKeysFlow.value = readAllApiKeys()
+        if (provider == AiProvider.GEMINI) {
+            _apiKeyFlow.value = cleaned
+        }
+    }
+
+    fun clearApiKey(provider: AiProvider) {
+        prefs.edit().remove(prefKeyFor(provider)).apply()
+        _apiKeysFlow.value = readAllApiKeys()
+        if (provider == AiProvider.GEMINI) {
+            _apiKeyFlow.value = ""
+        }
+    }
+
+    fun saveApiKey(apiKey: String) = saveApiKey(getAiProvider(), apiKey)
+
+    fun clearApiKey() = clearApiKey(getAiProvider())
+
+    fun isAiEnabled(): Boolean = prefs.getBoolean(KEY_AI_ENABLED, true)
+
+    fun setAiEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_AI_ENABLED, enabled).apply()
+        _settingsFlow.value = _settingsFlow.value.copy(aiEnabled = enabled)
+    }
+
+    fun getAiProvider(): AiProvider = AiProvider.fromId(prefs.getString(KEY_AI_PROVIDER, AiProvider.GEMINI.id))
+
+    fun setAiProvider(provider: AiProvider) {
+        prefs.edit().putString(KEY_AI_PROVIDER, provider.id).apply()
+        _settingsFlow.value = _settingsFlow.value.copy(aiProvider = provider)
     }
 
     fun getModel(): String {
@@ -210,13 +263,19 @@ class SecurePreferences(context: Context) {
             officialAnnualInflationPercent = prefs.getString(KEY_OFFICIAL_INFLATION, null)?.let {
                 runCatching { BigDecimal(it).setScale(2, RoundingMode.HALF_UP).toDouble() }.getOrNull()
             },
-            pinnedShelfProducts = parsedPinned
+            pinnedShelfProducts = parsedPinned,
+            aiEnabled = isAiEnabled(),
+            aiProvider = getAiProvider()
         )
     }
 
     companion object {
         private const val PREFS_FILE_NAME = "cekiukas_secure_prefs"
         private const val KEY_GEMINI_API_KEY = "gemini_api_key"
+        private const val KEY_OPENAI_API_KEY = "openai_api_key"
+        private const val KEY_CLAUDE_API_KEY = "claude_api_key"
+        private const val KEY_AI_ENABLED = "ai_enabled"
+        private const val KEY_AI_PROVIDER = "ai_provider"
         private const val KEY_GEMINI_MODEL = "gemini_model"
         private const val KEY_PERIOD_START_DAY = "budget_period_start_day"
         private const val KEY_SHOW_BASKET = "show_basket_composition"
