@@ -43,6 +43,7 @@ class CekiukasApplication : Application() {
             categoryRuleDao = database.categoryRuleDao(),
             categoryDao = database.categoryDao(),
             inflationItemDao = database.inflationItemDao(),
+            pendingReceiptDao = database.pendingReceiptDao(),
             context = this
         )
         geminiReceiptService = GeminiReceiptService(

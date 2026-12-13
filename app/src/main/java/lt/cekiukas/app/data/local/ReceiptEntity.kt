@@ -23,7 +23,13 @@ data class ReceiptEntity(
     @ColumnInfo(defaultValue = "0.0")
     val loyaltyUsed: Double = 0.0,
     @ColumnInfo(defaultValue = "0.0")
-    val loyaltyEarned: Double = 0.0
+    val loyaltyEarned: Double = 0.0,
+    @ColumnInfo(defaultValue = "0")
+    val isWarranty: Boolean = false,
+    val warrantyMonths: Int? = null,
+    val warrantyImagePath: String? = null,
+    @ColumnInfo(defaultValue = "0.0")
+    val depositAmount: Double = 0.0
 )
 
 @Entity(

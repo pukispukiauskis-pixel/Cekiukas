@@ -1,7 +1,10 @@
 package lt.cekiukas.app.ui.screens
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -24,6 +27,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -40,6 +44,8 @@ import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -51,6 +57,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -65,6 +72,7 @@ import lt.cekiukas.app.ui.components.CategoryIconCircle
 import lt.cekiukas.app.ui.components.CategoryPickerDialog
 import lt.cekiukas.app.ui.components.ForestDateField
 import lt.cekiukas.app.ui.components.ForestDatePickerDialog
+import lt.cekiukas.app.ui.theme.ForestColors
 import lt.cekiukas.app.util.Formatters
 import java.io.File
 import java.time.LocalDate
@@ -80,6 +88,8 @@ fun ReviewReceiptScreen(
     onDiscountSavedChange: (Double) -> Unit,
     onLoyaltyUsedChange: (Double) -> Unit,
     onLoyaltyEarnedChange: (Double) -> Unit,
+    onDepositAmountChange: (Double) -> Unit,
+    onWarrantyChange: (Boolean, Int) -> Unit,
     onPrimaryCategoryChange: (String) -> Unit,
     onRecalculateTotal: () -> Unit,
     onUpsertItem: (ReceiptItemDraft) -> Unit,
@@ -101,6 +111,9 @@ fun ReviewReceiptScreen(
     }
     var loyaltyEarnedText by remember(draft.loyaltyEarned) {
         mutableStateOf(if (draft.loyaltyEarned > 0.0) Formatters.formatPriceInput(draft.loyaltyEarned) else "")
+    }
+    var depositText by remember(draft.depositAmount) {
+        mutableStateOf(if (draft.depositAmount > 0.0) Formatters.formatPriceInput(draft.depositAmount) else "")
     }
 
     val itemsSum = draft.items.sumOf { it.price }
@@ -321,6 +334,19 @@ fun ReviewReceiptScreen(
                             )
                         }
 
+                        OutlinedTextField(
+                            value = depositText,
+                            onValueChange = { input ->
+                                depositText = input
+                                onDepositAmountChange(Formatters.parseDecimalInput(input) ?: 0.0)
+                            },
+                            label = { Text("Taros užstatas (€)") },
+                            placeholder = { Text("pvz., 0,20") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
                         if (sumDiffers) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -336,6 +362,88 @@ fun ReviewReceiptScreen(
                                     Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text("Sulyginti sumą")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Garantijų seifo jungiklis (12 / 24 / 36 mėn.)
+            item {
+                Card(
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.VerifiedUser,
+                                contentDescription = null,
+                                tint = if (draft.isWarranty) ForestColors.Mint else ForestColors.TextSecondary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Išsaugoti kaip garantiją",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = ForestColors.TextPrimary
+                                )
+                                Text(
+                                    text = "Čekio nuotrauka bus išsaugota garantijų seife",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ForestColors.TextSecondary
+                                )
+                            }
+                            Switch(
+                                checked = draft.isWarranty,
+                                onCheckedChange = { checked -> onWarrantyChange(checked, draft.warrantyMonths) },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = ForestColors.OnAccent,
+                                    checkedTrackColor = ForestColors.Mint
+                                )
+                            )
+                        }
+
+                        if (draft.isWarranty) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                listOf(12, 24, 36).forEach { months ->
+                                    val selected = draft.warrantyMonths == months
+                                    val shape = RoundedCornerShape(12.dp)
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(shape)
+                                            .background(if (selected) ForestColors.Mint else Color.Transparent)
+                                            .border(
+                                                1.dp,
+                                                if (selected) ForestColors.Mint else ForestColors.CardBorder,
+                                                shape
+                                            )
+                                            .clickable { onWarrantyChange(true, months) }
+                                            .padding(vertical = 8.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "$months mėn.",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (selected) ForestColors.OnAccent else ForestColors.TextPrimary
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -468,11 +576,28 @@ private fun DraftItemCard(
                 }
             }
             Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = Formatters.formatEur(item.price),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold
-            )
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    text = Formatters.formatEur(item.price),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                item.priceSpikePercent?.takeIf { it > 15 }?.let { spike ->
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = ForestColors.Amber.copy(alpha = 0.2f)
+                    ) {
+                        Text(
+                            text = "↑ +$spike %",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = ForestColors.Amber,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+            }
             IconButton(onClick = onEdit, modifier = Modifier.size(34.dp)) {
                 Icon(
                     Icons.Default.Edit,

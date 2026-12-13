@@ -1,6 +1,7 @@
 package lt.cekiukas.app.data.repository
 
 import android.content.Context
+import android.net.Uri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -15,6 +16,8 @@ import lt.cekiukas.app.data.local.IncomeDao
 import lt.cekiukas.app.data.local.IncomeEntity
 import lt.cekiukas.app.data.local.InflationItemDao
 import lt.cekiukas.app.data.local.InflationItemEntity
+import lt.cekiukas.app.data.local.PendingReceiptDao
+import lt.cekiukas.app.data.local.PendingReceiptEntity
 import lt.cekiukas.app.data.local.ReceiptDao
 import lt.cekiukas.app.data.local.ReceiptEntity
 import lt.cekiukas.app.data.local.ReceiptItemEntity
@@ -24,6 +27,8 @@ import lt.cekiukas.app.data.local.RecurringEntryEntity
 import lt.cekiukas.app.data.model.CategoryCatalog
 import lt.cekiukas.app.data.model.ProductDictionary
 import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
 
 class ReceiptRepository(
     private val receiptDao: ReceiptDao,
@@ -32,6 +37,7 @@ class ReceiptRepository(
     private val categoryRuleDao: CategoryRuleDao,
     private val categoryDao: CategoryDao,
     private val inflationItemDao: InflationItemDao,
+    private val pendingReceiptDao: PendingReceiptDao,
     private val context: Context
 ) {
 
@@ -320,11 +326,71 @@ class ReceiptRepository(
     suspend fun deleteReceipt(receiptId: Long) {
         val existing = receiptDao.getReceiptWithItems(receiptId)
         receiptDao.deleteReceiptById(receiptId)
-        existing?.receipt?.imagePath?.let { path ->
-            withContext(Dispatchers.IO) {
-                runCatching { File(path).delete() }
-            }
+        withContext(Dispatchers.IO) {
+            existing?.receipt?.imagePath?.let { path -> runCatching { File(path).delete() } }
+            existing?.receipt?.warrantyImagePath?.let { path -> runCatching { File(path).delete() } }
         }
+    }
+
+    // ---------- Offline laukimo eilė ----------
+
+    fun observePendingReceipts(): Flow<List<PendingReceiptEntity>> = pendingReceiptDao.observeAll()
+
+    suspend fun getAllPendingReceipts(): List<PendingReceiptEntity> = pendingReceiptDao.getAll()
+
+    suspend fun enqueuePendingReceipt(uri: Uri): Result<PendingReceiptEntity> = withContext(Dispatchers.IO) {
+        runCatching {
+            val mime = runCatching { context.contentResolver.getType(uri) }.getOrNull().orEmpty().lowercase()
+            val isPdf = mime == "application/pdf" || uri.toString().lowercase().endsWith(".pdf")
+            val ext = if (isPdf) "pdf" else "jpg"
+            val queueDir = File(context.filesDir, "pending_queue").apply { if (!exists()) mkdirs() }
+            val targetFile = File(queueDir, "queue_${System.currentTimeMillis()}.$ext")
+
+            val inputStream = if (uri.scheme.equals("file", ignoreCase = true)) {
+                FileInputStream(File(uri.path ?: throw IllegalStateException("Neteisingas failo kelias")))
+            } else {
+                context.contentResolver.openInputStream(uri)
+                    ?: throw IllegalStateException("Nepavyko nuskaityti pasirinkto failo")
+            }
+            inputStream.use { input ->
+                FileOutputStream(targetFile).use { output ->
+                    input.copyTo(output, bufferSize = 8 * 1024)
+                }
+            }
+            val entity = PendingReceiptEntity(
+                filePath = targetFile.absolutePath,
+                mimeType = if (isPdf) "application/pdf" else "image/jpeg",
+                status = PendingReceiptEntity.STATUS_PENDING
+            )
+            val id = pendingReceiptDao.insert(entity)
+            entity.copy(id = id)
+        }
+    }
+
+    suspend fun updatePendingReceiptStatus(id: Long, status: String, errorMessage: String?) {
+        pendingReceiptDao.updateStatus(id, status, errorMessage)
+    }
+
+    suspend fun deletePendingReceipt(entity: PendingReceiptEntity) = withContext(Dispatchers.IO) {
+        pendingReceiptDao.deleteById(entity.id)
+        runCatching { File(entity.filePath).delete() }
+    }
+
+    // ---------- Garantijų seifas (filesDir/warranties/) ----------
+
+    suspend fun copyImageToWarrantyVault(sourceImagePath: String?): String? = withContext(Dispatchers.IO) {
+        if (sourceImagePath.isNullOrBlank()) return@withContext null
+        val src = File(sourceImagePath)
+        if (!src.exists()) return@withContext null
+        val warrantiesDir = File(context.filesDir, "warranties").apply { if (!exists()) mkdirs() }
+        if (src.parentFile?.absolutePath == warrantiesDir.absolutePath) {
+            return@withContext src.absolutePath
+        }
+        val dest = File(warrantiesDir, "warranty_${System.currentTimeMillis()}.jpg")
+        runCatching {
+            src.copyTo(dest, overwrite = true)
+            dest.absolutePath
+        }.getOrNull()
     }
 
     fun getReceiptsImageDir(): File {

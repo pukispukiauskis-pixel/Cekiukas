@@ -16,9 +16,10 @@ import lt.cekiukas.app.data.model.CategoryCatalog
         RecurringEntryEntity::class,
         CategoryRuleEntity::class,
         CategoryEntity::class,
-        InflationItemEntity::class
+        InflationItemEntity::class,
+        PendingReceiptEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 abstract class CekiukasDatabase : RoomDatabase() {
@@ -28,6 +29,7 @@ abstract class CekiukasDatabase : RoomDatabase() {
     abstract fun categoryRuleDao(): CategoryRuleDao
     abstract fun categoryDao(): CategoryDao
     abstract fun inflationItemDao(): InflationItemDao
+    abstract fun pendingReceiptDao(): PendingReceiptDao
 
     companion object {
         @Volatile
@@ -142,6 +144,29 @@ abstract class CekiukasDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v6 -> v7: prideda garantijų seifo (`isWarranty`, `warrantyMonths`, `warrantyImagePath`)
+         * ir taromato (`depositAmount`) laukus į `receipts` bei sukuria `pending_receipts` lentelę
+         * offline čekių eilei.
+         */
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `receipts` ADD COLUMN `isWarranty` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `receipts` ADD COLUMN `warrantyMonths` INTEGER")
+                db.execSQL("ALTER TABLE `receipts` ADD COLUMN `warrantyImagePath` TEXT")
+                db.execSQL("ALTER TABLE `receipts` ADD COLUMN `depositAmount` REAL NOT NULL DEFAULT 0.0")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `pending_receipts` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`filePath` TEXT NOT NULL, " +
+                        "`mimeType` TEXT NOT NULL, " +
+                        "`createdAt` INTEGER NOT NULL, " +
+                        "`status` TEXT NOT NULL, " +
+                        "`errorMessage` TEXT)"
+                )
+            }
+        }
+
         fun getInstance(context: Context): CekiukasDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -149,7 +174,14 @@ abstract class CekiukasDatabase : RoomDatabase() {
                     CekiukasDatabase::class.java,
                     "cekiukas.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                    .addMigrations(
+                        MIGRATION_1_2,
+                        MIGRATION_2_3,
+                        MIGRATION_3_4,
+                        MIGRATION_4_5,
+                        MIGRATION_5_6,
+                        MIGRATION_6_7
+                    )
                     .build()
                     .also { INSTANCE = it }
             }

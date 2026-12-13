@@ -13,6 +13,7 @@ data class ParsedReceiptResponse(
     val discountSaved: Double? = null,
     val loyaltyUsed: Double? = null,
     val loyaltyEarned: Double? = null,
+    val depositAmount: Double? = null,
     val category: String? = null,
     val items: List<ParsedReceiptItem>? = null
 )
@@ -38,6 +39,10 @@ data class ReceiptDraft(
     val discountSaved: Double = 0.0,
     val loyaltyUsed: Double = 0.0,
     val loyaltyEarned: Double = 0.0,
+    val depositAmount: Double = 0.0,
+    val isWarranty: Boolean = false,
+    val warrantyMonths: Int = 24,
+    val warrantyImagePath: String? = null,
     val primaryCategory: String = CategoryCatalog.MAISTAS,
     val imagePath: String? = null,
     val items: List<ReceiptItemDraft> = emptyList()
@@ -53,5 +58,6 @@ data class ReceiptItemDraft(
     val genericName: String? = null,
     val packageSize: Double? = null,
     val baseUnit: String? = null,
-    val normalizedPrice: Double? = null
+    val normalizedPrice: Double? = null,
+    val priceSpikePercent: Int? = null
 )

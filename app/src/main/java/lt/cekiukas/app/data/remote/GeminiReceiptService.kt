@@ -29,7 +29,11 @@ import kotlin.math.roundToInt
 
 sealed class GeminiReceiptResult {
     data class Success(val draft: ReceiptDraft) : GeminiReceiptResult()
-    data class Error(val message: String, val isMissingApiKey: Boolean = false) : GeminiReceiptResult()
+    data class Error(
+        val message: String,
+        val isMissingApiKey: Boolean = false,
+        val isNetworkError: Boolean = false
+    ) : GeminiReceiptResult()
 }
 
 /**
@@ -95,6 +99,7 @@ class GeminiReceiptService(
         val prompt = buildSharedPrompt(liveCategoryTree)
         val providerImpl = providers[activeProviderType] ?: providers.getValue(AiProvider.GEMINI)
 
+        val startTimeMs = System.currentTimeMillis()
         val response = providerImpl.analyze(
             prepared = prepared,
             prompt = prompt,
@@ -105,11 +110,11 @@ class GeminiReceiptService(
         when (response) {
             is RawAiResponse.NetworkError -> {
                 val msg = if (response.isTimeout) {
-                    "Serveris laikinai neatsakė per nustatytą laiką. Bandykite dar kartą."
+                    "Serveris laikinai neatsakė per nustatytą laiką. Bandykite dar kartą arba išsaugokite į eilę."
                 } else {
-                    "Nepavyko prisijungti prie ${activeProviderType.label} serverio. Patikrinkite interneto ryšį ir bandykite dar kartą."
+                    "Nėra interneto ryšio arba nepavyko prisijungti prie ${activeProviderType.label}. Galite išsaugoti čekį į eilę ir išanalizuoti vėliau."
                 }
-                GeminiReceiptResult.Error(message = msg)
+                GeminiReceiptResult.Error(message = msg, isNetworkError = true)
             }
 
             is RawAiResponse.HttpError -> {
@@ -133,6 +138,8 @@ class GeminiReceiptService(
                 try {
                     val cleanedJson = cleanJsonResponse(response.text)
                     val parsed = json.decodeFromString<ParsedReceiptResponse>(cleanedJson)
+                    val durationMs = (System.currentTimeMillis() - startTimeMs).coerceAtLeast(100L)
+                    securePreferences.recordAiScanDuration(durationMs)
                     GeminiReceiptResult.Success(buildDraftFromParsed(parsed, prepared.savedImagePath))
                 } catch (_: Exception) {
                     GeminiReceiptResult.Error(
@@ -155,11 +162,12 @@ class GeminiReceiptService(
 
         val userPrompt = """
             Išanalizuok čekį/sąskaitą ir grąžink TIK galiojantį JSON objektą šios struktūros:
-            {"storeName":"...","date":"YYYY-MM-DD","totalAmount":0.0,"discountSaved":0.0,"loyaltyUsed":0.0,"loyaltyEarned":0.0,"category":"Maistas","items":[{"name":"...","price":0.0,"unitPrice":0.0,"quantity":1.0,"category":"Maistas","subcategory":"...","genericName":"Pienas","packageSize":1.0,"baseUnit":"l"}]}
+            {"storeName":"...","date":"YYYY-MM-DD","totalAmount":0.0,"discountSaved":0.0,"loyaltyUsed":0.0,"loyaltyEarned":0.0,"depositAmount":0.0,"category":"Maistas","items":[{"name":"...","price":0.0,"unitPrice":0.0,"quantity":1.0,"category":"Maistas","subcategory":"...","genericName":"Pienas","packageSize":1.0,"baseUnit":"l"}]}
             Taisyklės:
             - Visus pavadinimus rašyk lietuviškai, išskleisk trumpinius (pvz., „PIEN. DVARO 2.5%“ -> „Dvaro pienas 2,5%“).
             - `totalAmount`: galutinė faktiškai sumokėta suma EUR (jau atėmus nuolaidas ir panaudotus lojalumo pinigus).
             - `discountSaved`: bendra nuolaidų suma EUR (0 jei nėra); `loyaltyUsed`: sumokėta lojalumo pinigais EUR (0); `loyaltyEarned`: sukaupta lojalumo pinigų EUR (0).
+            - `depositAmount`: bendra grąžinamos taros/užstato suma EUR (pvz., 0,10 € eilutės „Užstatas“, „Tara“, „Depozitas“). Taros/užstato eilučių NEĮTRAUK į `items` sąrašą (jos neturi iškreipti maisto kainų).
             - Prekės nuolaidą atimk iš tos prekės `price` (nenaudok neigiamų nuolaidos eilučių). `unitPrice` = price / quantity.
             - `date`: YYYY-MM-DD (jei neįskaitoma: $today).
             - Kiekvienai prekei parink `genericName` – trumpą bendrinį produkto pavadinimą BE gamintojo, procentų ir svorio (pvz., „Pienas“, „Kiaušiniai“, „Sviestas“).
@@ -178,11 +186,9 @@ class GeminiReceiptService(
         val receiptPrimaryCategory = CategoryCatalog.normalizeCategory(rawCategory)
         val storeName = parsed.storeName?.trim().orEmpty().ifBlank { "Nežinoma parduotuvė" }
 
-        val rawItems = parsed.items.orEmpty().map { item ->
-            val normalizedCategory = CategoryCatalog.normalizeCategory(item.category.orEmpty())
-            val normalizedSubcategory = item.subcategory?.trim().orEmpty().ifBlank {
-                CategoryCatalog.defaultSubcategoryFor(normalizedCategory)
-            }
+        var extractedDeposit = (parsed.depositAmount ?: 0.0).coerceAtLeast(0.0)
+        val rawItems = mutableListOf<ReceiptItemDraft>()
+        parsed.items.orEmpty().forEach { item ->
             val rawQty = item.quantity ?: 1.0
             val qty = if (rawQty > 0.0) rawQty else 1.0
             val itemPrice = item.price ?: 0.0
@@ -194,6 +200,17 @@ class GeminiReceiptService(
             }
             val cleanName = item.name?.trim().orEmpty().ifBlank { "Prekė" }
             val cleanPrice = round2(linePrice.coerceAtLeast(0.0))
+
+            // Atskiriame taros/užstato eilutes (pvz. 0,10 € Užstatas / Tara / Depozitas), jei DI jas vis dar įtraukė
+            if (isDepositLine(cleanName, cleanPrice, qty)) {
+                extractedDeposit += cleanPrice
+                return@forEach
+            }
+
+            val normalizedCategory = CategoryCatalog.normalizeCategory(item.category.orEmpty())
+            val normalizedSubcategory = item.subcategory?.trim().orEmpty().ifBlank {
+                CategoryCatalog.defaultSubcategoryFor(normalizedCategory)
+            }
             val normalized = ProductPriceNormalizer.resolve(
                 rawName = cleanName,
                 linePrice = cleanPrice,
@@ -202,7 +219,7 @@ class GeminiReceiptService(
                 storedPackageSize = item.packageSize,
                 storedBaseUnit = item.baseUnit
             )
-            ReceiptItemDraft(
+            rawItems += ReceiptItemDraft(
                 name = cleanName,
                 price = cleanPrice,
                 quantity = qty,
@@ -215,7 +232,7 @@ class GeminiReceiptService(
             )
         }
 
-        val computedSum = round2(rawItems.sumOf { it.price })
+        val computedSum = round2(rawItems.sumOf { it.price } + extractedDeposit)
         val parsedTotal = parsed.totalAmount ?: 0.0
         val total = if (parsedTotal > 0.0) round2(parsedTotal) else computedSum
 
@@ -250,10 +267,26 @@ class GeminiReceiptService(
             discountSaved = round2((parsed.discountSaved ?: 0.0).coerceAtLeast(0.0)),
             loyaltyUsed = round2((parsed.loyaltyUsed ?: 0.0).coerceAtLeast(0.0)),
             loyaltyEarned = round2((parsed.loyaltyEarned ?: 0.0).coerceAtLeast(0.0)),
+            depositAmount = round2(extractedDeposit),
             primaryCategory = resolvedPrimaryCategory,
             imagePath = savedImagePath,
             items = finalItems
         )
+    }
+
+    private fun isDepositLine(name: String, linePrice: Double, quantity: Double): Boolean {
+        val lower = name.lowercase()
+        val hasDepositKeyword = lower.contains("užstat") ||
+            lower.contains("uzstat") ||
+            lower.contains("depozit") ||
+            lower.contains("taromat") ||
+            lower == "tara" ||
+            lower.startsWith("tara ") ||
+            lower.endsWith(" tara") ||
+            lower.contains("taros ")
+        if (!hasDepositKeyword) return false
+        val unit = if (quantity > 0.0) linePrice / quantity else linePrice
+        return unit <= 0.50 || lower.contains("užstat") || lower.contains("uzstat") || lower.contains("depozit")
     }
 
     private fun prepareInput(uri: Uri): PreparedReceiptInput {

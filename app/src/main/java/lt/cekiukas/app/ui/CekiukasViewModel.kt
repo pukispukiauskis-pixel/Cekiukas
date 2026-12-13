@@ -34,6 +34,7 @@ import lt.cekiukas.app.data.local.CategoryNode
 import lt.cekiukas.app.data.local.CategoryRuleEntity
 import lt.cekiukas.app.data.local.IncomeEntity
 import lt.cekiukas.app.data.local.InflationItemEntity
+import lt.cekiukas.app.data.local.PendingReceiptEntity
 import lt.cekiukas.app.data.local.ReceiptEntity
 import lt.cekiukas.app.data.local.ReceiptItemEntity
 import lt.cekiukas.app.data.local.ReceiptWithItems
@@ -58,6 +59,7 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
+import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -116,20 +118,29 @@ data class BudgetSummary(
     val carryOver: Double,
     val available: Double,
     val spent: Double,
+    val reservedForBills: Double = 0.0,
     val remaining: Double,
     val daysLeft: Int,
     val perDay: Double,
-    val hasAnyIncome: Boolean
+    val hasAnyIncome: Boolean,
+    val projectedEndBalance: Double? = null,
+    val runsOutDaysEarly: Int? = null
 ) {
     val spentFraction: Float
-        get() = when {
-            available > 0.0 -> (spent / available).toFloat().coerceIn(0f, 1f)
-            spent > 0.0 -> 1f
-            else -> 0f
+        get() {
+            val freeBudget = (available - reservedForBills).coerceAtLeast(0.0)
+            return when {
+                freeBudget > 0.0 -> (spent / freeBudget).toFloat().coerceIn(0f, 1f)
+                spent > 0.0 -> 1f
+                else -> 0f
+            }
         }
 
     val remainingFraction: Float
-        get() = if (available > 0.0) (remaining / available).toFloat().coerceIn(0f, 1f) else 0f
+        get() {
+            val freeBudget = (available - reservedForBills).coerceAtLeast(0.0)
+            return if (freeBudget > 0.0) (remaining / freeBudget).toFloat().coerceIn(0f, 1f) else 0f
+        }
 
     companion object {
         fun empty(start: LocalDate, end: LocalDate) = BudgetSummary(
@@ -139,6 +150,7 @@ data class BudgetSummary(
             carryOver = 0.0,
             available = 0.0,
             spent = 0.0,
+            reservedForBills = 0.0,
             remaining = 0.0,
             daysLeft = 0,
             perDay = 0.0,
@@ -195,6 +207,7 @@ data class ScanUiState(
     val elapsedSeconds: Int = 0,
     val errorMessage: String? = null,
     val isMissingApiKey: Boolean = false,
+    val isNetworkError: Boolean = false,
     val lastImageUri: Uri? = null
 )
 
@@ -296,14 +309,29 @@ class CekiukasViewModel(
             initialValue = emptyList()
         )
 
-    val homeState: StateFlow<HomeUiState> = combine(
+    val pendingReceipts: StateFlow<List<PendingReceiptEntity>> = repository.observePendingReceipts()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList()
+        )
+
+    private val _isProcessingQueue = MutableStateFlow(false)
+    val isProcessingQueue: StateFlow<Boolean> = _isProcessingQueue.asStateFlow()
+
+    private val homeInputsFlow = combine(
         _anchorMonth,
         settingsFlow,
+        recurringEntries
+    ) { anchor, settings, recurring -> Triple(anchor, settings, recurring) }
+
+    val homeState: StateFlow<HomeUiState> = combine(
+        homeInputsFlow,
         allReceipts,
         allIncomes,
         categoryTree
-    ) { anchor, settings, receipts, incomes, tree ->
-        buildHomeState(anchor, settings, receipts, incomes, tree)
+    ) { (anchor, settings, recurring), receipts, incomes, tree ->
+        buildHomeState(anchor, settings, receipts, incomes, recurring, tree)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -897,6 +925,8 @@ class CekiukasViewModel(
     fun setNotifyMonthlyOverview(enabled: Boolean) = securePreferences.setNotifyMonthlyOverview(enabled)
     fun setNotifyLimitThreshold(enabled: Boolean) = securePreferences.setNotifyLimitThreshold(enabled)
     fun setNotifyWeeklyReminder(enabled: Boolean) = securePreferences.setNotifyWeeklyReminder(enabled)
+    fun setReserveRecurringBills(enabled: Boolean) = securePreferences.setReserveRecurringBills(enabled)
+    fun resetAccumulatedDeposit() = securePreferences.resetAccumulatedDeposit()
 
     fun saveCategoryLimits(
         limitsById: Map<Long, Double?>,
@@ -1042,15 +1072,31 @@ class CekiukasViewModel(
                 )
                 when (result) {
                     is GeminiReceiptResult.Success -> {
-                        // Apply user-learned category rules on top of AI results
+                        // Apply user-learned category rules + 6-month +15% price spike check
                         val learnedRules = repository.getAllCategoryRules().associateBy { it.normalizedName }
+                        val avgPriceByGeneric = computeSixMonthAveragePrices(allReceipts.value)
                         val enrichedItems = result.draft.items.map { item ->
                             val learned = learnedRules[ProductDictionary.normalizeProductKey(item.name)]
-                            if (learned != null) {
+                            val withRule = if (learned != null) {
                                 item.copy(category = learned.category, subcategory = learned.subcategory)
                             } else {
                                 item
                             }
+                            val resolved = ProductPriceNormalizer.resolve(
+                                rawName = withRule.name,
+                                linePrice = withRule.price,
+                                quantity = withRule.quantity,
+                                storedGenericName = withRule.genericName,
+                                storedPackageSize = withRule.packageSize,
+                                storedBaseUnit = withRule.baseUnit,
+                                storedNormalizedPrice = withRule.normalizedPrice
+                            )
+                            val avg = avgPriceByGeneric[resolved.genericName.lowercase()]
+                            val spikePct = if (avg != null && avg > 0.0) {
+                                val pct = ((resolved.normalizedPrice - avg) / avg) * 100.0
+                                if (pct > 15.0) pct.roundToInt() else null
+                            } else null
+                            withRule.copy(priceSpikePercent = spikePct)
                         }
                         _draft.value = result.draft.copy(items = enrichedItems)
                         _scanState.value = ScanUiState(isAnalyzing = false)
@@ -1061,6 +1107,7 @@ class CekiukasViewModel(
                             isAnalyzing = false,
                             errorMessage = result.message,
                             isMissingApiKey = result.isMissingApiKey,
+                            isNetworkError = result.isNetworkError,
                             lastImageUri = imageUri
                         )
                     }
@@ -1077,13 +1124,147 @@ class CekiukasViewModel(
         }
     }
 
+    private fun computeSixMonthAveragePrices(receipts: List<ReceiptWithItems>): Map<String, Double> {
+        val cutoff = LocalDate.now().minusMonths(6)
+        val grouped = mutableMapOf<String, MutableList<Double>>()
+        receipts.forEach { r ->
+            val date = r.localDate()
+            if (date.isBefore(cutoff)) return@forEach
+            r.items.forEach { item ->
+                if (item.name.isBlank() || item.price <= 0.0) return@forEach
+                val resolved = ProductPriceNormalizer.resolve(
+                    rawName = item.name,
+                    linePrice = item.price,
+                    quantity = item.quantity,
+                    storedGenericName = item.genericName,
+                    storedPackageSize = item.packageSize,
+                    storedBaseUnit = item.baseUnit,
+                    storedNormalizedPrice = item.normalizedPrice
+                )
+                grouped.getOrPut(resolved.genericName.lowercase()) { mutableListOf() }
+                    .add(resolved.normalizedPrice)
+            }
+        }
+        return grouped.mapValues { (_, prices) -> prices.average() }
+    }
+
+    fun enqueueReceiptForLater(imageUri: Uri, onMessage: (String) -> Unit = {}) {
+        viewModelScope.launch {
+            _scanState.update { it.copy(errorMessage = null, isMissingApiKey = false, isNetworkError = false) }
+            repository.enqueuePendingReceipt(imageUri).fold(
+                onSuccess = { onMessage("Čekis išsaugotas į laukimo eilę") },
+                onFailure = { err ->
+                    onMessage("Nepavyko įdėti į eilę: ${err.localizedMessage ?: "klaida"}")
+                }
+            )
+        }
+    }
+
+    fun enqueueLastFailedScan(onMessage: (String) -> Unit = {}) {
+        val uri = _scanState.value.lastImageUri ?: return
+        enqueueReceiptForLater(uri, onMessage)
+    }
+
+    fun deletePendingReceipt(entity: PendingReceiptEntity) {
+        viewModelScope.launch {
+            repository.deletePendingReceipt(entity)
+        }
+    }
+
+    fun processPendingQueue(onDone: (String) -> Unit = {}) {
+        if (_isProcessingQueue.value || _scanState.value.isAnalyzing) return
+        viewModelScope.launch {
+            val queue = repository.getAllPendingReceipts()
+            if (queue.isEmpty()) return@launch
+            _isProcessingQueue.value = true
+            var successCount = 0
+            var failCount = 0
+            val learnedRules = repository.getAllCategoryRules().associateBy { it.normalizedName }
+
+            try {
+                for (item in queue) {
+                    val file = File(item.filePath)
+                    if (!file.exists()) {
+                        repository.deletePendingReceipt(item)
+                        continue
+                    }
+                    when (val result = geminiReceiptService.analyzeReceiptImage(Uri.fromFile(file))) {
+                        is GeminiReceiptResult.Success -> {
+                            val d = result.draft
+                            val cleanedItems = d.items.map { draftItem ->
+                                val learned = learnedRules[ProductDictionary.normalizeProductKey(draftItem.name)]
+                                val cat = CategoryCatalog.normalizeCategory(learned?.category ?: draftItem.category)
+                                val sub = learned?.subcategory ?: draftItem.subcategory.ifBlank {
+                                    CategoryCatalog.defaultSubcategoryFor(cat)
+                                }
+                                val resolved = ProductPriceNormalizer.resolve(
+                                    rawName = draftItem.name,
+                                    linePrice = draftItem.price,
+                                    quantity = draftItem.quantity,
+                                    storedGenericName = draftItem.genericName,
+                                    storedPackageSize = draftItem.packageSize,
+                                    storedBaseUnit = draftItem.baseUnit,
+                                    storedNormalizedPrice = draftItem.normalizedPrice
+                                )
+                                ReceiptItemEntity(
+                                    name = draftItem.name,
+                                    price = round2(draftItem.price),
+                                    quantity = draftItem.quantity,
+                                    category = cat,
+                                    subcategory = sub,
+                                    genericName = resolved.genericName,
+                                    packageSize = resolved.packageSize,
+                                    baseUnit = resolved.baseUnit,
+                                    normalizedPrice = resolved.normalizedPrice
+                                )
+                            }
+                            val entity = ReceiptEntity(
+                                storeName = d.storeName,
+                                dateIso = d.dateIso,
+                                totalAmount = round2(d.totalAmount),
+                                imagePath = d.imagePath,
+                                discountSaved = round2(d.discountSaved),
+                                loyaltyUsed = round2(d.loyaltyUsed),
+                                loyaltyEarned = round2(d.loyaltyEarned),
+                                depositAmount = round2(d.depositAmount)
+                            )
+                            repository.saveReceipt(entity, cleanedItems)
+                            if (entity.depositAmount > 0.0) {
+                                securePreferences.addAccumulatedDeposit(entity.depositAmount)
+                            }
+                            repository.deletePendingReceipt(item)
+                            successCount++
+                        }
+                        is GeminiReceiptResult.Error -> {
+                            repository.updatePendingReceiptStatus(
+                                id = item.id,
+                                status = PendingReceiptEntity.STATUS_FAILED,
+                                errorMessage = result.message
+                            )
+                            failCount++
+                            if (result.isMissingApiKey || result.isNetworkError) break
+                        }
+                    }
+                }
+            } finally {
+                _isProcessingQueue.value = false
+                val msg = when {
+                    successCount > 0 && failCount == 0 -> "Išanalizuoti ir išsaugoti čekiai: $successCount"
+                    successCount > 0 && failCount > 0 -> "Išanalizuota: $successCount, nepavyko: $failCount"
+                    else -> "Nepavyko išanalizuoti laukiančių čekių – patikrinkite ryšį arba DI raktą."
+                }
+                onDone(msg)
+            }
+        }
+    }
+
     fun retryLastScan(onReadyForReview: () -> Unit) {
         val uri = _scanState.value.lastImageUri ?: return
         analyzeReceipt(uri, onReadyForReview)
     }
 
     fun clearScanError() {
-        _scanState.update { it.copy(errorMessage = null, isMissingApiKey = false) }
+        _scanState.update { it.copy(errorMessage = null, isMissingApiKey = false, isNetworkError = false) }
     }
 
     fun startManualDraft() {
@@ -1115,6 +1296,10 @@ class CekiukasViewModel(
             discountSaved = receiptWithItems.receipt.discountSaved,
             loyaltyUsed = receiptWithItems.receipt.loyaltyUsed,
             loyaltyEarned = receiptWithItems.receipt.loyaltyEarned,
+            depositAmount = receiptWithItems.receipt.depositAmount,
+            isWarranty = receiptWithItems.receipt.isWarranty,
+            warrantyMonths = receiptWithItems.receipt.warrantyMonths ?: 24,
+            warrantyImagePath = receiptWithItems.receipt.warrantyImagePath,
             primaryCategory = dominantCategory,
             imagePath = receiptWithItems.receipt.imagePath,
             items = receiptWithItems.items.map { item ->
@@ -1155,6 +1340,14 @@ class CekiukasViewModel(
 
     fun updateDraftLoyaltyEarned(amount: Double) {
         _draft.update { it?.copy(loyaltyEarned = round2(amount.coerceAtLeast(0.0))) }
+    }
+
+    fun updateDraftDepositAmount(amount: Double) {
+        _draft.update { it?.copy(depositAmount = round2(amount.coerceAtLeast(0.0))) }
+    }
+
+    fun updateDraftWarranty(isWarranty: Boolean, months: Int) {
+        _draft.update { it?.copy(isWarranty = isWarranty, warrantyMonths = months) }
     }
 
     fun updateDraftPrimaryCategory(newCategory: String) {
@@ -1281,6 +1474,13 @@ class CekiukasViewModel(
                 )
             }
 
+            val warrantyPath = if (current.isWarranty) {
+                current.warrantyImagePath ?: repository.copyImageToWarrantyVault(current.imagePath)
+            } else {
+                null
+            }
+            val cleanDeposit = round2(current.depositAmount.coerceAtLeast(0.0))
+
             val entity = ReceiptEntity(
                 id = current.existingReceiptId,
                 storeName = storeName,
@@ -1289,10 +1489,17 @@ class CekiukasViewModel(
                 imagePath = current.imagePath,
                 discountSaved = round2(current.discountSaved.coerceAtLeast(0.0)),
                 loyaltyUsed = round2(current.loyaltyUsed.coerceAtLeast(0.0)),
-                loyaltyEarned = round2(current.loyaltyEarned.coerceAtLeast(0.0))
+                loyaltyEarned = round2(current.loyaltyEarned.coerceAtLeast(0.0)),
+                isWarranty = current.isWarranty,
+                warrantyMonths = if (current.isWarranty) current.warrantyMonths else null,
+                warrantyImagePath = warrantyPath,
+                depositAmount = cleanDeposit
             )
 
             repository.saveReceipt(entity, cleanedItems)
+            if (current.existingReceiptId == 0L && cleanDeposit > 0.0) {
+                securePreferences.addAccumulatedDeposit(cleanDeposit)
+            }
 
             runCatching { showPeriodContaining(LocalDate.parse(entity.dateIso)) }
 
@@ -1338,6 +1545,7 @@ class CekiukasViewModel(
         settings: AppSettings,
         receipts: List<ReceiptWithItems>,
         incomes: List<IncomeEntity>,
+        recurringEntries: List<RecurringEntryEntity>,
         categoryTree: List<CategoryNode>
     ): HomeUiState {
         val startDay = settings.periodStartDay.coerceIn(1, 31)
@@ -1349,8 +1557,8 @@ class CekiukasViewModel(
         val datedReceipts = receipts.map { it to it.localDate() }
         val datedIncomes = incomes.map { it to it.localDate() }
 
-        val spentInPeriod = datedReceipts
-            .filter { (_, d) -> d.isWithin(start, end) }
+        val periodReceipts = datedReceipts.filter { (_, d) -> d.isWithin(start, end) }
+        val spentInPeriod = periodReceipts
             .sumOf { (r, _) -> StatisticsEngine.effectiveReceiptCost(r.receipt, includeLoyalty) }
         val spentBefore = datedReceipts
             .filter { (_, d) -> d.isBefore(start) }
@@ -1362,9 +1570,28 @@ class CekiukasViewModel(
             .filter { (_, d) -> d.isBefore(start) }
             .sumOf { (i, _) -> i.amount }
 
+        // Fiksuotų sąskaitų rezervas (tik dar neapmokėtiems šio ciklo pasikartojantiems mokėjimams)
+        val reservedForBills = if (settings.reserveRecurringBills && !today.isAfter(end)) {
+            val activeBills = recurringEntries.filter { !it.isIncome && it.amount > 0.0 }
+            round2(
+                activeBills.filter { bill ->
+                    val alreadyPaid = periodReceipts.any { (r, _) ->
+                        val titleMatch = r.receipt.storeName.contains(bill.title, ignoreCase = true) ||
+                            bill.title.contains(r.receipt.storeName, ignoreCase = true)
+                        val amountMatch = abs(r.receipt.totalAmount - bill.amount) <= maxOf(1.0, bill.amount * 0.05)
+                        titleMatch && amountMatch
+                    }
+                    !alreadyPaid
+                }.sumOf { it.amount }
+            )
+        } else {
+            0.0
+        }
+
         val carryOver = round2(incomeBefore - spentBefore)
         val available = round2(carryOver + incomeInPeriod)
-        val remaining = round2(available - spentInPeriod)
+        val freeBudget = round2(available - reservedForBills)
+        val remaining = round2(freeBudget - spentInPeriod)
 
         val daysLeft = when {
             today.isBefore(start) -> ChronoUnit.DAYS.between(start, end).toInt() + 1
@@ -1373,6 +1600,23 @@ class CekiukasViewModel(
         }
         val perDay = if (daysLeft > 0 && remaining > 0.0) round2(remaining / daysLeft) else 0.0
 
+        // Ciklo pabaigos prognozė pagal dabartinį išlaidų tempą
+        var projectedEndBalance: Double? = null
+        var runsOutDaysEarly: Int? = null
+        if (incomes.isNotEmpty() && spentInPeriod > 0.0 && !today.isBefore(start) && !today.isAfter(end)) {
+            val totalDays = (ChronoUnit.DAYS.between(start, end).toInt() + 1).coerceAtLeast(1)
+            val elapsedDays = (ChronoUnit.DAYS.between(start, today).toInt() + 1).coerceIn(1, totalDays)
+            val dailyBurn = spentInPeriod / elapsedDays.toDouble()
+            val projectedTotalSpent = dailyBurn * totalDays
+            val projectedEnd = round2(freeBudget - projectedTotalSpent)
+            projectedEndBalance = projectedEnd
+            if (projectedEnd < 0.0 && dailyBurn > 0.0 && freeBudget > 0.0) {
+                val daysItLasts = (freeBudget / dailyBurn).toInt().coerceIn(0, totalDays)
+                val early = (totalDays - daysItLasts).coerceAtLeast(1)
+                runsOutDaysEarly = early
+            }
+        }
+
         val budget = BudgetSummary(
             periodStart = start,
             periodEnd = end,
@@ -1380,10 +1624,13 @@ class CekiukasViewModel(
             carryOver = carryOver,
             available = available,
             spent = round2(spentInPeriod),
+            reservedForBills = reservedForBills,
             remaining = remaining,
             daysLeft = daysLeft,
             perDay = perDay,
-            hasAnyIncome = incomes.isNotEmpty()
+            hasAnyIncome = incomes.isNotEmpty(),
+            projectedEndBalance = projectedEndBalance,
+            runsOutDaysEarly = runsOutDaysEarly
         )
 
         val entries: List<TimelineEntry> =
@@ -1409,7 +1656,6 @@ class CekiukasViewModel(
                 )
             }
 
-        val periodReceipts = datedReceipts.filter { (_, d) -> d.isWithin(start, end) }
         val spentByCategory = periodReceipts
             .flatMap { (r, _) -> r.items }
             .groupBy { CategoryCatalog.normalizeCategory(it.category) }

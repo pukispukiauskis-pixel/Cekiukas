@@ -2,6 +2,8 @@ package lt.cekiukas.app.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -10,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
@@ -19,6 +22,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -33,11 +38,13 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import lt.cekiukas.app.data.local.ReceiptWithItems
+import lt.cekiukas.app.data.model.ProductPriceNormalizer
 import lt.cekiukas.app.ui.components.ForestDateField
 import lt.cekiukas.app.ui.components.ForestDatePickerDialog
 import lt.cekiukas.app.ui.theme.ForestColors
 import lt.cekiukas.app.util.Formatters
 import java.time.LocalDate
+import kotlin.math.roundToInt
 
 // ---------- Pajamų įvedimas ----------
 
@@ -111,24 +118,42 @@ fun IncomeDialog(
     }
 }
 
-// ---------- Kainos patikrinimas ----------
+// ---------- Kainos patikrinimas („Ar čia tikrai akcija?“) ----------
 
 private data class PriceMatch(
     val name: String,
+    val genericName: String,
     val storeName: String,
     val dateIso: String,
+    val date: LocalDate,
     val quantity: Double,
     val totalPrice: Double,
     val unitPrice: Double
 )
 
-/** Paieška per visus anksčiau nuskenuotus čekius: kiek prekė kainavo ir kur pigiausia. */
+/** „Ar čia tikrai akcija?“ – palygina parduotuvės kainą su paskutiniu pirkimu ir 6 mėn. vidurkiu Room DB. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PriceCheckDialog(
     receipts: List<ReceiptWithItems>,
     onDismiss: () -> Unit
 ) {
     var query by remember { mutableStateOf("") }
+    var currentStorePriceText by remember { mutableStateOf("") }
+
+    val quickSuggestions = remember(receipts) {
+        receipts.flatMap { it.items }
+            .mapNotNull { item ->
+                if (item.name.isBlank()) null
+                else item.genericName?.takeIf { it.isNotBlank() } ?: ProductPriceNormalizer.inferGenericName(item.name)
+            }
+            .groupingBy { it }
+            .eachCount()
+            .entries
+            .sortedByDescending { it.value }
+            .take(8)
+            .map { it.key }
+    }
 
     val matches = remember(query, receipts) {
         val q = query.trim().lowercase()
@@ -136,13 +161,20 @@ fun PriceCheckDialog(
             emptyList()
         } else {
             receipts.flatMap { r ->
+                val date = runCatching { LocalDate.parse(r.receipt.dateIso) }.getOrElse { LocalDate.now() }
                 r.items
-                    .filter { it.name.lowercase().contains(q) }
-                    .map { item ->
+                    .mapNotNull { item ->
+                        val generic = item.genericName?.takeIf { it.isNotBlank() }
+                            ?: ProductPriceNormalizer.inferGenericName(item.name)
+                        if (!item.name.lowercase().contains(q) && !generic.lowercase().contains(q)) {
+                            return@mapNotNull null
+                        }
                         PriceMatch(
                             name = item.name,
+                            genericName = generic,
                             storeName = r.receipt.storeName,
                             dateIso = r.receipt.dateIso,
+                            date = date,
                             quantity = item.quantity,
                             totalPrice = item.price,
                             unitPrice = if (item.quantity > 0.0) item.price / item.quantity else item.price
@@ -154,23 +186,52 @@ fun PriceCheckDialog(
         }
     }
 
+    val currentStorePrice = Formatters.parseDecimalInput(currentStorePriceText)?.takeIf { it > 0.0 }
+
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Patikrinti kainą") },
+        title = { Text("Ar čia tikrai akcija?") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
-                    placeholder = { Text("Prekės pavadinimas…") },
+                    label = { Text("Prekė") },
+                    placeholder = { Text("pvz., Pienas, Kiaušiniai…") },
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
 
+                OutlinedTextField(
+                    value = currentStorePriceText,
+                    onValueChange = { currentStorePriceText = it },
+                    label = { Text("Dabartinė kaina parduotuvėje (€)") },
+                    placeholder = { Text("pvz., 1,29") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                if (query.trim().length < 2 && quickSuggestions.isNotEmpty()) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        quickSuggestions.forEach { name ->
+                            SuggestionChip(
+                                onClick = { query = name },
+                                label = { Text(name, maxLines = 1) }
+                            )
+                        }
+                    }
+                }
+
                 when {
                     query.trim().length < 2 -> Text(
-                        text = "Įveskite bent 2 raides – parodysime, kiek ši prekė kainavo anksčiau ir kur buvo pigiausia.",
+                        text = "Įveskite prekės pavadinimą arba pasirinkite iš sąrašo – palyginsime su jūsų 6 mėn. vidurkiu.",
                         style = MaterialTheme.typography.bodySmall,
                         color = ForestColors.TextSecondary
                     )
@@ -182,27 +243,53 @@ fun PriceCheckDialog(
                     )
 
                     else -> {
-                        val cheapest = matches.minBy { it.unitPrice }
-                        val average = matches.map { it.unitPrice }.average()
+                        val latest = matches.first()
+                        val cutoff6m = LocalDate.now().minusMonths(6)
+                        val sixMonthMatches = matches.filter { !it.date.isBefore(cutoff6m) }.ifEmpty { matches }
+                        val avg6m = sixMonthMatches.map { it.unitPrice }.average()
+
+                        if (currentStorePrice != null && avg6m > 0.0) {
+                            val diffPct = (((currentStorePrice - avg6m) / avg6m) * 100.0).roundToInt()
+                            val isCheaper = diffPct <= 0
+                            val verdictColor = if (isCheaper) ForestColors.Mint else ForestColors.Coral
+                            val verdictText = when {
+                                diffPct < 0 -> "$diffPct % · Gera kaina! Pigiau nei 6 mėn. vidurkis"
+                                diffPct == 0 -> "0 % · Atitinka 6 mėn. vidurkį"
+                                else -> "+$diffPct % · Brangiau nei 6 mėn. vidurkis"
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = verdictColor.copy(alpha = 0.16f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = verdictText,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = verdictColor,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                )
+                            }
+                        }
+
                         Text(
-                            text = "Pigiausia: ${Formatters.formatEur(cheapest.unitPrice)} · ${cheapest.storeName}, " +
-                                Formatters.formatDateLt(cheapest.dateIso),
+                            text = "Paskutinį kartą: ${Formatters.formatEur(latest.unitPrice)} · ${latest.storeName} (${Formatters.formatDateLt(latest.dateIso)})",
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold,
-                            color = ForestColors.Mint
+                            color = ForestColors.TextPrimary
                         )
                         Text(
-                            text = "Vidutinė kaina: ${Formatters.formatEur(average)} · ${matches.size} pirk.",
+                            text = "6 mėn. vidurkis: ${Formatters.formatEur(avg6m)} · ${sixMonthMatches.size} pirk.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = ForestColors.TextSecondary
+                            color = ForestColors.Mint
                         )
                         HorizontalDivider(color = ForestColors.CardBorder)
-                        LazyColumn(modifier = Modifier.heightIn(max = 300.dp)) {
+                        LazyColumn(modifier = Modifier.heightIn(max = 220.dp)) {
                             items(matches) { match ->
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(vertical = 8.dp),
+                                        .padding(vertical = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
@@ -222,21 +309,12 @@ fun PriceCheckDialog(
                                         )
                                     }
                                     Spacer(modifier = Modifier.width(8.dp))
-                                    Column(horizontalAlignment = Alignment.End) {
-                                        Text(
-                                            text = Formatters.formatEur(match.unitPrice),
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = ForestColors.TextPrimary
-                                        )
-                                        if (match.quantity != 1.0) {
-                                            Text(
-                                                text = "${Formatters.formatQuantity(match.quantity)} × = " +
-                                                    Formatters.formatEur(match.totalPrice),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = ForestColors.TextSecondary
-                                            )
-                                        }
-                                    }
+                                    Text(
+                                        text = Formatters.formatEur(match.unitPrice),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = ForestColors.TextPrimary
+                                    )
                                 }
                             }
                         }

@@ -29,8 +29,10 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.Recycling
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -40,11 +42,18 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import coil.compose.AsyncImage
+import java.io.File
+import java.time.temporal.ChronoUnit
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -80,7 +89,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private enum class ShelfFilter {
-    PINNED, FREQUENT, ALL
+    PINNED, FREQUENT, ALL, WARRANTIES
 }
 
 private enum class ShelfChartRange {
@@ -124,6 +133,8 @@ private data class ShelfProductGroup(
 fun ShelfScreen(
     receipts: List<ReceiptWithItems>,
     pinnedProducts: Set<String>,
+    accumulatedDeposit: Double,
+    onResetDeposit: () -> Unit,
     onTogglePin: (String) -> Unit,
     onUpdateItemGenericName: (itemId: Long, newGenericName: String) -> Unit,
     onUpdateItemsGenericName: (itemIds: List<Long>, newGenericName: String) -> Unit,
@@ -133,6 +144,11 @@ fun ShelfScreen(
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var activeFilter by rememberSaveable { mutableStateOf(ShelfFilter.ALL) }
     var selectedGroupName by rememberSaveable { mutableStateOf<String?>(null) }
+    var viewingWarrantyImagePath by remember { mutableStateOf<String?>(null) }
+
+    val warrantyReceipts = remember(receipts) {
+        receipts.filter { it.receipt.isWarranty }.sortedByDescending { it.receipt.dateIso }
+    }
 
     val allGroups = remember(receipts, pinnedProducts) {
         buildShelfGroups(receipts, pinnedProducts)
@@ -170,6 +186,7 @@ fun ShelfScreen(
                 ShelfFilter.PINNED -> group.isPinned
                 ShelfFilter.FREQUENT -> group.purchaseCount >= 2
                 ShelfFilter.ALL -> true
+                ShelfFilter.WARRANTIES -> false
             }
             val matchesSearch = q.isEmpty() ||
                 group.genericName.lowercase().contains(q) ||
@@ -190,6 +207,56 @@ fun ShelfScreen(
                 title = strings.shelfTitle,
                 subtitle = strings.shelfSubtitle
             )
+        }
+
+        // Taromato sukauptos taros kortelė
+        item(key = "deposit_card") {
+            ForestCard(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Recycling,
+                        contentDescription = null,
+                        tint = if (accumulatedDeposit > 0.0) ForestColors.Mint else ForestColors.TextSecondary,
+                        modifier = Modifier.size(26.dp)
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Sukaupta taros: ${Formatters.formatEur(accumulatedDeposit)}",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = ForestColors.TextPrimary
+                        )
+                        Text(
+                            text = if (accumulatedDeposit > 0.0) {
+                                "Taros užstatas atskirtas nuo maisto kainų"
+                            } else {
+                                "Nuskenuoto užstato (0,10 €) suma kaupsis čia"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ForestColors.TextSecondary
+                        )
+                    }
+                    if (accumulatedDeposit > 0.0) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        OutlinedButton(
+                            onClick = onResetDeposit,
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = "Pristačiau į taromatą",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ForestColors.Mint,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         // Paieškos laukas
@@ -218,7 +285,7 @@ fun ShelfScreen(
             )
         }
 
-        // Greiti filtrai: Sekamos / Dažniausios / Visos
+        // Greiti filtrai: Sekamos / Dažniausios / Visos / Garantijos
         item(key = "filters") {
             val pillShape = RoundedCornerShape(20.dp)
             Row(
@@ -233,7 +300,8 @@ fun ShelfScreen(
                 listOf(
                     ShelfFilter.PINNED to strings.shelfFilterPinned,
                     ShelfFilter.FREQUENT to strings.shelfFilterFrequent,
-                    ShelfFilter.ALL to strings.shelfFilterAll
+                    ShelfFilter.ALL to strings.shelfFilterAll,
+                    ShelfFilter.WARRANTIES to if (warrantyReceipts.isNotEmpty()) "Garantijos (${warrantyReceipts.size})" else "Garantijos"
                 ).forEach { (filter, label) ->
                     val isActive = activeFilter == filter
                     Box(
@@ -242,12 +310,12 @@ fun ShelfScreen(
                             .clip(RoundedCornerShape(16.dp))
                             .background(if (isActive) ForestColors.Mint else Color.Transparent)
                             .clickable { activeFilter = filter }
-                            .padding(vertical = 8.dp),
+                            .padding(vertical = 8.dp, horizontal = 2.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = label,
-                            style = MaterialTheme.typography.labelLarge,
+                            style = MaterialTheme.typography.labelSmall,
                             fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
                             color = if (isActive) ForestColors.OnAccent else ForestColors.TextSecondary,
                             maxLines = 1,
@@ -258,7 +326,46 @@ fun ShelfScreen(
             }
         }
 
-        if (filteredGroups.isEmpty()) {
+        if (activeFilter == ShelfFilter.WARRANTIES) {
+            if (warrantyReceipts.isEmpty()) {
+                item(key = "empty_warranties") {
+                    ForestCard(contentPadding = PaddingValues(24.dp)) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.VerifiedUser,
+                                contentDescription = null,
+                                tint = ForestColors.Mint,
+                                modifier = Modifier.size(44.dp)
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                text = "Garantijų seifas tuščias",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = ForestColors.TextPrimary,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Išsaugodami čekį įjunkite „Išsaugoti kaip garantiją“ (12 / 24 / 36 mėn.) – čia matysite likusį galiojimą ir čekio nuotrauką.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ForestColors.TextSecondary,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                }
+            } else {
+                items(warrantyReceipts, key = { "warranty-${it.receipt.id}" }) { entry ->
+                    WarrantyVaultCard(
+                        receiptWithItems = entry,
+                        onOpenPhoto = { path -> viewingWarrantyImagePath = path }
+                    )
+                }
+            }
+        } else if (filteredGroups.isEmpty()) {
             item(key = "empty") {
                 ForestCard(contentPadding = PaddingValues(24.dp)) {
                     Column(
@@ -299,6 +406,130 @@ fun ShelfScreen(
                     onClick = { selectedGroupName = group.genericName },
                     onTogglePin = { onTogglePin(group.genericName) }
                 )
+            }
+        }
+    }
+
+    viewingWarrantyImagePath?.let { path ->
+        val file = File(path)
+        if (file.exists()) {
+            Dialog(
+                onDismissRequest = { viewingWarrantyImagePath = null },
+                properties = DialogProperties(usePlatformDefaultWidth = false)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.92f))
+                        .clickable { viewingWarrantyImagePath = null },
+                    contentAlignment = Alignment.Center
+                ) {
+                    AsyncImage(
+                        model = file,
+                        contentDescription = "Garantinis čekis",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(16.dp)
+                    )
+                    IconButton(
+                        onClick = { viewingWarrantyImagePath = null },
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .statusBarsPadding()
+                            .padding(16.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Uždaryti",
+                            tint = Color.White
+                        )
+                    }
+                }
+            }
+        } else {
+            viewingWarrantyImagePath = null
+        }
+    }
+}
+
+@Composable
+private fun WarrantyVaultCard(
+    receiptWithItems: ReceiptWithItems,
+    onOpenPhoto: (String) -> Unit
+) {
+    val receipt = receiptWithItems.receipt
+    val months = receipt.warrantyMonths ?: 24
+    val purchaseDate = runCatching { LocalDate.parse(receipt.dateIso) }.getOrElse { LocalDate.now() }
+    val expiryDate = purchaseDate.plusMonths(months.toLong())
+    val today = LocalDate.now()
+    val daysLeft = ChronoUnit.DAYS.between(today, expiryDate)
+    val isExpired = daysLeft < 0
+    val statusColor = if (isExpired) ForestColors.Coral else ForestColors.Mint
+    val statusText = when {
+        isExpired -> "Garantija pasibaigė (${Formatters.formatDateLt(expiryDate.toString())})"
+        daysLeft >= 60 -> "Liko ${daysLeft / 30} mėn. (iki ${Formatters.formatDateLt(expiryDate.toString())})"
+        else -> "Liko $daysLeft d. (iki ${Formatters.formatDateLt(expiryDate.toString())})"
+    }
+    val photoPath = receipt.warrantyImagePath?.takeIf { File(it).exists() }
+        ?: receipt.imagePath?.takeIf { File(it).exists() }
+
+    ForestCard(
+        onClick = photoPath?.let { p -> { onOpenPhoto(p) } },
+        contentPadding = PaddingValues(14.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Default.VerifiedUser,
+                contentDescription = null,
+                tint = statusColor,
+                modifier = Modifier.size(28.dp)
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = receipt.storeName,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = ForestColors.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                val mainItem = receiptWithItems.items.firstOrNull()?.name.orEmpty()
+                if (mainItem.isNotBlank()) {
+                    Text(
+                        text = mainItem,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ForestColors.TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = statusText,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = statusColor
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    text = Formatters.formatEur(receipt.totalAmount),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = ForestColors.TextPrimary
+                )
+                if (photoPath != null) {
+                    Text(
+                        text = "Nuotrauka ›",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ForestColors.Mint
+                    )
+                }
             }
         }
     }

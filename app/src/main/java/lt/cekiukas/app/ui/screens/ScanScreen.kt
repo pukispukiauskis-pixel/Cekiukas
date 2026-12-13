@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.FlashOff
 import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.ScheduleSend
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -74,6 +75,7 @@ fun ScanScreen(
     isAnalyzing: Boolean,
     hasApiKey: Boolean,
     onImageSelected: (Uri) -> Unit,
+    onEnqueueForLater: (Uri) -> Unit,
     onManualEntry: () -> Unit,
     onOpenSettings: () -> Unit,
     onBack: () -> Unit,
@@ -82,6 +84,7 @@ fun ScanScreen(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val strings = LocalAppStrings.current
+    var queueNextPick by remember { mutableStateOf(false) }
 
     var hasCameraPermission by remember {
         mutableStateOf(
@@ -100,7 +103,14 @@ fun ScanScreen(
         contract = ActivityResultContracts.GetContent()
     ) { uri ->
         if (uri != null) {
-            onImageSelected(uri)
+            if (queueNextPick) {
+                queueNextPick = false
+                onEnqueueForLater(uri)
+            } else {
+                onImageSelected(uri)
+            }
+        } else {
+            queueNextPick = false
         }
     }
 
@@ -286,6 +296,7 @@ fun ScanScreen(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     FilledTonalIconButton(
                         onClick = {
+                            queueNextPick = false
                             runCatching { photoPickerLauncher.launch("image/*") }
                                 .onFailure { err ->
                                     cameraError = "Nepavyko atidaryti galerijos: ${err.localizedMessage ?: "nežinoma klaida"}"
@@ -296,12 +307,54 @@ fun ScanScreen(
                             containerColor = ForestColors.Card,
                             contentColor = ForestColors.TextPrimary
                         ),
-                        modifier = Modifier.size(52.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(Icons.Default.PhotoLibrary, contentDescription = strings.galleryBtn)
                     }
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(strings.galleryBtn, style = MaterialTheme.typography.labelSmall, color = ForestColors.TextPrimary)
+                }
+
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    FilledTonalIconButton(
+                        onClick = {
+                            val capture = imageCapture
+                            if (capture == null) {
+                                queueNextPick = true
+                                runCatching { photoPickerLauncher.launch("image/*") }
+                                return@FilledTonalIconButton
+                            }
+                            try {
+                                val photoFile = File(context.cacheDir, "queue_cap_${System.currentTimeMillis()}.jpg")
+                                val outputOptions = ImageCapture.OutputFileOptions.Builder(photoFile).build()
+                                capture.takePicture(
+                                    outputOptions,
+                                    ContextCompat.getMainExecutor(context),
+                                    object : ImageCapture.OnImageSavedCallback {
+                                        override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
+                                            onEnqueueForLater(Uri.fromFile(photoFile))
+                                        }
+
+                                        override fun onError(exception: ImageCaptureException) {
+                                            cameraError = "Nepavyko nufotografuoti į eilę: ${exception.localizedMessage ?: "klaida"}"
+                                        }
+                                    }
+                                )
+                            } catch (t: Throwable) {
+                                cameraError = "Nepavyko nufotografuoti į eilę: ${t.localizedMessage ?: t.javaClass.simpleName}"
+                            }
+                        },
+                        enabled = !isAnalyzing,
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = ForestColors.AmberDark,
+                            contentColor = ForestColors.Amber
+                        ),
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(Icons.Default.ScheduleSend, contentDescription = "Įdėti į eilę vėliau")
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text("Į eilę", style = MaterialTheme.typography.labelSmall, color = ForestColors.Amber)
                 }
 
                 Button(

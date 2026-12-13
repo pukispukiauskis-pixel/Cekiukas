@@ -12,6 +12,8 @@ import kotlinx.serialization.json.Json
 import lt.cekiukas.app.data.model.CategoryCatalog
 import java.math.BigDecimal
 import java.math.RoundingMode
+import java.time.YearMonth
+import kotlin.math.roundToInt
 
 data class GeminiModelOption(
     val id: String,
@@ -68,7 +70,11 @@ data class AppSettings(
     val officialAnnualInflationPercent: Double? = null,
     val pinnedShelfProducts: Set<String> = emptySet(),
     val aiEnabled: Boolean = true,
-    val aiProvider: AiProvider = AiProvider.GEMINI
+    val aiProvider: AiProvider = AiProvider.GEMINI,
+    val accumulatedDeposit: Double = 0.0,
+    val reserveRecurringBills: Boolean = true,
+    val aiMonthlyScanCount: Int = 0,
+    val aiAverageScanSeconds: Double = 0.0
 )
 
 class SecurePreferences(context: Context) {
@@ -237,6 +243,42 @@ class SecurePreferences(context: Context) {
         _settingsFlow.value = _settingsFlow.value.copy(pinnedShelfProducts = updated)
     }
 
+    fun addAccumulatedDeposit(delta: Double) {
+        if (delta <= 0.0) return
+        val next = ((_settingsFlow.value.accumulatedDeposit + delta) * 100.0).roundToInt() / 100.0
+        prefs.edit().putString(KEY_ACCUMULATED_DEPOSIT, BigDecimal.valueOf(next).setScale(2, RoundingMode.HALF_UP).toPlainString()).apply()
+        _settingsFlow.value = _settingsFlow.value.copy(accumulatedDeposit = next)
+    }
+
+    fun resetAccumulatedDeposit() {
+        prefs.edit().putString(KEY_ACCUMULATED_DEPOSIT, "0.00").apply()
+        _settingsFlow.value = _settingsFlow.value.copy(accumulatedDeposit = 0.0)
+    }
+
+    fun setReserveRecurringBills(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_RESERVE_RECURRING, enabled).apply()
+        _settingsFlow.value = _settingsFlow.value.copy(reserveRecurringBills = enabled)
+    }
+
+    fun recordAiScanDuration(durationMs: Long) {
+        val currentYm = YearMonth.now().toString()
+        val storedYm = prefs.getString(KEY_AI_STATS_MONTH, "").orEmpty()
+        val prevCount = if (storedYm == currentYm) prefs.getInt(KEY_AI_STATS_COUNT, 0) else 0
+        val prevTotalMs = if (storedYm == currentYm) prefs.getLong(KEY_AI_STATS_TOTAL_MS, 0L) else 0L
+        val nextCount = prevCount + 1
+        val nextTotalMs = prevTotalMs + durationMs.coerceAtLeast(100L)
+        prefs.edit()
+            .putString(KEY_AI_STATS_MONTH, currentYm)
+            .putInt(KEY_AI_STATS_COUNT, nextCount)
+            .putLong(KEY_AI_STATS_TOTAL_MS, nextTotalMs)
+            .apply()
+        val avgSec = ((nextTotalMs.toDouble() / nextCount / 1000.0) * 10.0).roundToInt() / 10.0
+        _settingsFlow.value = _settingsFlow.value.copy(
+            aiMonthlyScanCount = nextCount,
+            aiAverageScanSeconds = avgSec
+        )
+    }
+
     private fun readSettings(): AppSettings {
         val limitsJson = prefs.getString(KEY_CATEGORY_LIMITS, "{}").orEmpty()
         val parsedLimits = runCatching {
@@ -246,6 +288,13 @@ class SecurePreferences(context: Context) {
         val parsedPinned = runCatching {
             json.decodeFromString<List<String>>(pinnedJson).toSet()
         }.getOrDefault(emptySet())
+        val currentYm = YearMonth.now().toString()
+        val storedYm = prefs.getString(KEY_AI_STATS_MONTH, "").orEmpty()
+        val scanCount = if (storedYm == currentYm) prefs.getInt(KEY_AI_STATS_COUNT, 0) else 0
+        val scanTotalMs = if (storedYm == currentYm) prefs.getLong(KEY_AI_STATS_TOTAL_MS, 0L) else 0L
+        val avgSec = if (scanCount > 0) ((scanTotalMs.toDouble() / scanCount / 1000.0) * 10.0).roundToInt() / 10.0 else 0.0
+        val depositVal = prefs.getString(KEY_ACCUMULATED_DEPOSIT, "0.00")
+            ?.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
 
         return AppSettings(
             showBasketComposition = prefs.getBoolean(KEY_SHOW_BASKET, true),
@@ -265,7 +314,11 @@ class SecurePreferences(context: Context) {
             },
             pinnedShelfProducts = parsedPinned,
             aiEnabled = isAiEnabled(),
-            aiProvider = getAiProvider()
+            aiProvider = getAiProvider(),
+            accumulatedDeposit = depositVal,
+            reserveRecurringBills = prefs.getBoolean(KEY_RESERVE_RECURRING, true),
+            aiMonthlyScanCount = scanCount,
+            aiAverageScanSeconds = avgSec
         )
     }
 
@@ -277,6 +330,11 @@ class SecurePreferences(context: Context) {
         private const val KEY_AI_ENABLED = "ai_enabled"
         private const val KEY_AI_PROVIDER = "ai_provider"
         private const val KEY_GEMINI_MODEL = "gemini_model"
+        private const val KEY_ACCUMULATED_DEPOSIT = "accumulated_deposit_eur"
+        private const val KEY_RESERVE_RECURRING = "reserve_recurring_bills"
+        private const val KEY_AI_STATS_MONTH = "ai_stats_month"
+        private const val KEY_AI_STATS_COUNT = "ai_stats_count"
+        private const val KEY_AI_STATS_TOTAL_MS = "ai_stats_total_ms"
         private const val KEY_PERIOD_START_DAY = "budget_period_start_day"
         private const val KEY_SHOW_BASKET = "show_basket_composition"
         private const val KEY_INCLUDE_LOYALTY = "include_loyalty_in_spending"

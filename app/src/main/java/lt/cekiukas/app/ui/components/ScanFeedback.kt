@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.ScheduleSend
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -88,8 +89,10 @@ fun AnalyzingOverlay(
 fun ScanErrorDialog(
     message: String,
     isMissingApiKey: Boolean,
+    isNetworkError: Boolean,
     canRetry: Boolean,
     onRetry: () -> Unit,
+    onSaveToQueue: () -> Unit,
     onDismiss: () -> Unit,
     onOpenSettings: () -> Unit,
     onManualEntry: () -> Unit
@@ -113,6 +116,18 @@ fun ScanErrorDialog(
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(strings.openSettingsBtn)
                 }
+            } else if (isNetworkError && canRetry) {
+                Button(
+                    onClick = onSaveToQueue,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ForestColors.Amber,
+                        contentColor = ForestColors.OnAccent
+                    )
+                ) {
+                    Icon(Icons.Default.ScheduleSend, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Išsaugoti į eilę")
+                }
             } else if (canRetry) {
                 Button(
                     onClick = onRetry,
@@ -132,8 +147,14 @@ fun ScanErrorDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onManualEntry) {
-                Text(strings.enterManually)
+            if (isNetworkError && canRetry) {
+                TextButton(onClick = onRetry) {
+                    Text(strings.retryBtn)
+                }
+            } else {
+                TextButton(onClick = onManualEntry) {
+                    Text(strings.enterManually)
+                }
             }
         }
     )

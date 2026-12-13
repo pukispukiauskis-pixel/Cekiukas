@@ -153,6 +153,7 @@ fun SettingsScreen(
     onLanguageChange: (AppLanguage) -> Unit,
     onThemeModeChange: (AppThemeMode) -> Unit,
     onPeriodStartDayChange: (Int) -> Unit,
+    onReserveRecurringChange: (Boolean) -> Unit,
     onNotifyMonthlyChange: (Boolean) -> Unit,
     onNotifyLimitChange: (Boolean) -> Unit,
     onNotifyWeeklyChange: (Boolean) -> Unit,
@@ -433,6 +434,15 @@ fun SettingsScreen(
                     subtitle = strings.includingLoyaltyDesc,
                     selected = settings.includeLoyaltyInSpending,
                     onClick = { onIncludeLoyaltyChange(true) }
+                )
+
+                HorizontalDivider(color = ForestColors.CardBorder, modifier = Modifier.padding(vertical = 8.dp))
+
+                SettingsSwitchRow(
+                    title = "Rezervuoti pasikartojančioms sąskaitoms",
+                    checked = settings.reserveRecurringBills,
+                    onCheckedChange = onReserveRecurringChange,
+                    switchColors = mintSwitchColors
                 )
             }
         }
@@ -1223,6 +1233,19 @@ fun SettingsScreen(
                         )
                     }
                 }
+
+                HorizontalDivider(color = ForestColors.CardBorder, modifier = Modifier.padding(vertical = 10.dp))
+
+                val avgSpeedStr = String.format(
+                    java.util.Locale.forLanguageTag("lt-LT"),
+                    "%.1f",
+                    settings.aiAverageScanSeconds
+                )
+                Text(
+                    text = "Šį mėnesį nuskenuota: ${settings.aiMonthlyScanCount} · Vid. greitis: $avgSpeedStr s",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ForestColors.TextSecondary
+                )
             }
         }
 

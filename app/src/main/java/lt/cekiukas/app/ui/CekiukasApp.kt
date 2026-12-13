@@ -90,6 +90,8 @@ fun CekiukasApp(viewModel: CekiukasViewModel) {
     val recurringEntries by viewModel.recurringEntries.collectAsStateWithLifecycle()
     val learnedRules by viewModel.categoryRules.collectAsStateWithLifecycle()
     val categoryTree by viewModel.categoryTree.collectAsStateWithLifecycle()
+    val pendingReceipts by viewModel.pendingReceipts.collectAsStateWithLifecycle()
+    val isProcessingQueue by viewModel.isProcessingQueue.collectAsStateWithLifecycle()
     val updateState by viewModel.updateState.collectAsStateWithLifecycle()
     val backupState by viewModel.backupState.collectAsStateWithLifecycle()
 
@@ -144,6 +146,11 @@ fun CekiukasApp(viewModel: CekiukasViewModel) {
                     HomeScreen(
                         state = homeState,
                         allReceipts = allReceipts,
+                        pendingReceipts = pendingReceipts,
+                        isProcessingQueue = isProcessingQueue,
+                        onProcessPendingQueue = {
+                            viewModel.processPendingQueue { msg -> showToast(msg) }
+                        },
                         onPreviousPeriod = viewModel::previousHomePeriod,
                         onNextPeriod = viewModel::nextHomePeriod,
                         onJumpToDate = { picked -> viewModel.jumpToDate(picked, switchOutOfAllRange = false) },
@@ -170,6 +177,11 @@ fun CekiukasApp(viewModel: CekiukasViewModel) {
                     ShelfScreen(
                         receipts = allReceipts,
                         pinnedProducts = settings.pinnedShelfProducts,
+                        accumulatedDeposit = settings.accumulatedDeposit,
+                        onResetDeposit = {
+                            viewModel.resetAccumulatedDeposit()
+                            showToast("Taros suma nunulinta!")
+                        },
                         onTogglePin = viewModel::togglePinnedShelfProduct,
                         onUpdateItemGenericName = { itemId, newGeneric ->
                             viewModel.updateItemGenericName(itemId, newGeneric) {
@@ -230,6 +242,7 @@ fun CekiukasApp(viewModel: CekiukasViewModel) {
                         },
                         onThemeModeChange = viewModel::setThemeMode,
                         onPeriodStartDayChange = viewModel::setPeriodStartDay,
+                        onReserveRecurringChange = viewModel::setReserveRecurringBills,
                         onNotifyMonthlyChange = viewModel::setNotifyMonthlyOverview,
                         onNotifyLimitChange = viewModel::setNotifyLimitThreshold,
                         onNotifyWeeklyChange = viewModel::setNotifyWeeklyReminder,
@@ -321,6 +334,12 @@ fun CekiukasApp(viewModel: CekiukasViewModel) {
                         isAnalyzing = scanState.isAnalyzing,
                         hasApiKey = hasActiveApiKey,
                         onImageSelected = ::handleReceiptUri,
+                        onEnqueueForLater = { uri ->
+                            viewModel.enqueueReceiptForLater(uri) { msg ->
+                                showToast(msg)
+                                navController.popBackStack()
+                            }
+                        },
                         onManualEntry = {
                             viewModel.startManualDraft()
                             navController.navigate(Routes.REVIEW)
@@ -344,6 +363,8 @@ fun CekiukasApp(viewModel: CekiukasViewModel) {
                             onDiscountSavedChange = viewModel::updateDraftDiscountSaved,
                             onLoyaltyUsedChange = viewModel::updateDraftLoyaltyUsed,
                             onLoyaltyEarnedChange = viewModel::updateDraftLoyaltyEarned,
+                            onDepositAmountChange = viewModel::updateDraftDepositAmount,
+                            onWarrantyChange = viewModel::updateDraftWarranty,
                             onPrimaryCategoryChange = viewModel::updateDraftPrimaryCategory,
                             onRecalculateTotal = viewModel::recalculateDraftTotalFromItems,
                             onUpsertItem = viewModel::upsertDraftItem,
@@ -388,7 +409,8 @@ fun CekiukasApp(viewModel: CekiukasViewModel) {
                                 navController.popBackStack()
                                 showToast("Čekis ištrintas")
                             }
-                        }
+                        },
+                        onSplitCopied = { msg -> showToast(msg) }
                     )
                 }
             }
@@ -405,11 +427,20 @@ fun CekiukasApp(viewModel: CekiukasViewModel) {
             ScanErrorDialog(
                 message = errorMsg,
                 isMissingApiKey = scanState.isMissingApiKey,
+                isNetworkError = scanState.isNetworkError,
                 canRetry = scanState.lastImageUri != null,
                 onRetry = {
                     viewModel.retryLastScan {
                         navController.navigate(Routes.REVIEW) {
                             launchSingleTop = true
+                        }
+                    }
+                },
+                onSaveToQueue = {
+                    viewModel.enqueueLastFailedScan { msg ->
+                        showToast(msg)
+                        if (currentRoute == Routes.SCAN) {
+                            navController.popBackStack()
                         }
                     }
                 },

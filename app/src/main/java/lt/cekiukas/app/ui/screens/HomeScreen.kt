@@ -34,11 +34,14 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.LocalOffer
 import androidx.compose.material.icons.filled.Savings
+import androidx.compose.material.icons.filled.ScheduleSend
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -62,6 +65,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import lt.cekiukas.app.data.local.IncomeEntity
+import lt.cekiukas.app.data.local.PendingReceiptEntity
 import lt.cekiukas.app.data.local.ReceiptWithItems
 import lt.cekiukas.app.ui.BudgetSummary
 import lt.cekiukas.app.ui.CategoryLimitAlert
@@ -85,6 +89,9 @@ import java.time.LocalDate
 fun HomeScreen(
     state: HomeUiState,
     allReceipts: List<ReceiptWithItems>,
+    pendingReceipts: List<PendingReceiptEntity>,
+    isProcessingQueue: Boolean,
+    onProcessPendingQueue: () -> Unit,
     onPreviousPeriod: () -> Unit,
     onNextPeriod: () -> Unit,
     onJumpToDate: (LocalDate) -> Unit,
@@ -179,6 +186,16 @@ fun HomeScreen(
                         singleLine = true,
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+
+            if (pendingReceipts.isNotEmpty()) {
+                item(key = "pending_queue") {
+                    PendingQueueBanner(
+                        count = pendingReceipts.size,
+                        isProcessing = isProcessingQueue,
+                        onAnalyzeAll = onProcessPendingQueue
                     )
                 }
             }
@@ -361,11 +378,36 @@ private fun BudgetCard(budget: BudgetSummary) {
                     style = MaterialTheme.typography.bodySmall,
                     color = ForestColors.TextSecondary
                 )
+                if (budget.reservedForBills > 0.0) {
+                    Text(
+                        text = "Rezervuota sąskaitoms: ${Formatters.formatEur(budget.reservedForBills)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ForestColors.Amber
+                    )
+                }
                 if (budget.carryOver != 0.0) {
                     Text(
                         text = "${strings.carryOverPrefix} ${Formatters.formatEur(budget.carryOver)} ${strings.carryOverSuffix}",
                         style = MaterialTheme.typography.bodySmall,
                         color = if (budget.carryOver < 0.0) ForestColors.Coral else ForestColors.TextSecondary
+                    )
+                }
+                val forecastLine: Pair<String, Color>? = when {
+                    budget.runsOutDaysEarly != null && budget.runsOutDaysEarly > 0 ->
+                        "Biudžetas baigsis ${budget.runsOutDaysEarly} d. anksčiau" to ForestColors.Coral
+                    budget.projectedEndBalance != null && budget.projectedEndBalance >= 0.0 ->
+                        "Šiuo tempu ciklo pabaigoje liks +${Formatters.formatEur(budget.projectedEndBalance)}" to ForestColors.Mint
+                    budget.projectedEndBalance != null && budget.projectedEndBalance < 0.0 ->
+                        "Šiuo tempu ciklo pabaigoje trūks ${Formatters.formatEur(-budget.projectedEndBalance)}" to ForestColors.Coral
+                    else -> null
+                }
+                if (forecastLine != null) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = forecastLine.first,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = forecastLine.second
                     )
                 }
             }
@@ -608,6 +650,65 @@ private fun LimitAlertBanner(alerts: List<CategoryLimitAlert>) {
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.SemiBold,
                     color = itemAccent
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PendingQueueBanner(
+    count: Int,
+    isProcessing: Boolean,
+    onAnalyzeAll: () -> Unit
+) {
+    val label = when {
+        count % 100 in 11..19 -> "Laukia analizės: $count čekių"
+        count % 10 == 1 -> "Laukia analizės: $count čekis"
+        count % 10 in 2..9 -> "Laukia analizės: $count čekiai"
+        else -> "Laukia analizės: $count čekių"
+    }
+    ForestCard(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Default.ScheduleSend,
+                contentDescription = null,
+                tint = ForestColors.Amber,
+                modifier = Modifier.size(22.dp)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleSmall,
+                color = ForestColors.TextPrimary,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Button(
+                onClick = onAnalyzeAll,
+                enabled = !isProcessing,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = ForestColors.Mint,
+                    contentColor = ForestColors.OnAccent
+                ),
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+            ) {
+                if (isProcessing) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(15.dp),
+                        strokeWidth = 2.dp,
+                        color = ForestColors.OnAccent
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                }
+                Text(
+                    text = if (isProcessing) "Analizuojama…" else "Analizuoti visus",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold
                 )
             }
         }

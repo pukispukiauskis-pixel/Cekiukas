@@ -1,5 +1,8 @@
 package lt.cekiukas.app.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -18,19 +22,24 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CallSplit
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -46,6 +55,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -57,8 +67,10 @@ import lt.cekiukas.app.ui.components.CategoryChipBadge
 import lt.cekiukas.app.ui.components.CategoryIconCircle
 import lt.cekiukas.app.ui.components.CategoryPickerDialog
 import lt.cekiukas.app.ui.resolvePrimaryCategory
+import lt.cekiukas.app.ui.theme.ForestColors
 import lt.cekiukas.app.util.Formatters
 import java.io.File
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -67,11 +79,33 @@ fun ReceiptDetailScreen(
     onBack: () -> Unit,
     onEdit: (ReceiptWithItems) -> Unit,
     onChangeCategory: (Long, String) -> Unit,
-    onDelete: (Long) -> Unit
+    onDelete: (Long) -> Unit,
+    onSplitCopied: (String) -> Unit = {}
 ) {
+    val context = LocalContext.current
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showCategoryPicker by remember { mutableStateOf(false) }
     var showFullImage by remember { mutableStateOf(false) }
+    var splitMode by remember { mutableStateOf(false) }
+    var selectedItemIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+
+    val splitAdjustedTotal = remember(receiptWithItems, selectedItemIds) {
+        if (receiptWithItems == null || selectedItemIds.isEmpty()) 0.0
+        else {
+            val allItemsSum = receiptWithItems.items.sumOf { it.price }
+            val selectedRaw = receiptWithItems.items
+                .filter { it.id in selectedItemIds }
+                .sumOf { it.price }
+            val receiptPaid = receiptWithItems.receipt.totalAmount
+            val adjusted = if (allItemsSum > 0.0 && receiptPaid > 0.0 && receiptPaid < allItemsSum) {
+                // Proporcingai pritaikome čekio nuolaidą pasirinktoms prekėms
+                selectedRaw * (receiptPaid / allItemsSum)
+            } else {
+                selectedRaw
+            }
+            (adjusted * 100.0).roundToInt() / 100.0
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -97,6 +131,55 @@ fun ReceiptDetailScreen(
                     }
                 }
             )
+        },
+        bottomBar = {
+            if (splitMode && receiptWithItems != null) {
+                Surface(
+                    color = ForestColors.Card,
+                    tonalElevation = 4.dp
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Pažymėta: ${selectedItemIds.size} prek.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ForestColors.TextSecondary
+                            )
+                            Text(
+                                text = Formatters.formatEur(splitAdjustedTotal),
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = ForestColors.Mint
+                            )
+                        }
+                        Button(
+                            onClick = {
+                                val textToCopy = Formatters.formatEur(splitAdjustedTotal)
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                clipboard?.setPrimaryClip(ClipData.newPlainText("Čekio dalis", textToCopy))
+                                onSplitCopied("Nukopijuota suma: $textToCopy")
+                            },
+                            enabled = selectedItemIds.isNotEmpty(),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ForestColors.Mint,
+                                contentColor = ForestColors.OnAccent
+                            ),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Kopijuoti sumą", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
         }
     ) { innerPadding ->
         if (receiptWithItems == null) {
@@ -238,16 +321,59 @@ fun ReceiptDetailScreen(
             }
 
             item {
-                Text(
-                    text = "Prekių sąrašas",
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.padding(top = 4.dp)
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Prekių sąrašas",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            splitMode = !splitMode
+                            if (!splitMode) selectedItemIds = emptySet()
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.CallSplit,
+                            contentDescription = null,
+                            tint = ForestColors.Mint,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (splitMode) "Baigti dalinimą" else "Pasidalinti čekį (Split)",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = ForestColors.Mint
+                        )
+                    }
+                }
             }
 
             items(receiptWithItems.items, key = { it.id }) { item ->
                 val normalizedCat = CategoryCatalog.normalizeCategory(item.category)
+                val isChecked = item.id in selectedItemIds
                 Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .then(
+                            if (splitMode) {
+                                Modifier.clickable {
+                                    selectedItemIds = if (isChecked) {
+                                        selectedItemIds - item.id
+                                    } else {
+                                        selectedItemIds + item.id
+                                    }
+                                }
+                            } else Modifier
+                        ),
                     shape = RoundedCornerShape(14.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
@@ -258,6 +384,19 @@ fun ReceiptDetailScreen(
                             .padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        if (splitMode) {
+                            Checkbox(
+                                checked = isChecked,
+                                onCheckedChange = { checked ->
+                                    selectedItemIds = if (checked) {
+                                        selectedItemIds + item.id
+                                    } else {
+                                        selectedItemIds - item.id
+                                    }
+                                }
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                        }
                         CategoryIconCircle(
                             category = normalizedCat,
                             size = 34.dp,
