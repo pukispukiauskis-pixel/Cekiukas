@@ -1,0 +1,410 @@
+package lt.cekiukas.app.ui
+
+import android.net.Uri
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.PieChart
+import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.PieChart
+import androidx.compose.material.icons.outlined.Storefront
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import kotlinx.coroutines.launch
+import lt.cekiukas.app.ui.components.AnalyzingOverlay
+import lt.cekiukas.app.ui.components.AppUpdateDialog
+import lt.cekiukas.app.ui.components.BottomTab
+import lt.cekiukas.app.ui.components.ForestBottomBar
+import lt.cekiukas.app.ui.components.ScanErrorDialog
+import lt.cekiukas.app.ui.screens.HomeScreen
+import lt.cekiukas.app.ui.screens.MoneyScreen
+import lt.cekiukas.app.ui.screens.ReceiptDetailScreen
+import lt.cekiukas.app.ui.screens.ReviewReceiptScreen
+import lt.cekiukas.app.ui.screens.ScanScreen
+import lt.cekiukas.app.ui.screens.SettingsScreen
+import lt.cekiukas.app.ui.screens.ShelfScreen
+import lt.cekiukas.app.ui.theme.ForestColors
+
+private object Routes {
+    const val HOME = "home"
+    const val SHELF = "shelf"
+    const val MONEY = "money"
+    const val MORE = "more"
+    const val SCAN = "scan"
+    const val REVIEW = "review"
+    const val DETAIL = "detail/{receiptId}"
+
+    fun detail(receiptId: Long) = "detail/$receiptId"
+}
+
+private val bottomTabs = listOf(
+    BottomTab(Routes.HOME, "Pradžia", Icons.Outlined.Home, Icons.Filled.Home),
+    BottomTab(Routes.SHELF, "Lentyna", Icons.Outlined.Storefront, Icons.Filled.Storefront),
+    BottomTab(Routes.MONEY, "Kur pinigai", Icons.Outlined.PieChart, Icons.Filled.PieChart),
+    BottomTab(Routes.MORE, "Daugiau", Icons.Filled.MoreHoriz, Icons.Filled.MoreHoriz)
+)
+
+@Composable
+fun CekiukasApp(viewModel: CekiukasViewModel) {
+    val navController = rememberNavController()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
+
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = backStackEntry?.destination?.route
+    val showBottomBar = currentRoute in bottomTabs.map { it.route }
+
+    val homeState by viewModel.homeState.collectAsStateWithLifecycle()
+    val statisticsState by viewModel.statisticsState.collectAsStateWithLifecycle()
+    val allReceipts by viewModel.allReceipts.collectAsStateWithLifecycle()
+    val scanState by viewModel.scanState.collectAsStateWithLifecycle()
+    val draft by viewModel.draft.collectAsStateWithLifecycle()
+    val apiKey by viewModel.apiKeyFlow.collectAsStateWithLifecycle()
+    val selectedModel by viewModel.modelFlow.collectAsStateWithLifecycle()
+    val modelsState by viewModel.modelsState.collectAsStateWithLifecycle()
+    val settings by viewModel.settingsFlow.collectAsStateWithLifecycle()
+    val recurringEntries by viewModel.recurringEntries.collectAsStateWithLifecycle()
+    val learnedRules by viewModel.categoryRules.collectAsStateWithLifecycle()
+    val categoryTree by viewModel.categoryTree.collectAsStateWithLifecycle()
+    val updateState by viewModel.updateState.collectAsStateWithLifecycle()
+    val backupState by viewModel.backupState.collectAsStateWithLifecycle()
+
+    fun navigateTopLevel(route: String) {
+        navController.navigate(route) {
+            popUpTo(navController.graph.findStartDestination().id) {
+                saveState = true
+            }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
+    fun handleReceiptUri(uri: Uri) {
+        viewModel.analyzeReceipt(uri) {
+            navController.navigate(Routes.REVIEW) {
+                launchSingleTop = true
+            }
+        }
+    }
+
+    fun showToast(message: String) {
+        coroutineScope.launch { snackbarHostState.showSnackbar(message) }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            containerColor = ForestColors.Background,
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+            bottomBar = {
+                if (showBottomBar) {
+                    ForestBottomBar(
+                        tabs = bottomTabs,
+                        currentRoute = currentRoute,
+                        onTabSelected = ::navigateTopLevel,
+                        onCameraClick = {
+                            navController.navigate(Routes.SCAN) {
+                                launchSingleTop = true
+                            }
+                        }
+                    )
+                }
+            }
+        ) { innerPadding ->
+            NavHost(
+                navController = navController,
+                startDestination = Routes.HOME,
+                modifier = Modifier.padding(innerPadding)
+            ) {
+                composable(Routes.HOME) {
+                    HomeScreen(
+                        state = homeState,
+                        allReceipts = allReceipts,
+                        onPreviousPeriod = viewModel::previousHomePeriod,
+                        onNextPeriod = viewModel::nextHomePeriod,
+                        onJumpToDate = { picked -> viewModel.jumpToDate(picked, switchOutOfAllRange = false) },
+                        onReceiptClick = { id -> navController.navigate(Routes.detail(id)) },
+                        onImageSelected = ::handleReceiptUri,
+                        onManualExpense = {
+                            viewModel.startManualDraft()
+                            navController.navigate(Routes.REVIEW)
+                        },
+                        onAddIncome = { title, amount, dateIso ->
+                            viewModel.addIncome(title, amount, dateIso) {
+                                showToast("Pajamos išsaugotos")
+                            }
+                        },
+                        onDeleteIncome = { incomeId ->
+                            viewModel.deleteIncome(incomeId) {
+                                showToast("Pajamų įrašas ištrintas")
+                            }
+                        }
+                    )
+                }
+
+                composable(Routes.SHELF) {
+                    ShelfScreen(receipts = allReceipts)
+                }
+
+                composable(Routes.MONEY) {
+                    MoneyScreen(
+                        state = statisticsState,
+                        allReceipts = allReceipts,
+                        onRangeSelected = viewModel::setStatsRange,
+                        onPreviousPeriod = viewModel::previousPeriod,
+                        onNextPeriod = viewModel::nextPeriod,
+                        onJumpToDate = { picked -> viewModel.jumpToDate(picked, switchOutOfAllRange = true) },
+                        onUpsertInflationItem = { id, name, base, curr, qty ->
+                            viewModel.upsertInflationItem(id, name, base, curr, qty) {
+                                showToast("Infliacijos krepšelis atnaujintas")
+                            }
+                        },
+                        onDeleteInflationItem = { id ->
+                            viewModel.deleteInflationItem(id) {
+                                showToast("Prekė pašalinta iš krepšelio")
+                            }
+                        },
+                        onSaveExpectedInflation = { pct ->
+                            viewModel.saveExpectedInflationPercent(pct) {
+                                showToast(
+                                    if (pct != null) "Numatoma infliacija išsaugota" else "Numatoma infliacija išvalyta"
+                                )
+                            }
+                        },
+                        onReceiptClick = { id -> navController.navigate(Routes.detail(id)) }
+                    )
+                }
+
+                composable(Routes.MORE) {
+                    SettingsScreen(
+                        settings = settings,
+                        savedApiKey = apiKey,
+                        selectedModel = selectedModel,
+                        modelsState = modelsState,
+                        recurringEntries = recurringEntries,
+                        learnedRules = learnedRules,
+                        categoryTree = categoryTree,
+                        allReceipts = allReceipts,
+                        onShowBasketChange = viewModel::setShowBasketComposition,
+                        onIncludeLoyaltyChange = viewModel::setIncludeLoyaltyInSpending,
+                        onLanguageChange = { lang ->
+                            viewModel.setLanguage(lang)
+                            showToast("Kalba nustatyta: ${lang.label}")
+                        },
+                        onThemeModeChange = viewModel::setThemeMode,
+                        onPeriodStartDayChange = viewModel::setPeriodStartDay,
+                        onNotifyMonthlyChange = viewModel::setNotifyMonthlyOverview,
+                        onNotifyLimitChange = viewModel::setNotifyLimitThreshold,
+                        onNotifyWeeklyChange = viewModel::setNotifyWeeklyReminder,
+                        onAddRecurring = { title, amount, isIncome, day, cat ->
+                            viewModel.addRecurringEntry(title, amount, isIncome, day, cat) {
+                                showToast(if (isIncome) "Pasikartojančios pajamos pridėtos" else "Pasikartojantis mokėjimas pridėtas")
+                            }
+                        },
+                        onDeleteRecurring = { id ->
+                            viewModel.deleteRecurringEntry(id) {
+                                showToast("Įrašas pašalintas")
+                            }
+                        },
+                        onAddCategory = { name, iconKey, colorHex, parentId ->
+                            viewModel.addCategory(name, iconKey, colorHex, parentId) {
+                                showToast(if (parentId == null) "Kategorija „$name“ sukurta" else "Subkategorija „$name“ pridėta")
+                            }
+                        },
+                        onUpdateCategory = { cat, newName, newIconKey, newColorHex ->
+                            viewModel.updateCategory(cat, newName, newIconKey, newColorHex) {
+                                showToast("Kategorija atnaujinta")
+                            }
+                        },
+                        onDeleteCategory = { cat ->
+                            viewModel.deleteCategory(cat) {
+                                showToast("„${cat.name}“ ištrinta")
+                            }
+                        },
+                        onSaveCategoryLimits = { limitsById, limitsByName ->
+                            viewModel.saveCategoryLimits(limitsById, limitsByName) {
+                                showToast("Mėnesio limitai išsaugoti (${limitsByName.size} kat.)")
+                            }
+                        },
+                        onForgetAllRules = {
+                            viewModel.clearAllLearnedRules {
+                                showToast("Visi kategorijų pataisymai pamiršti")
+                            }
+                        },
+                        onRecategorizeAll = {
+                            viewModel.recategorizeAllByDictionary { count ->
+                                showToast(
+                                    if (count > 0) "Perskirstyta prekių: $count" else "Visos prekės jau atitinka žodyną"
+                                )
+                            }
+                        },
+                        onFixUnrecognizedItem = { item, newCat ->
+                            viewModel.fixUnrecognizedItem(item.id, item.name, newCat) {
+                                showToast("„${item.name}“ → $newCat (įsiminta)")
+                            }
+                        },
+                        backupState = backupState,
+                        defaultBackupFileName = viewModel::defaultBackupFileName,
+                        defaultCsvFileName = viewModel::defaultCsvFileName,
+                        onSaveBackupToUri = { uri -> viewModel.saveBackupToUri(uri, ::showToast) },
+                        onShareBackup = { viewModel.shareBackupFile(::showToast) },
+                        onSaveCsvToUri = { uri, type -> viewModel.saveCsvToUri(uri, type, ::showToast) },
+                        onShareCsv = { type -> viewModel.shareCsvFile(type, ::showToast) },
+                        onInspectBackupUri = viewModel::inspectCekiukasBackupUri,
+                        onConfirmRestoreBackup = { mode -> viewModel.confirmRestoreBackup(mode, ::showToast) },
+                        onInspectExternalImportUri = viewModel::inspectExternalImportUri,
+                        onExecuteCsvImport = { mapping -> viewModel.executeCsvImport(mapping, ::showToast) },
+                        onExecuteForeignJsonImport = { viewModel.executeForeignJsonImport(::showToast) },
+                        onDismissBackupDialogs = viewModel::clearBackupDialogs,
+                        onSaveOfficialInflation = { parsed ->
+                            viewModel.saveOfficialAnnualInflationPercent(parsed) {
+                                showToast(
+                                    if (parsed != null) {
+                                        "Oficiali infliacija išsaugota: ${lt.cekiukas.app.util.Formatters.formatCleanPercentLt(parsed.toDouble())} %"
+                                    } else {
+                                        "Oficiali infliacija išvalyta"
+                                    }
+                                )
+                            }
+                        },
+                        onSaveApiKey = viewModel::saveApiKey,
+                        onClearApiKey = viewModel::clearApiKey,
+                        onSelectModel = viewModel::saveModel,
+                        onRefreshModels = { viewModel.refreshAvailableModels(autoSelectNewestIfNeeded = false) },
+                        isCheckingUpdate = updateState.isChecking,
+                        updateStatusMessage = updateState.statusMessage,
+                        onCheckForUpdates = {
+                            viewModel.checkForAppUpdate(silent = false) { msg -> showToast(msg) }
+                        }
+                    )
+                }
+
+                composable(Routes.SCAN) {
+                    ScanScreen(
+                        isAnalyzing = scanState.isAnalyzing,
+                        hasApiKey = apiKey.isNotBlank(),
+                        onImageSelected = ::handleReceiptUri,
+                        onManualEntry = {
+                            viewModel.startManualDraft()
+                            navController.navigate(Routes.REVIEW)
+                        },
+                        onOpenSettings = {
+                            navController.popBackStack()
+                            navigateTopLevel(Routes.MORE)
+                        },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+
+                composable(Routes.REVIEW) {
+                    val activeDraft = draft
+                    if (activeDraft != null) {
+                        ReviewReceiptScreen(
+                            draft = activeDraft,
+                            onStoreNameChange = viewModel::updateDraftStoreName,
+                            onDateChange = viewModel::updateDraftDate,
+                            onTotalChange = viewModel::updateDraftTotal,
+                            onDiscountSavedChange = viewModel::updateDraftDiscountSaved,
+                            onLoyaltyUsedChange = viewModel::updateDraftLoyaltyUsed,
+                            onLoyaltyEarnedChange = viewModel::updateDraftLoyaltyEarned,
+                            onPrimaryCategoryChange = viewModel::updateDraftPrimaryCategory,
+                            onRecalculateTotal = viewModel::recalculateDraftTotalFromItems,
+                            onUpsertItem = viewModel::upsertDraftItem,
+                            onDeleteItem = viewModel::removeDraftItem,
+                            onSave = {
+                                viewModel.saveDraft {
+                                    navController.popBackStack(Routes.HOME, inclusive = false)
+                                    navigateTopLevel(Routes.HOME)
+                                    showToast("Čekis sėkmingai išsaugotas!")
+                                }
+                            },
+                            onCancel = {
+                                viewModel.discardDraft()
+                                navController.popBackStack()
+                            }
+                        )
+                    }
+                }
+
+                composable(
+                    route = Routes.DETAIL,
+                    arguments = listOf(navArgument("receiptId") { type = NavType.LongType })
+                ) { entry ->
+                    val receiptId = entry.arguments?.getLong("receiptId") ?: return@composable
+                    val receiptFlow = remember(receiptId) { viewModel.observeReceipt(receiptId) }
+                    val receiptWithItems by receiptFlow.collectAsStateWithLifecycle(initialValue = null)
+
+                    ReceiptDetailScreen(
+                        receiptWithItems = receiptWithItems,
+                        onBack = { navController.popBackStack() },
+                        onEdit = { item ->
+                            viewModel.editExistingReceipt(item)
+                            navController.navigate(Routes.REVIEW)
+                        },
+                        onChangeCategory = { id, newCat ->
+                            viewModel.changeSavedReceiptCategory(id, newCat) {
+                                showToast("Kategorija pakeista į „$newCat“")
+                            }
+                        },
+                        onDelete = { id ->
+                            viewModel.deleteReceipt(id) {
+                                navController.popBackStack()
+                                showToast("Čekis ištrintas")
+                            }
+                        }
+                    )
+                }
+            }
+        }
+
+        if (scanState.isAnalyzing) {
+            AnalyzingOverlay()
+        }
+
+        scanState.errorMessage?.let { errorMsg ->
+            ScanErrorDialog(
+                message = errorMsg,
+                isMissingApiKey = scanState.isMissingApiKey,
+                onDismiss = viewModel::clearScanError,
+                onOpenSettings = {
+                    viewModel.clearScanError()
+                    if (currentRoute == Routes.SCAN) {
+                        navController.popBackStack()
+                    }
+                    navigateTopLevel(Routes.MORE)
+                },
+                onManualEntry = {
+                    viewModel.clearScanError()
+                    viewModel.startManualDraft()
+                    navController.navigate(Routes.REVIEW)
+                }
+            )
+        }
+        if (updateState.showDialog && updateState.availableRelease != null) {
+            AppUpdateDialog(
+                state = updateState,
+                onDismiss = viewModel::dismissUpdateDialog,
+                onUpdateClick = viewModel::startAppUpdateDownloadOrInstall
+            )
+        }
+    }
+}

@@ -1,0 +1,253 @@
+package lt.cekiukas.app.data.local
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKey
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import lt.cekiukas.app.data.model.CategoryCatalog
+import java.math.BigDecimal
+import java.math.RoundingMode
+
+data class GeminiModelOption(
+    val id: String,
+    val displayName: String,
+    val isDynamic: Boolean = false
+)
+
+enum class AppThemeMode(val id: String, val label: String) {
+    SYSTEM("system", "Sistemos"),
+    LIGHT("light", "Šviesi"),
+    DARK("dark", "Tamsi");
+
+    companion object {
+        fun fromId(id: String?): AppThemeMode =
+            entries.firstOrNull { it.id == id } ?: DARK
+    }
+}
+
+enum class AppLanguage(val code: String, val label: String) {
+    SYSTEM("system", "Sistemos kalba"),
+    LT("lt", "Lietuvių"),
+    EN("en", "English"),
+    RU("ru", "Русский"),
+    PL("pl", "Polski");
+
+    companion object {
+        fun fromCode(code: String?): AppLanguage =
+            entries.firstOrNull { it.code == code } ?: SYSTEM
+    }
+}
+
+data class AppSettings(
+    val showBasketComposition: Boolean = true,
+    val includeLoyaltyInSpending: Boolean = false,
+    val language: AppLanguage = AppLanguage.SYSTEM,
+    val themeMode: AppThemeMode = AppThemeMode.DARK,
+    val periodStartDay: Int = 1,
+    val notifyMonthlyOverview: Boolean = true,
+    val notifyLimitThreshold: Boolean = true,
+    val notifyWeeklyReminder: Boolean = false,
+    val categoryLimits: Map<String, Double> = emptyMap(),
+    val expectedInflationPercent: Double? = null,
+    val officialAnnualInflationPercent: Double? = null
+)
+
+class SecurePreferences(context: Context) {
+
+    private val prefs: SharedPreferences = createEncryptedPrefs(context)
+    private val json = Json { ignoreUnknownKeys = true }
+
+    private val _apiKeyFlow = MutableStateFlow(getApiKey())
+    val apiKeyFlow: StateFlow<String> = _apiKeyFlow.asStateFlow()
+
+    private val _modelFlow = MutableStateFlow(getModel())
+    val modelFlow: StateFlow<String> = _modelFlow.asStateFlow()
+
+    private val _periodStartDayFlow = MutableStateFlow(getPeriodStartDay())
+    val periodStartDayFlow: StateFlow<Int> = _periodStartDayFlow.asStateFlow()
+
+    private val _settingsFlow = MutableStateFlow(readSettings())
+    val settingsFlow: StateFlow<AppSettings> = _settingsFlow.asStateFlow()
+
+    fun getApiKey(): String = prefs.getString(KEY_GEMINI_API_KEY, "")?.trim().orEmpty()
+
+    fun saveApiKey(apiKey: String) {
+        val cleaned = apiKey.trim()
+        prefs.edit().putString(KEY_GEMINI_API_KEY, cleaned).apply()
+        _apiKeyFlow.value = cleaned
+    }
+
+    fun clearApiKey() {
+        prefs.edit().remove(KEY_GEMINI_API_KEY).apply()
+        _apiKeyFlow.value = ""
+    }
+
+    fun getModel(): String {
+        val stored = prefs.getString(KEY_GEMINI_MODEL, DEFAULT_MODEL).orEmpty()
+        return normalizeModelId(stored).ifBlank { DEFAULT_MODEL }
+    }
+
+    fun saveModel(model: String) {
+        val cleaned = normalizeModelId(model).ifBlank { DEFAULT_MODEL }
+        prefs.edit().putString(KEY_GEMINI_MODEL, cleaned).apply()
+        _modelFlow.value = cleaned
+    }
+
+    fun getPeriodStartDay(): Int = prefs.getInt(KEY_PERIOD_START_DAY, 1).coerceIn(1, 31)
+
+    fun savePeriodStartDay(day: Int) {
+        val cleaned = day.coerceIn(1, 31)
+        prefs.edit().putInt(KEY_PERIOD_START_DAY, cleaned).apply()
+        _periodStartDayFlow.value = cleaned
+        _settingsFlow.value = _settingsFlow.value.copy(periodStartDay = cleaned)
+    }
+
+    fun setShowBasketComposition(show: Boolean) {
+        prefs.edit().putBoolean(KEY_SHOW_BASKET, show).apply()
+        _settingsFlow.value = _settingsFlow.value.copy(showBasketComposition = show)
+    }
+
+    fun setIncludeLoyaltyInSpending(include: Boolean) {
+        prefs.edit().putBoolean(KEY_INCLUDE_LOYALTY, include).apply()
+        _settingsFlow.value = _settingsFlow.value.copy(includeLoyaltyInSpending = include)
+    }
+
+    fun setLanguage(language: AppLanguage) {
+        prefs.edit().putString(KEY_LANGUAGE, language.code).apply()
+        _settingsFlow.value = _settingsFlow.value.copy(language = language)
+    }
+
+    fun setThemeMode(mode: AppThemeMode) {
+        prefs.edit().putString(KEY_THEME_MODE, mode.id).apply()
+        _settingsFlow.value = _settingsFlow.value.copy(themeMode = mode)
+    }
+
+    fun setNotifyMonthlyOverview(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_NOTIFY_MONTHLY, enabled).apply()
+        _settingsFlow.value = _settingsFlow.value.copy(notifyMonthlyOverview = enabled)
+    }
+
+    fun setNotifyLimitThreshold(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_NOTIFY_LIMIT, enabled).apply()
+        _settingsFlow.value = _settingsFlow.value.copy(notifyLimitThreshold = enabled)
+    }
+
+    fun setNotifyWeeklyReminder(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_NOTIFY_WEEKLY, enabled).apply()
+        _settingsFlow.value = _settingsFlow.value.copy(notifyWeeklyReminder = enabled)
+    }
+
+    fun saveExpectedInflationPercent(percent: Double?) {
+        if (percent == null) {
+            prefs.edit().remove(KEY_EXPECTED_INFLATION).apply()
+            _settingsFlow.value = _settingsFlow.value.copy(expectedInflationPercent = null)
+        } else {
+            val exact = BigDecimal.valueOf(percent).setScale(2, RoundingMode.HALF_UP).stripTrailingZeros()
+            prefs.edit().putString(KEY_EXPECTED_INFLATION, exact.toPlainString()).apply()
+            _settingsFlow.value = _settingsFlow.value.copy(expectedInflationPercent = exact.toDouble())
+        }
+    }
+
+    fun saveOfficialAnnualInflationPercent(percent: BigDecimal?) {
+        if (percent == null) {
+            prefs.edit().remove(KEY_OFFICIAL_INFLATION).apply()
+            _settingsFlow.value = _settingsFlow.value.copy(officialAnnualInflationPercent = null)
+        } else {
+            val exact = percent.setScale(2, RoundingMode.HALF_UP).stripTrailingZeros()
+            prefs.edit().putString(KEY_OFFICIAL_INFLATION, exact.toPlainString()).apply()
+            _settingsFlow.value = _settingsFlow.value.copy(officialAnnualInflationPercent = exact.toDouble())
+        }
+    }
+
+    fun saveCategoryLimits(limits: Map<String, Double>) {
+        val cleaned = limits
+            .mapKeys { CategoryCatalog.normalizeCategory(it.key) }
+            .filterValues { it > 0.0 }
+        val encoded = runCatching { json.encodeToString(cleaned) }.getOrDefault("{}")
+        prefs.edit().putString(KEY_CATEGORY_LIMITS, encoded).apply()
+        _settingsFlow.value = _settingsFlow.value.copy(categoryLimits = cleaned)
+    }
+
+    private fun readSettings(): AppSettings {
+        val limitsJson = prefs.getString(KEY_CATEGORY_LIMITS, "{}").orEmpty()
+        val parsedLimits = runCatching {
+            json.decodeFromString<Map<String, Double>>(limitsJson)
+        }.getOrDefault(emptyMap())
+
+        return AppSettings(
+            showBasketComposition = prefs.getBoolean(KEY_SHOW_BASKET, true),
+            includeLoyaltyInSpending = prefs.getBoolean(KEY_INCLUDE_LOYALTY, false),
+            language = AppLanguage.fromCode(prefs.getString(KEY_LANGUAGE, AppLanguage.SYSTEM.code)),
+            themeMode = AppThemeMode.fromId(prefs.getString(KEY_THEME_MODE, AppThemeMode.DARK.id)),
+            periodStartDay = getPeriodStartDay(),
+            notifyMonthlyOverview = prefs.getBoolean(KEY_NOTIFY_MONTHLY, true),
+            notifyLimitThreshold = prefs.getBoolean(KEY_NOTIFY_LIMIT, true),
+            notifyWeeklyReminder = prefs.getBoolean(KEY_NOTIFY_WEEKLY, false),
+            categoryLimits = parsedLimits,
+            expectedInflationPercent = prefs.getString(KEY_EXPECTED_INFLATION, null)?.let {
+                runCatching { BigDecimal(it).setScale(2, RoundingMode.HALF_UP).toDouble() }.getOrNull()
+            },
+            officialAnnualInflationPercent = prefs.getString(KEY_OFFICIAL_INFLATION, null)?.let {
+                runCatching { BigDecimal(it).setScale(2, RoundingMode.HALF_UP).toDouble() }.getOrNull()
+            }
+        )
+    }
+
+    companion object {
+        private const val PREFS_FILE_NAME = "cekiukas_secure_prefs"
+        private const val KEY_GEMINI_API_KEY = "gemini_api_key"
+        private const val KEY_GEMINI_MODEL = "gemini_model"
+        private const val KEY_PERIOD_START_DAY = "budget_period_start_day"
+        private const val KEY_SHOW_BASKET = "show_basket_composition"
+        private const val KEY_INCLUDE_LOYALTY = "include_loyalty_in_spending"
+        private const val KEY_LANGUAGE = "app_language"
+        private const val KEY_THEME_MODE = "app_theme_mode"
+        private const val KEY_NOTIFY_MONTHLY = "notify_monthly_overview"
+        private const val KEY_NOTIFY_LIMIT = "notify_limit_threshold"
+        private const val KEY_NOTIFY_WEEKLY = "notify_weekly_reminder"
+        private const val KEY_CATEGORY_LIMITS = "category_limits_json"
+        private const val KEY_EXPECTED_INFLATION = "expected_inflation_percent"
+        private const val KEY_OFFICIAL_INFLATION = "official_annual_inflation_percent"
+        const val DEFAULT_MODEL = "gemini-2.5-flash"
+
+        val FALLBACK_MODELS = listOf(
+            GeminiModelOption("gemini-2.5-flash", "Gemini 2.5 Flash (Numatytasis)"),
+            GeminiModelOption("gemini-2.5-flash-lite", "Gemini 2.5 Flash-Lite"),
+            GeminiModelOption("gemini-2.0-flash", "Gemini 2.0 Flash")
+        )
+
+        fun normalizeModelId(raw: String): String {
+            var cleaned = raw.trim().replace("\\s+".toRegex(), "")
+            while (cleaned.startsWith("models/", ignoreCase = true)) {
+                cleaned = cleaned.substring("models/".length)
+            }
+            val colonIdx = cleaned.indexOf(':')
+            if (colonIdx > 0) {
+                cleaned = cleaned.substring(0, colonIdx)
+            }
+            return cleaned
+        }
+
+        private fun createEncryptedPrefs(context: Context): SharedPreferences {
+            return try {
+                val masterKey = MasterKey.Builder(context.applicationContext)
+                    .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+                    .build()
+                EncryptedSharedPreferences.create(
+                    context.applicationContext,
+                    PREFS_FILE_NAME,
+                    masterKey,
+                    EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                    EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+                )
+            } catch (_: Exception) {
+                context.applicationContext.getSharedPreferences(PREFS_FILE_NAME, Context.MODE_PRIVATE)
+            }
+        }
+    }
+}

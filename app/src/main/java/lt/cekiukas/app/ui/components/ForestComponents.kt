@@ -1,0 +1,506 @@
+package lt.cekiukas.app.ui.components
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import lt.cekiukas.app.ui.theme.ForestColors
+
+// ---------- Kortelė ----------
+
+private val CardShape = RoundedCornerShape(18.dp)
+
+/** Tamsiai žalia kortelė (#1A241E) su 18dp kampais ir subtiliu krašteliu (#26352C). */
+@Composable
+fun ForestCard(
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    contentPadding: PaddingValues = PaddingValues(16.dp),
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val base = modifier
+        .clip(CardShape)
+        .background(ForestColors.Card)
+        .border(1.dp, ForestColors.CardBorder, CardShape)
+    val clickable = if (onClick != null) base.clickable(onClick = onClick) else base
+    Column(modifier = clickable.padding(contentPadding), content = content)
+}
+
+@Composable
+fun ScreenHeader(title: String, subtitle: String? = null, modifier: Modifier = Modifier) {
+    Column(modifier = modifier.padding(top = 8.dp, bottom = 2.dp)) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.headlineMedium,
+            color = ForestColors.TextPrimary
+        )
+        if (subtitle != null) {
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = ForestColors.TextSecondary
+            )
+        }
+    }
+}
+
+// ---------- Parduotuvės ženkliukas ----------
+
+/** Užapvalintas spalvotas kvadratas su pirmąja pavadinimo raide. */
+@Composable
+fun StoreBadge(
+    name: String,
+    modifier: Modifier = Modifier,
+    size: Dp = 42.dp,
+    color: Color = ForestColors.Coral,
+    textColor: Color = ForestColors.OnAccent,
+    overrideText: String? = null
+) {
+    val letter = overrideText
+        ?: name.trim().firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString()
+        ?: "?"
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(RoundedCornerShape(size * 0.3f))
+            .background(color),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = letter,
+            color = textColor,
+            fontWeight = FontWeight.Bold,
+            fontSize = (size.value * 0.42f).sp
+        )
+    }
+}
+
+// ---------- Smėlio laikrodis ----------
+
+/**
+ * Stilizuotas smėlio laikrodis: baltas kontūras, gintarinis smėlis.
+ * Viršutinėje dalyje – likusi biudžeto dalis, apatinėje – išleista.
+ */
+@Composable
+fun Hourglass(remainingFraction: Float, modifier: Modifier = Modifier) {
+    val sandTop = remainingFraction.coerceIn(0f, 1f)
+    val sandBottom = 1f - sandTop
+    val outline = Color.White
+    val sand = ForestColors.Amber
+
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val stroke = 2.4.dp.toPx()
+        val capH = 5.dp.toPx()
+        val capRadius = CornerRadius(capH / 2f, capH / 2f)
+
+        val left = w * 0.14f
+        val right = w * 0.86f
+        val cx = w / 2f
+        val neck = w * 0.07f
+        val top = capH + stroke
+        val bottom = h - capH - stroke
+        val mid = (top + bottom) / 2f
+        val bulbH = mid - top
+
+        val glass = Path().apply {
+            moveTo(left, top)
+            cubicTo(left, top + bulbH * 0.55f, cx - neck, mid - bulbH * 0.28f, cx - neck, mid)
+            cubicTo(cx - neck, mid + bulbH * 0.28f, left, bottom - bulbH * 0.55f, left, bottom)
+            lineTo(right, bottom)
+            cubicTo(right, bottom - bulbH * 0.55f, cx + neck, mid + bulbH * 0.28f, cx + neck, mid)
+            cubicTo(cx + neck, mid - bulbH * 0.28f, right, top + bulbH * 0.55f, right, top)
+            close()
+        }
+
+        clipPath(glass) {
+            val topSandHeight = bulbH * 0.90f * sandTop
+            val bottomSandHeight = bulbH * 0.88f * sandBottom
+            if (topSandHeight > 0f) {
+                drawRect(
+                    color = sand,
+                    topLeft = Offset(0f, mid - topSandHeight),
+                    size = Size(w, topSandHeight)
+                )
+            }
+            if (bottomSandHeight > 0f) {
+                // Gintarinio smėlio kauburėlis apačioje
+                val baseHeight = bottomSandHeight * 0.48f
+                val peakY = bottom - bottomSandHeight
+                val mound = Path().apply {
+                    moveTo(0f, bottom)
+                    lineTo(0f, bottom - baseHeight)
+                    quadraticTo(cx, peakY - 4.dp.toPx(), w, bottom - baseHeight)
+                    lineTo(w, bottom)
+                    close()
+                }
+                drawPath(mound, color = sand)
+            }
+            if (sandTop > 0f) {
+                // Krintanti smėlio srovelė
+                val streamEnd = (bottom - bottomSandHeight * 0.85f).coerceAtLeast(mid + 4.dp.toPx())
+                drawLine(
+                    color = sand,
+                    start = Offset(cx, mid),
+                    end = Offset(cx, streamEnd),
+                    strokeWidth = 1.8.dp.toPx()
+                )
+            }
+        }
+
+        drawPath(glass, color = outline, style = Stroke(width = stroke, join = StrokeJoin.Round))
+        drawRoundRect(outline, topLeft = Offset(0f, 0f), size = Size(w, capH), cornerRadius = capRadius)
+        drawRoundRect(outline, topLeft = Offset(0f, h - capH), size = Size(w, capH), cornerRadius = capRadius)
+    }
+}
+
+// ---------- Laikotarpio perjungiklis ----------
+
+@Composable
+fun PeriodSwitcher(
+    label: String,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    modifier: Modifier = Modifier,
+    onDateClick: (() -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconButton(onClick = onPrevious) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                contentDescription = "Ankstesnis laikotarpis",
+                tint = ForestColors.TextPrimary
+            )
+        }
+        val centerMod = if (onDateClick != null) {
+            Modifier
+                .weight(1f)
+                .clip(RoundedCornerShape(12.dp))
+                .clickable(onClick = onDateClick)
+                .padding(horizontal = 6.dp, vertical = 8.dp)
+        } else {
+            Modifier
+                .weight(1f)
+                .padding(horizontal = 6.dp, vertical = 8.dp)
+        }
+        Row(
+            modifier = centerMod,
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (onDateClick != null) {
+                Icon(
+                    imageVector = Icons.Default.CalendarMonth,
+                    contentDescription = "Pasirinkti laikotarpį kalendoriuje",
+                    tint = ForestColors.Mint,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleSmall,
+                color = ForestColors.TextPrimary,
+                textAlign = TextAlign.Center,
+                maxLines = 2
+            )
+        }
+        IconButton(onClick = onNext) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = "Kitas laikotarpis",
+                tint = ForestColors.TextPrimary
+            )
+        }
+        trailing?.invoke()
+    }
+}
+
+// ---------- Apatinė navigacija ----------
+
+data class BottomTab(
+    val route: String,
+    val label: String,
+    val icon: ImageVector,
+    val selectedIcon: ImageVector = icon
+)
+
+/**
+ * Tamsiai žalia juosta (#16211B): 2 skiltys kairėje, 2 dešinėje,
+ * centre – iškilęs mėtinis kameros mygtukas.
+ */
+@Composable
+fun ForestBottomBar(
+    tabs: List<BottomTab>,
+    currentRoute: String?,
+    onTabSelected: (String) -> Unit,
+    onCameraClick: () -> Unit
+) {
+    val cameraShape = RoundedCornerShape(18.dp)
+    Box(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .padding(top = 20.dp)
+                .fillMaxWidth()
+                .background(ForestColors.BottomBar)
+                .navigationBarsPadding()
+                .height(70.dp)
+                .padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            tabs.take(2).forEach { tab ->
+                BottomBarItem(
+                    tab = tab,
+                    selected = currentRoute == tab.route,
+                    onClick = { onTabSelected(tab.route) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Spacer(modifier = Modifier.width(80.dp))
+            tabs.drop(2).forEach { tab ->
+                BottomBarItem(
+                    tab = tab,
+                    selected = currentRoute == tab.route,
+                    onClick = { onTabSelected(tab.route) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .size(64.dp)
+                .shadow(
+                    elevation = 10.dp,
+                    shape = cameraShape,
+                    ambientColor = ForestColors.Mint,
+                    spotColor = ForestColors.Mint
+                )
+                .clip(cameraShape)
+                .background(ForestColors.Mint)
+                .clickable(onClick = onCameraClick),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Filled.PhotoCamera,
+                contentDescription = "Fotografuoti čekį",
+                tint = ForestColors.OnAccent,
+                modifier = Modifier.size(30.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun BottomBarItem(
+    tab: BottomTab,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val pillColor by animateColorAsState(
+        targetValue = if (selected) ForestColors.AmberDark else Color.Transparent,
+        label = "bottomPill"
+    )
+    val contentColor = if (selected) Color.White else ForestColors.TextSecondary
+
+    Column(
+        modifier = modifier
+            .fillMaxHeight()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            ),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(width = 58.dp, height = 30.dp)
+                .clip(RoundedCornerShape(15.dp))
+                .background(pillColor),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = if (selected) tab.selectedIcon else tab.icon,
+                contentDescription = tab.label,
+                tint = contentColor,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = tab.label,
+            color = contentColor,
+            fontSize = 11.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+// ---------- Speed-Dial „+“ mygtukas ----------
+
+data class SpeedDialAction(
+    val label: String,
+    val icon: ImageVector,
+    val onClick: () -> Unit
+)
+
+/** Gintarinis „+“ mygtukas, kuris virsta „ד ir į viršų išskleidžia veiksmus. */
+@Composable
+fun SpeedDialFab(
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
+    actions: List<SpeedDialAction>,
+    modifier: Modifier = Modifier
+) {
+    val rotation by animateFloatAsState(
+        targetValue = if (expanded) 45f else 0f,
+        label = "fabRotation"
+    )
+
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.End,
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        AnimatedVisibility(
+            visible = expanded,
+            enter = fadeIn() + expandVertically(expandFrom = Alignment.Bottom),
+            exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Bottom)
+        ) {
+            Column(
+                modifier = Modifier.padding(end = 5.dp),
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                actions.forEach { action ->
+                    val labelShape = RoundedCornerShape(10.dp)
+                    Row(
+                        modifier = Modifier.clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) {
+                            onExpandedChange(false)
+                            action.onClick()
+                        },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .clip(labelShape)
+                                .background(ForestColors.Card)
+                                .border(1.dp, ForestColors.CardBorder, labelShape)
+                                .padding(horizontal = 12.dp, vertical = 7.dp)
+                        ) {
+                            Text(
+                                text = action.label,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = ForestColors.TextPrimary
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(CircleShape)
+                                .background(ForestColors.AmberDark),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = action.icon,
+                                contentDescription = action.label,
+                                tint = ForestColors.Amber,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        FloatingActionButton(
+            onClick = { onExpandedChange(!expanded) },
+            containerColor = ForestColors.Amber,
+            contentColor = ForestColors.OnAccent,
+            shape = RoundedCornerShape(18.dp),
+            elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 6.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Add,
+                contentDescription = if (expanded) "Uždaryti meniu" else "Pridėti",
+                modifier = Modifier
+                    .size(28.dp)
+                    .graphicsLayer { rotationZ = rotation }
+            )
+        }
+    }
+}

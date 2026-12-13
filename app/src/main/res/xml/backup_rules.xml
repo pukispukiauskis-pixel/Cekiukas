@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <!-- Exclude encrypted preferences containing sensitive Gemini API key -->
+    <exclude
+        domain="sharedpref"
+        path="cekiukas_secure_prefs.xml" />
+</full-backup-content>

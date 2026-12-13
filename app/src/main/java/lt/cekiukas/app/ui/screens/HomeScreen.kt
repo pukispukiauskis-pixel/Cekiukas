@@ -1,0 +1,648 @@
+package lt.cekiukas.app.ui.screens
+
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
+import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.LocalOffer
+import androidx.compose.material.icons.filled.Savings
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SearchOff
+import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import lt.cekiukas.app.data.local.IncomeEntity
+import lt.cekiukas.app.data.local.ReceiptWithItems
+import lt.cekiukas.app.ui.BudgetSummary
+import lt.cekiukas.app.ui.CategoryLimitAlert
+import lt.cekiukas.app.ui.DayGroup
+import lt.cekiukas.app.ui.HomeUiState
+import lt.cekiukas.app.ui.TimelineEntry
+import lt.cekiukas.app.ui.components.ForestCard
+import lt.cekiukas.app.ui.components.ForestDatePickerDialog
+import lt.cekiukas.app.ui.components.Hourglass
+import lt.cekiukas.app.ui.components.PeriodSwitcher
+import lt.cekiukas.app.ui.components.SpeedDialAction
+import lt.cekiukas.app.ui.components.SpeedDialFab
+import lt.cekiukas.app.ui.components.StoreBadge
+import lt.cekiukas.app.ui.resolvePrimaryCategory
+import lt.cekiukas.app.ui.theme.ForestColors
+import lt.cekiukas.app.util.Formatters
+import java.time.LocalDate
+
+@Composable
+fun HomeScreen(
+    state: HomeUiState,
+    allReceipts: List<ReceiptWithItems>,
+    onPreviousPeriod: () -> Unit,
+    onNextPeriod: () -> Unit,
+    onJumpToDate: (LocalDate) -> Unit,
+    onReceiptClick: (Long) -> Unit,
+    onImageSelected: (Uri) -> Unit,
+    onManualExpense: () -> Unit,
+    onAddIncome: (title: String, amount: Double, dateIso: String) -> Unit,
+    onDeleteIncome: (Long) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var fabExpanded by rememberSaveable { mutableStateOf(false) }
+    var searchActive by rememberSaveable { mutableStateOf(false) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var showIncomeDialog by remember { mutableStateOf(false) }
+    var showPriceCheck by remember { mutableStateOf(false) }
+    var showPeriodDatePicker by remember { mutableStateOf(false) }
+    var incomePendingDelete by remember { mutableStateOf<IncomeEntity?>(null) }
+
+    val galleryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri -> uri?.let(onImageSelected) }
+
+    val fileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri -> uri?.let(onImageSelected) }
+
+    BackHandler(enabled = fabExpanded) { fabExpanded = false }
+
+    val today = LocalDate.now()
+    val filteredGroups = remember(state.dayGroups, searchQuery) {
+        filterDayGroups(state.dayGroups, searchQuery)
+    }
+
+    val speedDialActions = listOf(
+        SpeedDialAction("Patikrinti kainą", Icons.Default.LocalOffer) { showPriceCheck = true },
+        SpeedDialAction("Įkelti failą", Icons.Default.AttachFile) {
+            fileLauncher.launch(arrayOf("image/*", "application/pdf"))
+        },
+        SpeedDialAction("Iš galerijos", Icons.Default.Image) {
+            galleryLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        },
+        SpeedDialAction("Pajamos", Icons.Default.Savings) { showIncomeDialog = true },
+        SpeedDialAction("Išlaida", Icons.Default.Edit) { onManualExpense() }
+    )
+
+    Box(modifier = modifier.fillMaxSize()) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 100.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item(key = "period") {
+                PeriodSwitcher(
+                    label = Formatters.formatPeriodLt(state.periodStart, state.periodEnd),
+                    onPrevious = onPreviousPeriod,
+                    onNext = onNextPeriod,
+                    onDateClick = { showPeriodDatePicker = true },
+                    trailing = {
+                        IconButton(
+                            onClick = {
+                                searchActive = !searchActive
+                                if (!searchActive) searchQuery = ""
+                            }
+                        ) {
+                            Icon(
+                                imageVector = if (searchActive) Icons.Default.SearchOff else Icons.Default.Search,
+                                contentDescription = "Paieška",
+                                tint = if (searchActive) ForestColors.Mint else ForestColors.TextPrimary
+                            )
+                        }
+                    }
+                )
+            }
+
+            if (searchActive) {
+                item(key = "search") {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = { Text("Ieškoti parduotuvės ar prekės…") },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                        trailingIcon = {
+                            if (searchQuery.isNotEmpty()) {
+                                IconButton(onClick = { searchQuery = "" }) {
+                                    Icon(Icons.Default.Close, contentDescription = "Išvalyti")
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+
+            item(key = "budget") {
+                BudgetCard(budget = state.budget)
+            }
+
+            if (state.limitAlerts.isNotEmpty()) {
+                item(key = "limit_alerts") {
+                    LimitAlertBanner(alerts = state.limitAlerts)
+                }
+            }
+
+            if (filteredGroups.isEmpty()) {
+                item(key = "empty") {
+                    EmptyTimelineCard(isSearching = searchQuery.isNotBlank())
+                }
+            } else {
+                filteredGroups.forEach { group ->
+                    item(key = "day-${group.date}") {
+                        DayGroupSection(
+                            group = group,
+                            today = today,
+                            onReceiptClick = onReceiptClick,
+                            onIncomeClick = { incomePendingDelete = it }
+                        )
+                    }
+                }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = fabExpanded,
+            enter = fadeIn(),
+            exit = fadeOut()
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.6f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { fabExpanded = false }
+            )
+        }
+
+        SpeedDialFab(
+            expanded = fabExpanded,
+            onExpandedChange = { fabExpanded = it },
+            actions = speedDialActions,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 16.dp, bottom = 16.dp)
+        )
+    }
+
+    if (showPeriodDatePicker) {
+        ForestDatePickerDialog(
+            initialDate = state.periodStart,
+            onDateSelected = { picked ->
+                showPeriodDatePicker = false
+                onJumpToDate(picked)
+            },
+            onDismiss = { showPeriodDatePicker = false }
+        )
+    }
+
+    if (showIncomeDialog) {
+        IncomeDialog(
+            onDismiss = { showIncomeDialog = false },
+            onSave = { title, amount, dateIso ->
+                onAddIncome(title, amount, dateIso)
+                showIncomeDialog = false
+            }
+        )
+    }
+
+    if (showPriceCheck) {
+        PriceCheckDialog(
+            receipts = allReceipts,
+            onDismiss = { showPriceCheck = false }
+        )
+    }
+
+    incomePendingDelete?.let { income ->
+        AlertDialog(
+            onDismissRequest = { incomePendingDelete = null },
+            title = { Text(income.title) },
+            text = {
+                Text(
+                    "Pajamos: +${Formatters.formatEur(income.amount)}\n" +
+                        "Data: ${Formatters.formatDateLt(income.dateIso)}\n\n" +
+                        "Ar norite ištrinti šį pajamų įrašą?"
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onDeleteIncome(income.id)
+                        incomePendingDelete = null
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = ForestColors.Coral)
+                ) {
+                    Text("Ištrinti")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { incomePendingDelete = null }) {
+                    Text("Uždaryti")
+                }
+            }
+        )
+    }
+}
+
+private fun filterDayGroups(groups: List<DayGroup>, query: String): List<DayGroup> {
+    val q = query.trim().lowercase()
+    if (q.isEmpty()) return groups
+    return groups.mapNotNull { group ->
+        val entries = group.entries.filter { entry ->
+            when (entry) {
+                is TimelineEntry.Receipt ->
+                    entry.data.receipt.storeName.lowercase().contains(q) ||
+                        entry.data.items.any { it.name.lowercase().contains(q) }
+                is TimelineEntry.Income -> entry.data.title.lowercase().contains(q)
+            }
+        }
+        if (entries.isEmpty()) {
+            null
+        } else {
+            group.copy(
+                entries = entries,
+                expenseTotal = entries.filterIsInstance<TimelineEntry.Receipt>()
+                    .sumOf { it.data.receipt.totalAmount },
+                incomeTotal = entries.filterIsInstance<TimelineEntry.Income>()
+                    .sumOf { it.data.amount }
+            )
+        }
+    }
+}
+
+// ---------- Biudžeto kortelė ----------
+
+@Composable
+private fun BudgetCard(budget: BudgetSummary) {
+    val isNegative = budget.remaining < 0.0
+    val remainingText = Formatters.formatEur(budget.remaining)
+
+    ForestCard(contentPadding = PaddingValues(18.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Hourglass(
+                remainingFraction = budget.remainingFraction,
+                modifier = Modifier.size(width = 58.dp, height = 92.dp)
+            )
+            Spacer(modifier = Modifier.width(18.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Liko iki ${Formatters.formatDayMonthLt(budget.periodEnd)}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = ForestColors.TextSecondary
+                )
+                Text(
+                    text = remainingText,
+                    style = if (remainingText.length > 11) {
+                        MaterialTheme.typography.headlineMedium
+                    } else {
+                        MaterialTheme.typography.displaySmall
+                    },
+                    color = if (isNegative) ForestColors.Coral else ForestColors.TextPrimary,
+                    maxLines = 1,
+                    softWrap = false
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "išleista ${Formatters.formatEur(budget.spent)} · ${budget.daysLeft} d. · " +
+                        "~${Formatters.formatEur(budget.perDay)}/d.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ForestColors.TextSecondary
+                )
+                if (budget.carryOver != 0.0) {
+                    Text(
+                        text = "iš jų ${Formatters.formatEur(budget.carryOver)} likutis iš ankstesnių mėn.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (budget.carryOver < 0.0) ForestColors.Coral else ForestColors.TextSecondary
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        LinearProgressIndicator(
+            progress = { budget.spentFraction },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(5.dp)
+                .clip(RoundedCornerShape(3.dp)),
+            color = if (isNegative) ForestColors.Coral else ForestColors.Mint,
+            trackColor = ForestColors.CardBorder,
+            gapSize = 0.dp,
+            drawStopIndicator = {}
+        )
+
+        if (!budget.hasAnyIncome) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = "Pridėkite pajamas per „+“ → „Pajamos“, kad matytumėte tikslų likutį.",
+                style = MaterialTheme.typography.bodySmall,
+                color = ForestColors.Amber
+            )
+        }
+    }
+}
+
+// ---------- Dienų sąrašas ----------
+
+@Composable
+private fun DayGroupSection(
+    group: DayGroup,
+    today: LocalDate,
+    onReceiptClick: (Long) -> Unit,
+    onIncomeClick: (IncomeEntity) -> Unit
+) {
+    Column {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = Formatters.formatDayHeader(group.date, today),
+                style = MaterialTheme.typography.titleSmall,
+                color = ForestColors.TextPrimary,
+                modifier = Modifier.weight(1f)
+            )
+            val (sumText, sumColor) = if (group.expenseTotal > 0.0 || group.incomeTotal == 0.0) {
+                Formatters.formatEur(group.expenseTotal) to ForestColors.TextPrimary
+            } else {
+                "+${Formatters.formatEur(group.incomeTotal)}" to ForestColors.Mint
+            }
+            Text(
+                text = sumText,
+                style = MaterialTheme.typography.titleSmall,
+                color = sumColor
+            )
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        ForestCard(contentPadding = PaddingValues(vertical = 4.dp)) {
+            group.entries.forEachIndexed { index, entry ->
+                if (index > 0) {
+                    HorizontalDivider(
+                        color = ForestColors.CardBorder,
+                        modifier = Modifier.padding(start = 68.dp)
+                    )
+                }
+                when (entry) {
+                    is TimelineEntry.Receipt -> ReceiptRow(
+                        entry = entry,
+                        onClick = { onReceiptClick(entry.data.receipt.id) }
+                    )
+                    is TimelineEntry.Income -> IncomeRow(
+                        entry = entry,
+                        onClick = { onIncomeClick(entry.data) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReceiptRow(entry: TimelineEntry.Receipt, onClick: () -> Unit) {
+    val receipt = entry.data.receipt
+    val items = entry.data.items
+    val itemsSummary = if (items.isEmpty()) {
+        entry.data.resolvePrimaryCategory()
+    } else {
+        val parts = items.take(3).map { item ->
+            val shortName = item.name.trim()
+            if (item.quantity != 1.0) {
+                "$shortName ×${Formatters.formatQuantity(item.quantity)}"
+            } else {
+                shortName
+            }
+        }
+        val joined = parts.joinToString(" · ")
+        if (items.size > 3) "$joined · +${items.size - 3}" else joined
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        StoreBadge(name = receipt.storeName)
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = receipt.storeName,
+                style = MaterialTheme.typography.titleSmall,
+                color = ForestColors.TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = itemsSummary,
+                style = MaterialTheme.typography.bodySmall,
+                color = ForestColors.TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Spacer(modifier = Modifier.width(10.dp))
+        Column(horizontalAlignment = Alignment.End) {
+            Text(
+                text = Formatters.formatEur(receipt.totalAmount),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = ForestColors.TextPrimary
+            )
+            Text(
+                text = Formatters.formatShortDate(entry.date),
+                style = MaterialTheme.typography.labelSmall,
+                color = ForestColors.TextSecondary
+            )
+        }
+    }
+}
+
+@Composable
+private fun IncomeRow(entry: TimelineEntry.Income, onClick: () -> Unit) {
+    val income = entry.data
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        StoreBadge(
+            name = income.title,
+            color = ForestColors.Mint,
+            overrideText = "+"
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = income.title,
+                style = MaterialTheme.typography.titleSmall,
+                color = ForestColors.TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = "Pajamos",
+                style = MaterialTheme.typography.bodySmall,
+                color = ForestColors.TextSecondary
+            )
+        }
+        Spacer(modifier = Modifier.width(10.dp))
+        Column(horizontalAlignment = Alignment.End) {
+            Text(
+                text = "+${Formatters.formatEur(income.amount)}",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = ForestColors.Mint
+            )
+            Text(
+                text = Formatters.formatShortDate(entry.date),
+                style = MaterialTheme.typography.labelSmall,
+                color = ForestColors.TextSecondary
+            )
+        }
+    }
+}
+
+@Composable
+private fun LimitAlertBanner(alerts: List<CategoryLimitAlert>) {
+    val hasExceeded = alerts.any { it.isExceeded }
+    val accent = if (hasExceeded) ForestColors.Coral else ForestColors.Amber
+    val shape = RoundedCornerShape(16.dp)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(accent.copy(alpha = 0.14f))
+            .border(1.dp, accent.copy(alpha = 0.45f), shape)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = Icons.Default.WarningAmber,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = if (hasExceeded) "Viršytas mėnesio limitas" else "Artėja mėnesio limito riba",
+                style = MaterialTheme.typography.titleSmall,
+                color = accent
+            )
+        }
+        alerts.forEach { alert ->
+            val itemAccent = if (alert.isExceeded) ForestColors.Coral else ForestColors.Amber
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "${alert.categoryName} (${alert.percent} %)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ForestColors.TextPrimary
+                )
+                Text(
+                    text = "${Formatters.formatEur(alert.spent)} / ${Formatters.formatEur(alert.limit)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = itemAccent
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyTimelineCard(isSearching: Boolean) {
+    ForestCard(contentPadding = PaddingValues(24.dp)) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Icon(
+                imageVector = if (isSearching) Icons.Default.SearchOff else Icons.AutoMirrored.Filled.ReceiptLong,
+                contentDescription = null,
+                tint = ForestColors.Mint,
+                modifier = Modifier.size(44.dp)
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = if (isSearching) "Nieko nerasta" else "Šiuo laikotarpiu įrašų nėra",
+                style = MaterialTheme.typography.titleMedium,
+                color = ForestColors.TextPrimary,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = if (isSearching) {
+                    "Pabandykite kitą paieškos žodį."
+                } else {
+                    "Nufotografuokite čekį centriniu kameros mygtuku arba pridėkite įrašą per „+“."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = ForestColors.TextSecondary,
+                textAlign = TextAlign.Center
+            )
+        }
+    }
+}
