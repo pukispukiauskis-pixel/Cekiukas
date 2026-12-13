@@ -4,6 +4,8 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -13,6 +15,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,7 +31,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -43,12 +45,10 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Key
-import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.PieChart
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Repeat
@@ -57,6 +57,7 @@ import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.TableChart
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -82,11 +83,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -121,7 +124,20 @@ import lt.cekiukas.app.util.Formatters
 import java.math.BigDecimal
 import java.time.LocalDate
 
-/** „Daugiau“ skiltis – „Nustatymai“ ekranas tikslia tvarka pagal dizainą. */
+private enum class SettingsSection {
+    APPEARANCE_LANGUAGE,
+    BUDGET_CALC,
+    MONTHLY_LIMITS,
+    CATEGORIES,
+    RECURRING,
+    NOTIFICATIONS,
+    LEARNING_DICTIONARY,
+    INFLATION,
+    BACKUP_EXPORT,
+    AI_GEMINI
+}
+
+/** „Daugiau“ skiltis – kompaktiškos išskleidžiamos nustatymų kortelės (akordeonas). */
 @Composable
 fun SettingsScreen(
     settings: AppSettings,
@@ -172,6 +188,13 @@ fun SettingsScreen(
     onCheckForUpdates: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    // Akordeono būsena: pradžioje visos kortelės suskleistos (null)
+    var expandedSection by rememberSaveable { mutableStateOf<SettingsSection?>(null) }
+
+    fun toggleSection(section: SettingsSection) {
+        expandedSection = if (expandedSection == section) null else section
+    }
+
     var keyInput by remember(savedApiKey) { mutableStateOf(savedApiKey) }
     var showKey by remember { mutableStateOf(false) }
     var savedKeyBanner by remember { mutableStateOf(false) }
@@ -197,11 +220,18 @@ fun SettingsScreen(
         }
     }
 
-    var expandedCategoryId by remember { mutableStateOf<Long?>(null) }
-    var showCreateMainCategory by remember { mutableStateOf(false) }
-    var createSubcategoryParent by remember { mutableStateOf<CategoryEntity?>(null) }
-    var editingCategory by remember { mutableStateOf<CategoryEntity?>(null) }
-    var deletingCategory by remember { mutableStateOf<CategoryEntity?>(null) }
+    val configuredLimitsCount = remember(categoryTree, settings.categoryLimits) {
+        categoryTree.count { node ->
+            val lim = node.category.monthlyLimit ?: settings.categoryLimits[node.category.name]
+            lim != null && lim > 0.0
+        }
+    }
+
+    val enabledNotificationsCount = listOf(
+        settings.notifyMonthlyOverview,
+        settings.notifyLimitThreshold,
+        settings.notifyWeeklyReminder
+    ).count { it }
 
     val unrecognizedCount = remember(allReceipts) {
         allReceipts.flatMap { r ->
@@ -211,6 +241,12 @@ fun SettingsScreen(
             }
         }.distinctBy { it.id }.size
     }
+
+    var expandedCategoryId by remember { mutableStateOf<Long?>(null) }
+    var showCreateMainCategory by remember { mutableStateOf(false) }
+    var createSubcategoryParent by remember { mutableStateOf<CategoryEntity?>(null) }
+    var editingCategory by remember { mutableStateOf<CategoryEntity?>(null) }
+    var deletingCategory by remember { mutableStateOf<CategoryEntity?>(null) }
 
     var recurringDialogIsIncome by remember { mutableStateOf<Boolean?>(null) }
     var showUnrecognizedDialog by remember { mutableStateOf(false) }
@@ -249,65 +285,33 @@ fun SettingsScreen(
             .fillMaxSize()
             .statusBarsPadding(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item(key = "header") { ScreenHeader(title = "Nustatymai") }
 
-        // 1) Kortelė su jungikliu: „Rodyti krepšelio sudėtį“
-        item(key = "basket_toggle") {
-            ForestCard(contentPadding = PaddingValues(18.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Default.PieChart, contentDescription = null, tint = ForestColors.Mint)
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Text(
-                        text = "Rodyti krepšelio sudėtį",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = ForestColors.TextPrimary,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Switch(
-                        checked = settings.showBasketComposition,
-                        onCheckedChange = onShowBasketChange,
-                        colors = mintSwitchColors
-                    )
-                }
-            }
-        }
+        // 1) Išvaizda ir kalba
+        item(key = "sec_appearance") {
+            CollapsibleSettingsCard(
+                icon = Icons.Default.Palette,
+                title = "Išvaizda ir kalba",
+                summary = "${settings.language.label} · ${settings.themeMode.label}",
+                expanded = expandedSection == SettingsSection.APPEARANCE_LANGUAGE,
+                onToggle = { toggleSection(SettingsSection.APPEARANCE_LANGUAGE) }
+            ) {
+                SettingsSwitchRow(
+                    title = "Rodyti krepšelio sudėtį",
+                    checked = settings.showBasketComposition,
+                    onCheckedChange = onShowBasketChange,
+                    switchColors = mintSwitchColors
+                )
+                HorizontalDivider(color = ForestColors.CardBorder, modifier = Modifier.padding(vertical = 8.dp))
 
-        // 2) Kortelė „Išlaidų skaičiavimas“
-        item(key = "spending_calc") {
-            ForestCard(contentPadding = PaddingValues(18.dp)) {
-                SectionTitle(icon = Icons.Default.Calculate, title = "Išlaidų skaičiavimas")
-                Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Kaip statistikoje ir limituose skaičiuoti pirkinius, už kuriuos sumokėta lojalumo pinigais (MAXIMOS, NORFOS pinigai, Lidl Plus kuponai).",
-                    style = MaterialTheme.typography.bodySmall,
+                    text = "Kalba",
+                    style = MaterialTheme.typography.titleSmall,
                     color = ForestColors.TextSecondary
                 )
-                Spacer(modifier = Modifier.height(8.dp))
-                RadioOptionRow(
-                    title = "Tik sumokėti pinigai",
-                    subtitle = "Lojalumo pinigais apmokėta dalis į išlaidas neįskaičiuojama",
-                    selected = !settings.includeLoyaltyInSpending,
-                    onClick = { onIncludeLoyaltyChange(false) }
-                )
-                RadioOptionRow(
-                    title = "Įskaitant lojalumo pinigus",
-                    subtitle = "Išlaidos – visa pirkinių vertė po nuolaidų",
-                    selected = settings.includeLoyaltyInSpending,
-                    onClick = { onIncludeLoyaltyChange(true) }
-                )
-            }
-        }
-
-        // 3) Kortelė „Kalba“ (radijo mygtukai)
-        item(key = "language_card") {
-            ForestCard(contentPadding = PaddingValues(18.dp)) {
-                SectionTitle(icon = Icons.Default.Language, title = "Kalba")
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(4.dp))
                 AppLanguage.entries.forEach { lang ->
                     SimpleRadioRow(
                         title = lang.label,
@@ -315,14 +319,15 @@ fun SettingsScreen(
                         onClick = { onLanguageChange(lang) }
                     )
                 }
-            }
-        }
 
-        // 4) Kortelė „Tema“ (radijo mygtukai)
-        item(key = "theme_card") {
-            ForestCard(contentPadding = PaddingValues(18.dp)) {
-                SectionTitle(icon = Icons.Default.Palette, title = "Tema")
-                Spacer(modifier = Modifier.height(6.dp))
+                HorizontalDivider(color = ForestColors.CardBorder, modifier = Modifier.padding(vertical = 8.dp))
+
+                Text(
+                    text = "Tema",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = ForestColors.TextSecondary
+                )
+                Spacer(modifier = Modifier.height(4.dp))
                 AppThemeMode.entries.forEach { mode ->
                     SimpleRadioRow(
                         title = mode.label,
@@ -333,22 +338,33 @@ fun SettingsScreen(
             }
         }
 
-        // 5) Kortelė „Mėnesio pradžios diena“
-        item(key = "period_day") {
+        // 2) Biudžetas ir skaičiavimas
+        item(key = "sec_budget") {
+            val calcLabel = if (settings.includeLoyaltyInSpending) "Įskaitant lojalumo pinigus" else "Tik sumokėti pinigai"
             val parsedDay = startDayInput.toIntOrNull()?.coerceIn(1, 31) ?: settings.periodStartDay
             val previewAnchor = BudgetPeriods.anchorMonthFor(LocalDate.now(), parsedDay)
             val previewStart = BudgetPeriods.dateFor(previewAnchor, parsedDay)
             val previewEnd = BudgetPeriods.endFor(previewAnchor, parsedDay)
 
-            ForestCard(contentPadding = PaddingValues(18.dp)) {
-                SectionTitle(icon = Icons.Default.CalendarMonth, title = "Mėnesio pradžios diena")
-                Spacer(modifier = Modifier.height(6.dp))
+            CollapsibleSettingsCard(
+                icon = Icons.Default.Calculate,
+                title = "Biudžetas ir skaičiavimas",
+                summary = "Nuo ${settings.periodStartDay} d. · $calcLabel",
+                expanded = expandedSection == SettingsSection.BUDGET_CALC,
+                onToggle = { toggleSection(SettingsSection.BUDGET_CALC) }
+            ) {
+                Text(
+                    text = "Mėnesio pradžios diena",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = ForestColors.TextPrimary
+                )
+                Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = "Nurodykite savo atlyginimo ar biudžeto ciklo pradžios dieną. Pagal ją persiskaičiuoja laikotarpiai „Pradžia“ ir „Statistika“ ekranuose.",
                     style = MaterialTheme.typography.bodySmall,
                     color = ForestColors.TextSecondary
                 )
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
                 OutlinedTextField(
                     value = startDayInput,
                     onValueChange = { raw ->
@@ -372,7 +388,7 @@ fun SettingsScreen(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth()
                 )
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = "Dabar: ${Formatters.formatPeriodLt(previewStart, previewEnd)}",
                     style = MaterialTheme.typography.bodySmall,
@@ -383,136 +399,138 @@ fun SettingsScreen(
                         .clickable { showStartDayPicker = true }
                         .padding(vertical = 2.dp)
                 )
-            }
-        }
 
-        // 6) Kortelė „Pranešimai“ (3 jungikliai)
-        item(key = "notifications") {
-            ForestCard(contentPadding = PaddingValues(18.dp)) {
-                SectionTitle(icon = Icons.Default.Notifications, title = "Pranešimai")
-                Spacer(modifier = Modifier.height(8.dp))
-                SettingsSwitchRow(
-                    title = "Mėnesio apžvalga paruošta",
-                    checked = settings.notifyMonthlyOverview,
-                    onCheckedChange = onNotifyMonthlyChange,
-                    switchColors = mintSwitchColors
-                )
-                HorizontalDivider(color = ForestColors.CardBorder)
-                SettingsSwitchRow(
-                    title = "Pasiekta 80 % ir 100 % limito",
-                    checked = settings.notifyLimitThreshold,
-                    onCheckedChange = onNotifyLimitChange,
-                    switchColors = mintSwitchColors
-                )
-                HorizontalDivider(color = ForestColors.CardBorder)
-                SettingsSwitchRow(
-                    title = "Priminimas, jei savaitę neįkeltas nė vienas čekis",
-                    checked = settings.notifyWeeklyReminder,
-                    onCheckedChange = onNotifyWeeklyChange,
-                    switchColors = mintSwitchColors
-                )
-            }
-        }
+                HorizontalDivider(color = ForestColors.CardBorder, modifier = Modifier.padding(vertical = 12.dp))
 
-        // 7) Kortelė „Pasikartojantys mokėjimai“ (du apvesti mygtukai)
-        item(key = "recurring") {
-            ForestCard(contentPadding = PaddingValues(18.dp)) {
-                SectionTitle(icon = Icons.Default.Repeat, title = "Pasikartojantys mokėjimai")
-                Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Atėjus pasirinktai mėnesio dienai programėlė gali automatiškai sukurti reguliarių išlaidų ar pajamų įrašus.",
+                    text = "Išlaidų skaičiavimas",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = ForestColors.TextPrimary
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Kaip statistikoje ir limituose skaičiuoti pirkinius, už kuriuos sumokėta lojalumo pinigais (MAXIMOS, NORFOS pinigai, Lidl Plus kuponai).",
                     style = MaterialTheme.typography.bodySmall,
                     color = ForestColors.TextSecondary
                 )
-                Spacer(modifier = Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = { recurringDialogIsIncome = false },
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Mokėjimas")
-                    }
-                    OutlinedButton(
-                        onClick = { recurringDialogIsIncome = true },
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Pajamos")
+                Spacer(modifier = Modifier.height(6.dp))
+                RadioOptionRow(
+                    title = "Tik sumokėti pinigai",
+                    subtitle = "Lojalumo pinigais apmokėta dalis į išlaidas neįskaičiuojama",
+                    selected = !settings.includeLoyaltyInSpending,
+                    onClick = { onIncludeLoyaltyChange(false) }
+                )
+                RadioOptionRow(
+                    title = "Įskaitant lojalumo pinigus",
+                    subtitle = "Išlaidos – visa pirkinių vertė po nuolaidų",
+                    selected = settings.includeLoyaltyInSpending,
+                    onClick = { onIncludeLoyaltyChange(true) }
+                )
+            }
+        }
+
+        // 3) Mėnesio limitai
+        item(key = "sec_limits") {
+            CollapsibleSettingsCard(
+                icon = Icons.Default.Tune,
+                title = "Mėnesio limitai",
+                summary = "Nustatyta $configuredLimitsCount iš ${categoryTree.size} kategorijų",
+                expanded = expandedSection == SettingsSection.MONTHLY_LIMITS,
+                onToggle = { toggleSection(SettingsSection.MONTHLY_LIMITS) }
+            ) {
+                Text(
+                    text = "Pasiekus 80 % arba 100 % kategorijos mėnesio limito, pagrindiniame ekrane parodysime įspėjimą.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ForestColors.TextSecondary
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    categoryTree.forEach { node ->
+                        val cat = node.category
+                        val catColor = Color(cat.colorHex)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(catColor.copy(alpha = 0.16f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = CategoryCatalog.iconForKey(cat.iconKey),
+                                    contentDescription = cat.name,
+                                    tint = catColor,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Text(
+                                text = cat.name,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = ForestColors.TextPrimary,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            OutlinedTextField(
+                                value = limitInputs[cat.id].orEmpty(),
+                                onValueChange = { limitInputs[cat.id] = it },
+                                placeholder = { Text("€") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.width(110.dp)
+                            )
+                        }
                     }
                 }
 
-                if (recurringEntries.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(12.dp))
-                    HorizontalDivider(color = ForestColors.CardBorder)
-                    recurringEntries.forEachIndexed { idx, entry ->
-                        if (idx > 0) HorizontalDivider(color = ForestColors.CardBorder)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = entry.title,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = ForestColors.TextPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "${entry.dayOfMonth} d. · ${if (entry.isIncome) "Pajamos" else entry.category}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = ForestColors.TextSecondary
-                                )
-                            }
-                            Text(
-                                text = "${if (entry.isIncome) "+" else "-"}${Formatters.formatEur(entry.amount)}",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = if (entry.isIncome) ForestColors.Mint else ForestColors.Coral
-                            )
-                            IconButton(
-                                onClick = { onDeleteRecurring(entry.id) },
-                                modifier = Modifier.size(36.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.DeleteOutline,
-                                    contentDescription = "Ištrinti",
-                                    tint = ForestColors.TextSecondary,
-                                    modifier = Modifier.size(18.dp)
-                                )
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Button(
+                    onClick = {
+                        val limitsById = mutableMapOf<Long, Double?>()
+                        val limitsByName = mutableMapOf<String, Double>()
+                        categoryTree.forEach { node ->
+                            val raw = limitInputs[node.category.id].orEmpty()
+                            val amt = Formatters.parseDecimalInput(raw)?.takeIf { it > 0.0 }
+                            limitsById[node.category.id] = amt
+                            if (amt != null) {
+                                limitsByName[node.category.name] = amt
                             }
                         }
-                    }
+                        onSaveCategoryLimits(limitsById, limitsByName)
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ForestColors.Mint,
+                        contentColor = ForestColors.OnAccent
+                    ),
+                    shape = RoundedCornerShape(26.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                ) {
+                    Icon(Icons.Default.Check, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Išsaugoti limitus", fontWeight = FontWeight.Bold)
                 }
             }
         }
 
-        // 8) Kortelė „Kategorijos ir subkategorijos“ (virš „Mėnesio limitai“)
-        item(key = "category_management") {
-            ForestCard(contentPadding = PaddingValues(18.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        SectionTitle(icon = Icons.Default.Category, title = "Kategorijos ir subkategorijos")
-                    }
-                }
-                Spacer(modifier = Modifier.height(6.dp))
+        // 4) Kategorijos ir subkategorijos
+        item(key = "sec_categories") {
+            CollapsibleSettingsCard(
+                icon = Icons.Default.Category,
+                title = "Kategorijos ir subkategorijos",
+                summary = "${categoryTree.size} kategorijų",
+                expanded = expandedSection == SettingsSection.CATEGORIES,
+                onToggle = { toggleSection(SettingsSection.CATEGORIES) }
+            ) {
                 Text(
                     text = "Kurkite savo kategorijas ir subkategorijas, keiskite jų spalvas bei ikonas. Pakeitimai iškart pritaikomi visoje programėlėje ir DI analizėje.",
                     style = MaterialTheme.typography.bodySmall,
@@ -530,12 +548,12 @@ fun SettingsScreen(
                 }
 
                 if (categoryTree.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
                     HorizontalDivider(color = ForestColors.CardBorder)
 
                     categoryTree.forEachIndexed { idx, node ->
                         val cat = node.category
-                        val isExpanded = expandedCategoryId == cat.id
+                        val isCatExpanded = expandedCategoryId == cat.id
                         val catColor = Color(cat.colorHex)
 
                         if (idx > 0) HorizontalDivider(color = ForestColors.CardBorder)
@@ -545,14 +563,14 @@ fun SettingsScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable {
-                                        expandedCategoryId = if (isExpanded) null else cat.id
+                                        expandedCategoryId = if (isCatExpanded) null else cat.id
                                     }
                                     .padding(vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(36.dp)
+                                        .size(34.dp)
                                         .clip(CircleShape)
                                         .background(catColor.copy(alpha = 0.18f)),
                                     contentAlignment = Alignment.Center
@@ -604,15 +622,15 @@ fun SettingsScreen(
                                     }
                                 }
                                 Icon(
-                                    imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                    contentDescription = if (isExpanded) "Suskleisti" else "Išskleisti",
+                                    imageVector = if (isCatExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                    contentDescription = if (isCatExpanded) "Suskleisti" else "Išskleisti",
                                     tint = ForestColors.TextSecondary,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
 
                             AnimatedVisibility(
-                                visible = isExpanded,
+                                visible = isCatExpanded,
                                 enter = expandVertically() + fadeIn(),
                                 exit = shrinkVertically() + fadeOut()
                             ) {
@@ -697,119 +715,152 @@ fun SettingsScreen(
             }
         }
 
-        // 9) Skiltis „Mėnesio limitai“ – dinamiškai generuojama iš Room DB kategorijų
-        item(key = "category_limits") {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+        // 5) Pasikartojantys mokėjimai
+        item(key = "sec_recurring") {
+            CollapsibleSettingsCard(
+                icon = Icons.Default.Repeat,
+                title = "Pasikartojantys mokėjimai",
+                summary = "${recurringEntries.size} aktyvių",
+                expanded = expandedSection == SettingsSection.RECURRING,
+                onToggle = { toggleSection(SettingsSection.RECURRING) }
             ) {
                 Text(
-                    text = "Mėnesio limitai",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = ForestColors.TextPrimary
-                )
-                Text(
-                    text = "Pasiekus 80 % arba 100 % kategorijos mėnesio limito, pagrindiniame ekrane parodysime įspėjimą.",
+                    text = "Atėjus pasirinktai mėnesio dienai programėlė gali automatiškai sukurti reguliarių išlaidų ar pajamų įrašus.",
                     style = MaterialTheme.typography.bodySmall,
                     color = ForestColors.TextSecondary
                 )
-
-                Spacer(modifier = Modifier.height(2.dp))
-
-                categoryTree.forEach { node ->
-                    val cat = node.category
-                    val catColor = Color(cat.colorHex)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { recurringDialogIsIncome = false },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(catColor.copy(alpha = 0.16f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = CategoryCatalog.iconForKey(cat.iconKey),
-                                contentDescription = cat.name,
-                                tint = catColor,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Text(
-                            text = cat.name,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = ForestColors.TextPrimary,
-                            modifier = Modifier.weight(1f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        OutlinedTextField(
-                            value = limitInputs[cat.id].orEmpty(),
-                            onValueChange = { limitInputs[cat.id] = it },
-                            placeholder = { Text("€") },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.width(114.dp)
-                        )
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Mokėjimas")
+                    }
+                    OutlinedButton(
+                        onClick = { recurringDialogIsIncome = true },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Pajamos")
                     }
                 }
 
-                Spacer(modifier = Modifier.height(6.dp))
-
-                Button(
-                    onClick = {
-                        val limitsById = mutableMapOf<Long, Double?>()
-                        val limitsByName = mutableMapOf<String, Double>()
-                        categoryTree.forEach { node ->
-                            val raw = limitInputs[node.category.id].orEmpty()
-                            val amt = Formatters.parseDecimalInput(raw)?.takeIf { it > 0.0 }
-                            limitsById[node.category.id] = amt
-                            if (amt != null) {
-                                limitsByName[node.category.name] = amt
+                if (recurringEntries.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    HorizontalDivider(color = ForestColors.CardBorder)
+                    recurringEntries.forEachIndexed { idx, entry ->
+                        if (idx > 0) HorizontalDivider(color = ForestColors.CardBorder)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = entry.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = ForestColors.TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${entry.dayOfMonth} d. · ${if (entry.isIncome) "Pajamos" else entry.category}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ForestColors.TextSecondary
+                                )
+                            }
+                            Text(
+                                text = "${if (entry.isIncome) "+" else "-"}${Formatters.formatEur(entry.amount)}",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = if (entry.isIncome) ForestColors.Mint else ForestColors.Coral
+                            )
+                            IconButton(
+                                onClick = { onDeleteRecurring(entry.id) },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.DeleteOutline,
+                                    contentDescription = "Ištrinti",
+                                    tint = ForestColors.TextSecondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
                             }
                         }
-                        onSaveCategoryLimits(limitsById, limitsByName)
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = ForestColors.Mint,
-                        contentColor = ForestColors.OnAccent
-                    ),
-                    shape = RoundedCornerShape(26.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
-                ) {
-                    Icon(Icons.Default.Check, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Išsaugoti limitus", fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         }
 
-        // 9) Kortelė „Kategorijų mokymasis“
-        item(key = "category_learning") {
-            ForestCard(contentPadding = PaddingValues(18.dp)) {
-                SectionTitle(icon = Icons.Default.Psychology, title = "Kategorijų mokymasis")
-                Spacer(modifier = Modifier.height(6.dp))
+        // 6) Pranešimai
+        item(key = "sec_notifications") {
+            CollapsibleSettingsCard(
+                icon = Icons.Default.Notifications,
+                title = "Pranešimai",
+                summary = "Įjungta $enabledNotificationsCount iš 3",
+                expanded = expandedSection == SettingsSection.NOTIFICATIONS,
+                onToggle = { toggleSection(SettingsSection.NOTIFICATIONS) }
+            ) {
+                SettingsSwitchRow(
+                    title = "Mėnesio apžvalga paruošta",
+                    checked = settings.notifyMonthlyOverview,
+                    onCheckedChange = onNotifyMonthlyChange,
+                    switchColors = mintSwitchColors
+                )
+                HorizontalDivider(color = ForestColors.CardBorder)
+                SettingsSwitchRow(
+                    title = "Pasiekta 80 % ir 100 % limito",
+                    checked = settings.notifyLimitThreshold,
+                    onCheckedChange = onNotifyLimitChange,
+                    switchColors = mintSwitchColors
+                )
+                HorizontalDivider(color = ForestColors.CardBorder)
+                SettingsSwitchRow(
+                    title = "Priminimas, jei savaitę neįkeltas nė vienas čekis",
+                    checked = settings.notifyWeeklyReminder,
+                    onCheckedChange = onNotifyWeeklyChange,
+                    switchColors = mintSwitchColors
+                )
+            }
+        }
+
+        // 7) Kategorijų mokymasis ir žodynas
+        item(key = "sec_learning") {
+            CollapsibleSettingsCard(
+                icon = Icons.Default.Psychology,
+                title = "Kategorijų mokymasis ir žodynas",
+                summary = "Įsiminta ${learnedRules.size} · Neatpažintų $unrecognizedCount",
+                expanded = expandedSection == SettingsSection.LEARNING_DICTIONARY,
+                onToggle = { toggleSection(SettingsSection.LEARNING_DICTIONARY) }
+            ) {
+                Text(
+                    text = "Kategorijų mokymasis",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = ForestColors.TextPrimary
+                )
+                Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = "Rankiniai kategorijų pakeitimai įsimenami ir automatiškai pritaikomi naujiems čekiams.",
                     style = MaterialTheme.typography.bodySmall,
                     color = ForestColors.TextSecondary
                 )
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = "Įsimintų prekių: ${learnedRules.size}",
                     style = MaterialTheme.typography.titleSmall,
                     color = ForestColors.Mint
                 )
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(8.dp))
                 OutlinedButton(
                     onClick = { showForgetConfirm = true },
                     enabled = learnedRules.isNotEmpty(),
@@ -820,20 +871,21 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("Pamiršti visus pataisymus")
                 }
-            }
-        }
 
-        // 10) Kortelė „Prekių žodynas“ (du apvesti mygtukai)
-        item(key = "product_dictionary") {
-            ForestCard(contentPadding = PaddingValues(18.dp)) {
-                SectionTitle(icon = Icons.AutoMirrored.Filled.MenuBook, title = "Prekių žodynas")
-                Spacer(modifier = Modifier.height(6.dp))
+                HorizontalDivider(color = ForestColors.CardBorder, modifier = Modifier.padding(vertical = 12.dp))
+
                 Text(
-                    text = "Perskirstykite visas išsaugotas prekes pagal integruotą lietuvišką žodyną ir savo pataisymus arba peržiūrėkite neatpažintas prekes.",
+                    text = "Prekių žodynas",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = ForestColors.TextPrimary
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Perskirstykite visas išsaugotas prekes pagal lietuvišką žodyną ir savo pataisymus arba peržiūrėkite neatpažintas prekes.",
                     style = MaterialTheme.typography.bodySmall,
                     color = ForestColors.TextSecondary
                 )
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
                 OutlinedButton(
                     onClick = onRecategorizeAll,
                     shape = RoundedCornerShape(14.dp),
@@ -854,17 +906,74 @@ fun SettingsScreen(
             }
         }
 
-        // 11) Kortelė „Atsarginė kopija ir eksportas“ (virš „Mano infliacija“ / Gemini API)
-        item(key = "backup_and_export") {
-            ForestCard(contentPadding = PaddingValues(18.dp)) {
-                SectionTitle(icon = Icons.Default.CloudDownload, title = "Atsarginė kopija ir eksportas")
-                Spacer(modifier = Modifier.height(6.dp))
+        // 8) Mano infliacija
+        item(key = "sec_inflation") {
+            val inflationSummary = settings.officialAnnualInflationPercent?.let {
+                "Oficiali: ${Formatters.formatCleanPercentLt(it)} %"
+            } ?: "Nenustatyta"
+
+            CollapsibleSettingsCard(
+                icon = Icons.AutoMirrored.Filled.TrendingUp,
+                title = "Mano infliacija",
+                summary = inflationSummary,
+                expanded = expandedSection == SettingsSection.INFLATION,
+                onToggle = { toggleSection(SettingsSection.INFLATION) }
+            ) {
+                Text(
+                    text = "Įveskite šalies infliaciją (pvz., iš Valstybės duomenų agentūros) – „Mano infliacija“ parodys palyginimą. Programėlė nieko nesisiunčia.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ForestColors.TextSecondary
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = officialInflationInput,
+                        onValueChange = { officialInflationInput = it },
+                        label = { Text("Oficiali metinė infliacija, %") },
+                        placeholder = { Text("pvz., 4,8") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        onClick = {
+                            val parsed = Formatters.parseCleanPercent(officialInflationInput)
+                            onSaveOfficialInflation(parsed)
+                            officialInflationInput = parsed
+                                ?.let { Formatters.formatCleanPercentLt(it.toDouble()) }
+                                .orEmpty()
+                        }
+                    ) {
+                        Text(
+                            text = "Išsaugoti",
+                            color = ForestColors.Mint,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+
+        // 9) Atsarginė kopija ir eksportas
+        item(key = "sec_backup") {
+            CollapsibleSettingsCard(
+                icon = Icons.Default.CloudDownload,
+                title = "Atsarginė kopija ir eksportas",
+                summary = "JSON kopija ir CSV (Excel)",
+                expanded = expandedSection == SettingsSection.BACKUP_EXPORT,
+                onToggle = { toggleSection(SettingsSection.BACKUP_EXPORT) }
+            ) {
                 Text(
                     text = "Sukurkite pilną duomenų kopiją su čekiais, kategorijomis ir limitais. Išsaugokite ją telefone, Google Drive ar pasidalykite el. paštu.",
                     style = MaterialTheme.typography.bodySmall,
                     color = ForestColors.TextSecondary
                 )
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
@@ -947,62 +1056,28 @@ fun SettingsScreen(
             }
         }
 
-        // 12) Kortelė „Mano infliacija“ (virš Gemini API kortelės)
-        item(key = "official_inflation") {
-            ForestCard(contentPadding = PaddingValues(18.dp)) {
-                SectionTitle(icon = Icons.AutoMirrored.Filled.TrendingUp, title = "Mano infliacija")
-                Spacer(modifier = Modifier.height(6.dp))
+        // 10) Dirbtinis intelektas (Gemini API raktas + DI modelis)
+        item(key = "sec_ai") {
+            val aiSummary = if (savedApiKey.isNotBlank()) "Gemini · Įjungtas ($selectedModel)" else "Gemini · Išjungtas"
+            CollapsibleSettingsCard(
+                icon = Icons.Default.SmartToy,
+                title = "Dirbtinis intelektas",
+                summary = aiSummary,
+                expanded = expandedSection == SettingsSection.AI_GEMINI,
+                onToggle = { toggleSection(SettingsSection.AI_GEMINI) }
+            ) {
                 Text(
-                    text = "Įveskite šalies infliaciją (pvz., iš Valstybės duomenų agentūros) – „Mano infliacija“ parodys palyginimą. Programėlė nieko nesisiunčia.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = ForestColors.TextSecondary
+                    text = "Gemini API raktas",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = ForestColors.TextPrimary
                 )
-                Spacer(modifier = Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedTextField(
-                        value = officialInflationInput,
-                        onValueChange = { officialInflationInput = it },
-                        label = { Text("Oficiali metinė infliacija, %") },
-                        placeholder = { Text("pvz., 4,8") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.weight(1f)
-                    )
-                    TextButton(
-                        onClick = {
-                            val parsed = Formatters.parseCleanPercent(officialInflationInput)
-                            onSaveOfficialInflation(parsed)
-                            officialInflationInput = parsed
-                                ?.let { Formatters.formatCleanPercentLt(it.toDouble()) }
-                                .orEmpty()
-                        }
-                    ) {
-                        Text(
-                            text = "Išsaugoti",
-                            color = ForestColors.Mint,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-            }
-        }
-
-        // 12) Esama Gemini API rakto kortelė
-        item(key = "gemini_key") {
-            ForestCard(contentPadding = PaddingValues(18.dp)) {
-                SectionTitle(icon = Icons.Default.Key, title = "Gemini API raktas")
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = "Raktas saugomas šifruotai tik jūsų telefone (EncryptedSharedPreferences) ir naudojamas tik čekių analizei.",
                     style = MaterialTheme.typography.bodySmall,
                     color = ForestColors.TextSecondary
                 )
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
                 OutlinedTextField(
                     value = keyInput,
                     onValueChange = {
@@ -1023,7 +1098,7 @@ fun SettingsScreen(
                     },
                     modifier = Modifier.fillMaxWidth()
                 )
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Button(
                         onClick = {
@@ -1052,7 +1127,7 @@ fun SettingsScreen(
                     }
                 }
                 if (savedKeyBanner || savedApiKey.isNotBlank()) {
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             imageVector = Icons.Default.CheckCircle,
@@ -1068,16 +1143,16 @@ fun SettingsScreen(
                         )
                     }
                 }
-            }
-        }
 
-        // 12) Esama DI modelio kortelė
-        item(key = "gemini_model") {
-            ForestCard(contentPadding = PaddingValues(18.dp)) {
+                HorizontalDivider(color = ForestColors.CardBorder, modifier = Modifier.padding(vertical = 12.dp))
+
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                        SectionTitle(icon = Icons.Default.SmartToy, title = "DI modelis („Flash“)")
-                    }
+                    Text(
+                        text = "DI modelis („Flash“)",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = ForestColors.TextPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
                     FilledTonalButton(
                         onClick = onRefreshModels,
                         enabled = !modelsState.isLoading && savedApiKey.isNotBlank()
@@ -1091,7 +1166,7 @@ fun SettingsScreen(
                         Text("Atnaujinti")
                     }
                 }
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = "Aktyvus modelis: $selectedModel",
                     style = MaterialTheme.typography.bodySmall,
@@ -1152,12 +1227,12 @@ fun SettingsScreen(
             }
         }
 
-        // 13) Mygtukas „Tikrinti atnaujinimus“ ir versijos eilutė apačioje
+        // Apačioje (visada matoma neišskleidus): „Tikrinti atnaujinimus“ ir versijos eilutė
         item(key = "version_footer") {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 8.dp, bottom = 12.dp),
+                    .padding(top = 10.dp, bottom = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -1205,6 +1280,8 @@ fun SettingsScreen(
             }
         }
     }
+
+    // ---------- Dialogai ----------
 
     recurringDialogIsIncome?.let { isIncome ->
         AddRecurringDialog(
@@ -1403,12 +1480,84 @@ fun SettingsScreen(
     }
 }
 
+/**
+ * Kompaktiška tamsiai žalios temos (#1A241E, 18dp, #26352C) išskleidžiama akordeono kortelė.
+ */
 @Composable
-private fun SectionTitle(icon: ImageVector, title: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(imageVector = icon, contentDescription = null, tint = ForestColors.Mint)
-        Spacer(modifier = Modifier.width(10.dp))
-        Text(text = title, style = MaterialTheme.typography.titleMedium, color = ForestColors.TextPrimary)
+private fun CollapsibleSettingsCard(
+    icon: ImageVector,
+    title: String,
+    summary: String,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val arrowRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        label = "accordionArrowRotation"
+    )
+    val arrowTint by animateColorAsState(
+        targetValue = if (expanded) ForestColors.Mint else ForestColors.TextSecondary,
+        label = "accordionArrowTint"
+    )
+
+    ForestCard(contentPadding = PaddingValues(0.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onToggle)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = ForestColors.Mint,
+                modifier = Modifier.size(22.dp)
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = ForestColors.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = summary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ForestColors.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Icon(
+                imageVector = Icons.Default.KeyboardArrowDown,
+                contentDescription = if (expanded) "Suskleisti" else "Išskleisti",
+                tint = arrowTint,
+                modifier = Modifier
+                    .size(24.dp)
+                    .graphicsLayer { rotationZ = arrowRotation }
+            )
+        }
+
+        AnimatedVisibility(
+            visible = expanded,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
+            ) {
+                HorizontalDivider(color = ForestColors.CardBorder)
+                Spacer(modifier = Modifier.height(12.dp))
+                content()
+            }
+        }
     }
 }
 
