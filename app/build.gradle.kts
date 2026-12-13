@@ -17,8 +17,8 @@ android {
         applicationId = "lt.cekiukas.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 14
-        versionName = "2.4.3"
+        versionCode = 15
+        versionName = "2.4.4"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

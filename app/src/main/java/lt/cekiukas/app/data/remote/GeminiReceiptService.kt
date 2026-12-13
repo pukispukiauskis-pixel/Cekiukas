@@ -571,7 +571,7 @@ class GeminiReceiptService(
         val taxonomy = CategoryCatalog.buildPromptTaxonomy(categoryTree)
 
         val systemPrompt = """
-            Esi „Cekiukas“ čekių OCR asistentas. Grąžink TIK kompaktišką JSON be markdown blokų, lietuvių kalba.
+            Esi „Čekiukas“ čekių OCR asistentas. Grąžink TIK kompaktišką JSON be markdown blokų, lietuvių kalba.
             Kategorijos ir subkategorijos (naudok TIK šiuos pavadinimus):
             $taxonomy
         """.trimIndent()

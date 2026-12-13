@@ -1279,7 +1279,7 @@ fun SettingsScreen(
                 }
 
                 Text(
-                    text = "Cekiukas v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})",
+                    text = "Čekiukas v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})",
                     style = MaterialTheme.typography.bodySmall,
                     color = ForestColors.TextSecondary,
                     textAlign = TextAlign.Center

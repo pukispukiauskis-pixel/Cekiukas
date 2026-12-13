@@ -331,7 +331,7 @@ class BackupExportService(
             val raw = readTextFromUri(uri)
             parseCekiukasBackupText(raw)
                 ?: throw IllegalArgumentException(
-                    "Failas nėra galiojanti „Cekiukas“ atsarginė kopija (.json). Jei tai kitos programėlės failas, naudokite „Importuoti iš CSV / kitos programėlės“."
+                    "Failas nėra galiojanti „Čekiukas“ atsarginė kopija (.json). Jei tai kitos programėlės failas, naudokite „Importuoti iš CSV / kitos programėlės“."
                 )
         }
     }
