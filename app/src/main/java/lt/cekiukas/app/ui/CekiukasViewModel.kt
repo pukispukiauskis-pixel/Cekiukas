@@ -24,6 +24,7 @@ import lt.cekiukas.app.data.backup.CsvExportType
 import lt.cekiukas.app.data.backup.ExternalFileInspection
 import lt.cekiukas.app.data.backup.ExternalImportParser
 import lt.cekiukas.app.data.backup.ImportedTransactionRecord
+import lt.cekiukas.app.data.backup.ParsedBackupPackage
 import lt.cekiukas.app.data.backup.ParsedCsvTable
 import lt.cekiukas.app.data.local.AiProvider
 import lt.cekiukas.app.data.local.AppLanguage
@@ -243,7 +244,7 @@ fun ReceiptWithItems.resolvePrimaryCategory(): String {
 
 data class BackupUiState(
     val isBusy: Boolean = false,
-    val pendingRestoreBackup: CekiukasBackupV1? = null,
+    val pendingRestoreBackup: ParsedBackupPackage? = null,
     val pendingRestoreSummary: BackupSummary? = null,
     val pendingCsvTable: ParsedCsvTable? = null,
     val pendingForeignJsonRecords: List<ImportedTransactionRecord>? = null,
@@ -606,10 +607,11 @@ class CekiukasViewModel(
         viewModelScope.launch {
             _backupState.update { it.copy(isBusy = true, errorMessage = null) }
             backupExportService.writeBackupToUri(uri).fold(
-                onSuccess = {
+                onSuccess = { imageCount ->
                     securePreferences.recordBackupCompleted()
                     _backupState.update { it.copy(isBusy = false) }
-                    onMessage("Atsarginė kopija (.json) sėkmingai išsaugota!")
+                    val photoPart = if (imageCount > 0) " (su $imageCount nuotr.)" else ""
+                    onMessage("Pilna atsarginė kopija (.zip) išsaugota$photoPart!")
                 },
                 onFailure = { err ->
                     _backupState.update { it.copy(isBusy = false, errorMessage = err.localizedMessage ?: "Klaida išsaugant kopiją.") }
@@ -622,17 +624,18 @@ class CekiukasViewModel(
         viewModelScope.launch {
             _backupState.update { it.copy(isBusy = true, errorMessage = null) }
             backupExportService.createShareableBackupFile().fold(
-                onSuccess = { file ->
+                onSuccess = { (file, imageCount) ->
                     securePreferences.recordBackupCompleted()
                     _backupState.update { it.copy(isBusy = false) }
                     backupExportService.launchShareFile(
                         file = file,
-                        mimeType = "application/json",
-                        chooserTitle = "Pasidalinti atsargine kopija"
+                        mimeType = "application/zip",
+                        chooserTitle = "Pasidalinti atsargine kopija (.zip)"
                     ).onFailure { err ->
                         _backupState.update { it.copy(errorMessage = err.localizedMessage ?: "Nepavyko atidaryti bendrinimo lango.") }
                     }.onSuccess {
-                        onMessage("Paruošta bendrinimui: ${file.name}")
+                        val photoPart = if (imageCount > 0) " ($imageCount nuotr.)" else ""
+                        onMessage("Paruošta bendrinimui: ${file.name}$photoPart")
                     }
                 },
                 onFailure = { err ->
@@ -682,14 +685,15 @@ class CekiukasViewModel(
 
     fun inspectCekiukasBackupUri(uri: Uri) {
         viewModelScope.launch {
-            _backupState.update { it.copy(isBusy = true, errorMessage = null) }
+            backupExportService.cleanupStagedBackup(_backupState.value.pendingRestoreBackup)
+            _backupState.update { it.copy(isBusy = true, errorMessage = null, pendingRestoreBackup = null, pendingRestoreSummary = null) }
             backupExportService.parseCekiukasBackupFromUri(uri).fold(
-                onSuccess = { backup ->
+                onSuccess = { pkg ->
                     _backupState.update {
                         it.copy(
                             isBusy = false,
-                            pendingRestoreBackup = backup,
-                            pendingRestoreSummary = backupExportService.summarizeBackup(backup)
+                            pendingRestoreBackup = pkg,
+                            pendingRestoreSummary = backupExportService.summarizeBackup(pkg)
                         )
                     }
                 },
@@ -706,18 +710,27 @@ class CekiukasViewModel(
     }
 
     fun confirmRestoreBackup(mode: BackupRestoreMode, onMessage: (String) -> Unit) {
-        val backup = _backupState.value.pendingRestoreBackup ?: return
+        val pkg = _backupState.value.pendingRestoreBackup ?: return
         viewModelScope.launch {
             _backupState.update { it.copy(isBusy = true, pendingRestoreBackup = null, pendingRestoreSummary = null) }
-            backupExportService.restoreBackup(backup, mode).fold(
+            backupExportService.restoreBackup(pkg, mode).fold(
                 onSuccess = { report ->
                     _backupState.update { it.copy(isBusy = false) }
-                    val msg = if (mode == BackupRestoreMode.REPLACE) {
-                        "Atkurta: ${report.receiptsAdded} čekiai, ${report.incomesAdded} pajamų, ${report.categoriesAffected} kat."
-                    } else {
-                        "Sujungta: +${report.receiptsAdded} čekių, +${report.incomesAdded} pajamų (praleista dublikatų: ${report.receiptsSkipped + report.incomesSkipped})"
+                    val parts = buildList {
+                        add("${report.receiptsAdded} ček.")
+                        if (report.itemsRestored > 0) add("${report.itemsRestored} prek.")
+                        if (report.imagesRestored > 0) add("${report.imagesRestored} nuotr.")
+                        if (report.rulesRestored > 0) add("${report.rulesRestored} tais.")
+                        if (report.incomesAdded > 0) add("${report.incomesAdded} paj.")
+                        if (report.shoppingItemsAdded > 0) add("${report.shoppingItemsAdded} pirk.")
                     }
-                    onMessage(msg)
+                    val prefix = if (mode == BackupRestoreMode.REPLACE) "Atkurta: " else "Sujungta: "
+                    val skippedNote = if (mode == BackupRestoreMode.MERGE && (report.receiptsSkipped + report.incomesSkipped) > 0) {
+                        " (praleista dubl.: ${report.receiptsSkipped + report.incomesSkipped})"
+                    } else {
+                        ""
+                    }
+                    onMessage(prefix + parts.joinToString(", ") + skippedNote)
                 },
                 onFailure = { err ->
                     _backupState.update {
@@ -733,13 +746,14 @@ class CekiukasViewModel(
 
     fun inspectExternalImportUri(uri: Uri) {
         viewModelScope.launch {
-            _backupState.update { it.copy(isBusy = true, errorMessage = null) }
+            backupExportService.cleanupStagedBackup(_backupState.value.pendingRestoreBackup)
+            _backupState.update { it.copy(isBusy = true, errorMessage = null, pendingRestoreBackup = null, pendingRestoreSummary = null) }
             when (val inspection = externalImportParser.inspectFile(uri)) {
                 is ExternalFileInspection.NativeCekiukasBackup -> {
                     _backupState.update {
                         it.copy(
                             isBusy = false,
-                            pendingRestoreBackup = inspection.backup,
+                            pendingRestoreBackup = inspection.backupPackage,
                             pendingRestoreSummary = inspection.summary
                         )
                     }
@@ -816,6 +830,7 @@ class CekiukasViewModel(
     }
 
     fun clearBackupDialogs() {
+        backupExportService.cleanupStagedBackup(_backupState.value.pendingRestoreBackup)
         _backupState.update {
             it.copy(
                 pendingRestoreBackup = null,

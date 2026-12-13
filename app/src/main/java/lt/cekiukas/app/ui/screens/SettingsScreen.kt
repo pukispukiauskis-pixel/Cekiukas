@@ -263,7 +263,7 @@ fun SettingsScreen(
     var pendingCsvTypeForSaf by remember { mutableStateOf(CsvExportType.EXPENSES_AND_INCOMES) }
 
     val createBackupLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/json")
+        contract = ActivityResultContracts.CreateDocument("application/zip")
     ) { uri -> uri?.let(onSaveBackupToUri) }
 
     val createCsvLauncher = rememberLauncherForActivityResult(
@@ -1064,7 +1064,16 @@ fun SettingsScreen(
 
                     OutlinedButton(
                         onClick = {
-                            openBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                            openBackupLauncher.launch(
+                                arrayOf(
+                                    "application/zip",
+                                    "application/x-zip-compressed",
+                                    "application/json",
+                                    "application/octet-stream",
+                                    "text/plain",
+                                    "*/*"
+                                )
+                            )
                         },
                         enabled = !backupState.isBusy,
                         shape = RoundedCornerShape(14.dp),

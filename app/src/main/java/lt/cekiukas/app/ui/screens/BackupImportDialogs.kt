@@ -79,12 +79,12 @@ fun BackupCreateOptionsDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Į failą „$defaultFileName“ bus įrašyti visi čekiai, prekės, pajamos, kategorijos, limitai, pasikartojantys mokėjimai ir mokymosi žodynas.",
+                    text = "Į pilną ZIP archyvą „$defaultFileName“ bus įrašyti visi čekiai, prekės, čekių ir garantijų nuotraukos, pajamos, kategorijos, limitai, pasikartojantys mokėjimai, kategorijų taisyklės, pirkinių sąrašas, taros likutis ir nustatymai.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = ForestColors.TextPrimary
                 )
                 Text(
-                    text = "Saugumo sumetimais jūsų „Gemini API“ raktas į kopiją NEĮTRAUKIAMAS.",
+                    text = "Saugumo sumetimais jūsų DI (Gemini, ChatGPT, Claude) API raktai į kopiją NEĮTRAUKIAMI.",
                     style = MaterialTheme.typography.bodySmall,
                     color = ForestColors.Mint
                 )
@@ -220,15 +220,22 @@ fun RestoreBackupConfirmDialog(
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
+                            text = "Formatas: ${if (summary.isZipArchive) "Pilnas ZIP archyvas (v${summary.schemaVersion})" else "JSON kopija (v${summary.schemaVersion})"}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ForestColors.Amber
+                        )
+                        Text(
                             text = "Rasta: ${summary.receiptCount} čekiai, ${summary.itemCount} prekės, ${summary.categoryCount} kategorijų",
                             style = MaterialTheme.typography.titleSmall,
                             color = ForestColors.Mint
                         )
                         val extras = buildList {
+                            if (summary.imageCount > 0) add("nuotraukų: ${summary.imageCount}")
                             if (summary.incomeCount > 0) add("pajamų: ${summary.incomeCount}")
                             if (summary.recurringCount > 0) add("pasikartojančių: ${summary.recurringCount}")
-                            if (summary.rulesCount > 0) add("mokymosi taisyklių: ${summary.rulesCount}")
-                            if (summary.inflationItemCount > 0) add("infliacijos krepšelio: ${summary.inflationItemCount}")
+                            if (summary.rulesCount > 0) add("taisyklių: ${summary.rulesCount}")
+                            if (summary.shoppingItemCount > 0) add("pirkinių sąrašas: ${summary.shoppingItemCount}")
+                            if (summary.inflationItemCount > 0) add("infliacijos krepšelis: ${summary.inflationItemCount}")
                         }
                         if (extras.isNotEmpty()) {
                             Text(

@@ -64,7 +64,7 @@ data class ImportedTransactionRecord(
 
 sealed class ExternalFileInspection {
     data class NativeCekiukasBackup(
-        val backup: CekiukasBackupV1,
+        val backupPackage: ParsedBackupPackage,
         val summary: BackupSummary
     ) : ExternalFileInspection()
 
@@ -98,6 +98,23 @@ class ExternalImportParser(
     }
 
     suspend fun inspectFile(uri: Uri): ExternalFileInspection = withContext(Dispatchers.IO) {
+        // 0) Patikriname, ar tai „Čekiuko“ .zip atsarginė kopija
+        if (backupExportService.isZipUri(uri)) {
+            return@withContext backupExportService.parseCekiukasBackupFromUri(uri).fold(
+                onSuccess = { pkg ->
+                    ExternalFileInspection.NativeCekiukasBackup(
+                        backupPackage = pkg,
+                        summary = backupExportService.summarizeBackup(pkg)
+                    )
+                },
+                onFailure = { err ->
+                    ExternalFileInspection.Unrecognized(
+                        err.localizedMessage ?: "Nepavyko nuskaityti ZIP archyvo."
+                    )
+                }
+            )
+        }
+
         val raw = try {
             backupExportService.readTextFromUri(uri)
         } catch (e: Exception) {
@@ -113,9 +130,10 @@ class ExternalImportParser(
 
         // 1) Native Cekiukas JSON backup?
         backupExportService.parseCekiukasBackupText(cleaned)?.let { nativeBackup ->
+            val pkg = ParsedBackupPackage(backup = nativeBackup, isZipArchive = false)
             return@withContext ExternalFileInspection.NativeCekiukasBackup(
-                backup = nativeBackup,
-                summary = backupExportService.summarizeBackup(nativeBackup)
+                backupPackage = pkg,
+                summary = backupExportService.summarizeBackup(pkg)
             )
         }
 

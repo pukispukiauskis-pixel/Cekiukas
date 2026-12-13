@@ -240,9 +240,23 @@ class SecurePreferences(context: Context) {
         if (cleaned.isBlank()) return
         val current = _settingsFlow.value.pinnedShelfProducts
         val updated = if (cleaned in current) current - cleaned else current + cleaned
-        val encoded = runCatching { json.encodeToString(updated.toList()) }.getOrDefault("[]")
+        setPinnedShelfProducts(updated)
+    }
+
+    fun setPinnedShelfProducts(products: Set<String>) {
+        val cleaned = products.map { it.trim() }.filter { it.isNotBlank() }.toSet()
+        val encoded = runCatching { json.encodeToString(cleaned.toList()) }.getOrDefault("[]")
         prefs.edit().putString(KEY_PINNED_SHELF, encoded).apply()
-        _settingsFlow.value = _settingsFlow.value.copy(pinnedShelfProducts = updated)
+        _settingsFlow.value = _settingsFlow.value.copy(pinnedShelfProducts = cleaned)
+    }
+
+    fun setAccumulatedDeposit(amount: Double) {
+        val next = (amount.coerceAtLeast(0.0) * 100.0).roundToInt() / 100.0
+        prefs.edit().putString(
+            KEY_ACCUMULATED_DEPOSIT,
+            BigDecimal.valueOf(next).setScale(2, RoundingMode.HALF_UP).toPlainString()
+        ).apply()
+        _settingsFlow.value = _settingsFlow.value.copy(accumulatedDeposit = next)
     }
 
     fun addAccumulatedDeposit(delta: Double) {

@@ -22,9 +22,14 @@ import lt.cekiukas.app.data.local.ReceiptEntity
 import lt.cekiukas.app.data.local.ReceiptItemEntity
 import lt.cekiukas.app.data.local.RecurringEntryEntity
 import lt.cekiukas.app.data.local.SecurePreferences
+import lt.cekiukas.app.data.local.ShoppingListItemEntity
 import lt.cekiukas.app.data.model.CategoryCatalog
 import lt.cekiukas.app.ui.resolvePrimaryCategory
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.OutputStream
 import java.io.OutputStreamWriter
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -32,13 +37,16 @@ import java.nio.charset.StandardCharsets
 import java.time.Instant
 import java.time.LocalDate
 import java.util.Locale
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 import kotlin.math.roundToInt
 
-// ---------- Cekiukas JSON Backup Schema (v1) ----------
+// ---------- Čekiukas Backup Schema (v1 & v2 – pilnas suderinamumas atgal) ----------
 
 @Serializable
 data class CekiukasBackupV1(
-    val schemaVersion: Int = 1,
+    val schemaVersion: Int = 2,
     val app: String = "Cekiukas",
     val appVersion: String = BuildConfig.VERSION_NAME,
     val exportedAt: String = Instant.now().toString(),
@@ -48,11 +56,12 @@ data class CekiukasBackupV1(
     val incomes: List<BackupIncome> = emptyList(),
     val recurringEntries: List<BackupRecurringEntry> = emptyList(),
     val categoryRules: List<BackupCategoryRule> = emptyList(),
-    val inflationItems: List<BackupInflationItem> = emptyList()
+    val inflationItems: List<BackupInflationItem> = emptyList(),
+    val shoppingListItems: List<BackupShoppingListItem> = emptyList()
 )
 
 /**
- * Svarbu: Gemini API raktas NIEKADA neįtraukiamas į šį modelį.
+ * SAUGUMAS: API raktai (Gemini, ChatGPT, Claude) NIEKADA neįtraukiami į šį modelį.
  */
 @Serializable
 data class BackupSettings(
@@ -65,7 +74,11 @@ data class BackupSettings(
     val themeMode: String = AppThemeMode.DARK.id,
     val notifyMonthlyOverview: Boolean = true,
     val notifyLimitThreshold: Boolean = true,
-    val notifyWeeklyReminder: Boolean = false
+    val notifyWeeklyReminder: Boolean = false,
+    val accumulatedDeposit: Double = 0.0,
+    val reserveRecurringBills: Boolean = true,
+    val pinnedShelfProducts: List<String> = emptyList(),
+    val categoryLimits: Map<String, Double> = emptyMap()
 )
 
 @Serializable
@@ -94,6 +107,11 @@ data class BackupReceipt(
     val discountSaved: Double = 0.0,
     val loyaltyUsed: Double = 0.0,
     val loyaltyEarned: Double = 0.0,
+    val depositAmount: Double = 0.0,
+    val isWarranty: Boolean = false,
+    val warrantyMonths: Int? = null,
+    val imageArchivePath: String? = null,
+    val warrantyImageArchivePath: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
     val items: List<BackupReceiptItem> = emptyList()
 )
@@ -104,7 +122,12 @@ data class BackupReceiptItem(
     val price: Double,
     val quantity: Double = 1.0,
     val category: String,
-    val subcategory: String
+    val subcategory: String,
+    val genericName: String? = null,
+    val specificName: String? = null,
+    val packageSize: Double? = null,
+    val baseUnit: String? = null,
+    val normalizedPrice: Double? = null
 )
 
 @Serializable
@@ -140,6 +163,16 @@ data class BackupInflationItem(
     val monthlyQuantity: Double = 1.0
 )
 
+@Serializable
+data class BackupShoppingListItem(
+    val name: String,
+    val quantity: Double = 1.0,
+    val estimatedPrice: Double? = null,
+    val cheapestStore: String? = null,
+    val isChecked: Boolean = false,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
 enum class BackupRestoreMode {
     REPLACE,
     MERGE
@@ -153,29 +186,43 @@ enum class CsvExportType(val title: String, val subtitle: String, val filePrefix
     ),
     DETAILED_ITEMS(
         title = "Detalus prekių sąrašas",
-        subtitle = "Data; Parduotuvė; Prekė; Kiekis; Vnt. kaina €; Suma €; Kategorija; Subkategorija",
+        subtitle = "Data; Parduotuvė; Kategorija; Prekė; Kiekis; Kaina €; Nuolaida €; Galutinė suma €",
         filePrefix = "cekiukas_prekes"
     )
 }
 
+data class ParsedBackupPackage(
+    val backup: CekiukasBackupV1,
+    val isZipArchive: Boolean,
+    val stagedImagesDir: File? = null,
+    val imageEntryCount: Int = 0
+)
+
 data class BackupSummary(
     val schemaVersion: Int,
     val exportedAt: String,
+    val isZipArchive: Boolean = false,
     val receiptCount: Int,
     val itemCount: Int,
     val incomeCount: Int,
     val categoryCount: Int,
     val recurringCount: Int,
     val rulesCount: Int,
-    val inflationItemCount: Int
+    val inflationItemCount: Int,
+    val shoppingItemCount: Int = 0,
+    val imageCount: Int = 0
 )
 
 data class RestoreResultReport(
     val receiptsAdded: Int,
     val receiptsSkipped: Int,
+    val itemsRestored: Int,
     val incomesAdded: Int,
     val incomesSkipped: Int,
-    val categoriesAffected: Int
+    val categoriesAffected: Int,
+    val rulesRestored: Int,
+    val shoppingItemsAdded: Int,
+    val imagesRestored: Int
 )
 
 class BackupExportService(
@@ -190,13 +237,18 @@ class BackupExportService(
         isLenient = true
     }
 
-    fun defaultBackupFileName(): String = "cekiukas_kopija_${LocalDate.now()}.json"
+    fun defaultBackupFileName(): String = "cekiukas_kopija_${LocalDate.now()}.zip"
 
     fun defaultCsvFileName(type: CsvExportType): String = "${type.filePrefix}_${LocalDate.now()}.csv"
 
-    // ---------- Pilnos JSON atsarginės kopijos generavimas (BE Gemini API rakto) ----------
+    // ---------- Pilnos ZIP atsarginės kopijos kūrimas (backup.json + images/, BE API raktų) ----------
 
-    suspend fun buildBackupJsonString(): String = withContext(Dispatchers.IO) {
+    private data class PreparedBackupArchive(
+        val jsonContent: String,
+        val imageEntries: List<Pair<String, File>> // archiveEntryPath ("images/...") -> local File
+    )
+
+    private suspend fun prepareBackupArchive(): PreparedBackupArchive = withContext(Dispatchers.IO) {
         val receiptsWithItems = database.receiptDao().getAllReceiptsWithItems()
         val incomes = database.incomeDao().getAll()
         val flatCategories = database.categoryDao().getAll()
@@ -204,10 +256,68 @@ class BackupExportService(
         val recurring = database.recurringEntryDao().getAll()
         val rules = database.categoryRuleDao().getAll()
         val inflationItems = database.inflationItemDao().getAll()
+        val shoppingItems = database.shoppingListDao().getAll()
         val s = securePreferences.settingsFlow.value
 
+        val collectedImages = LinkedHashMap<String, Pair<String, File>>() // canonicalPath -> (archivePath, File)
+        val usedArchiveNames = HashSet<String>()
+
+        fun registerImage(rawPath: String?, prefix: String, receiptId: Long): String? {
+            if (rawPath.isNullOrBlank()) return null
+            val file = File(rawPath)
+            if (!file.exists() || !file.isFile || !file.canRead() || file.length() <= 0L) return null
+            val canonical = runCatching { file.canonicalPath }.getOrDefault(file.absolutePath)
+            collectedImages[canonical]?.let { return it.first }
+
+            val ext = file.extension.lowercase(Locale.ROOT)
+                .takeIf { it in setOf("jpg", "jpeg", "png", "webp", "pdf") } ?: "jpg"
+            var candidate = "images/${prefix}_${receiptId}.$ext"
+            var suffix = 1
+            while (candidate in usedArchiveNames) {
+                candidate = "images/${prefix}_${receiptId}_${suffix}.$ext"
+                suffix++
+            }
+            usedArchiveNames.add(candidate)
+            collectedImages[canonical] = candidate to file
+            return candidate
+        }
+
+        val backupReceipts = receiptsWithItems.map { entry ->
+            val r = entry.receipt
+            val imgArchive = registerImage(r.imagePath, "receipt", r.id)
+            val warrantyImgArchive = registerImage(r.warrantyImagePath, "warranty", r.id)
+            BackupReceipt(
+                storeName = r.storeName,
+                dateIso = r.dateIso,
+                totalAmount = r.totalAmount,
+                discountSaved = r.discountSaved,
+                loyaltyUsed = r.loyaltyUsed,
+                loyaltyEarned = r.loyaltyEarned,
+                depositAmount = r.depositAmount,
+                isWarranty = r.isWarranty,
+                warrantyMonths = r.warrantyMonths,
+                imageArchivePath = imgArchive,
+                warrantyImageArchivePath = warrantyImgArchive,
+                createdAt = r.createdAt,
+                items = entry.items.map { item ->
+                    BackupReceiptItem(
+                        name = item.name,
+                        price = item.price,
+                        quantity = item.quantity,
+                        category = item.category,
+                        subcategory = item.subcategory,
+                        genericName = item.genericName,
+                        specificName = item.specificName,
+                        packageSize = item.packageSize,
+                        baseUnit = item.baseUnit,
+                        normalizedPrice = item.normalizedPrice
+                    )
+                }
+            )
+        }
+
         val backup = CekiukasBackupV1(
-            schemaVersion = 1,
+            schemaVersion = 2,
             app = "Cekiukas",
             appVersion = BuildConfig.VERSION_NAME,
             exportedAt = Instant.now().toString(),
@@ -221,7 +331,11 @@ class BackupExportService(
                 themeMode = s.themeMode.id,
                 notifyMonthlyOverview = s.notifyMonthlyOverview,
                 notifyLimitThreshold = s.notifyLimitThreshold,
-                notifyWeeklyReminder = s.notifyWeeklyReminder
+                notifyWeeklyReminder = s.notifyWeeklyReminder,
+                accumulatedDeposit = s.accumulatedDeposit,
+                reserveRecurringBills = s.reserveRecurringBills,
+                pinnedShelfProducts = s.pinnedShelfProducts.sorted(),
+                categoryLimits = s.categoryLimits
             ),
             categories = categoryTree.map { node ->
                 BackupCategory(
@@ -240,26 +354,7 @@ class BackupExportService(
                     }
                 )
             },
-            receipts = receiptsWithItems.map { entry ->
-                BackupReceipt(
-                    storeName = entry.receipt.storeName,
-                    dateIso = entry.receipt.dateIso,
-                    totalAmount = entry.receipt.totalAmount,
-                    discountSaved = entry.receipt.discountSaved,
-                    loyaltyUsed = entry.receipt.loyaltyUsed,
-                    loyaltyEarned = entry.receipt.loyaltyEarned,
-                    createdAt = entry.receipt.createdAt,
-                    items = entry.items.map { item ->
-                        BackupReceiptItem(
-                            name = item.name,
-                            price = item.price,
-                            quantity = item.quantity,
-                            category = item.category,
-                            subcategory = item.subcategory
-                        )
-                    }
-                )
-            },
+            receipts = backupReceipts,
             incomes = incomes.map { inc ->
                 BackupIncome(
                     title = inc.title,
@@ -292,47 +387,196 @@ class BackupExportService(
                     currentPrice = inf.currentPrice,
                     monthlyQuantity = inf.monthlyQuantity
                 )
+            },
+            shoppingListItems = shoppingItems.map { shop ->
+                BackupShoppingListItem(
+                    name = shop.name,
+                    quantity = shop.quantity,
+                    estimatedPrice = shop.estimatedPrice,
+                    cheapestStore = shop.cheapestStore,
+                    isChecked = shop.isChecked,
+                    createdAt = shop.createdAt
+                )
             }
         )
 
-        prettyJson.encodeToString(backup)
+        PreparedBackupArchive(
+            jsonContent = prettyJson.encodeToString(backup),
+            imageEntries = collectedImages.values.toList()
+        )
     }
 
-    suspend fun writeBackupToUri(targetUri: Uri): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
-            val content = buildBackupJsonString()
-            writeUtf8ToUri(targetUri, content, includeBom = false)
+    private fun writeZipArchiveToStream(prepared: PreparedBackupArchive, rawOut: OutputStream) {
+        ZipOutputStream(BufferedOutputStream(rawOut)).use { zos ->
+            // 1) backup.json
+            val jsonEntry = ZipEntry("backup.json")
+            zos.putNextEntry(jsonEntry)
+            zos.write(prepared.jsonContent.toByteArray(StandardCharsets.UTF_8))
+            zos.closeEntry()
+
+            // 2) images/*
+            val buffer = ByteArray(8 * 1024)
+            for ((archivePath, file) in prepared.imageEntries) {
+                if (!file.exists() || !file.canRead()) continue
+                zos.putNextEntry(ZipEntry(archivePath))
+                file.inputStream().use { input ->
+                    var read = input.read(buffer)
+                    while (read != -1) {
+                        zos.write(buffer, 0, read)
+                        read = input.read(buffer)
+                    }
+                }
+                zos.closeEntry()
+            }
+            zos.finish()
         }
     }
 
-    suspend fun createShareableBackupFile(): Result<File> = withContext(Dispatchers.IO) {
+    suspend fun writeBackupToUri(targetUri: Uri): Result<Int> = withContext(Dispatchers.IO) {
         runCatching {
-            val content = buildBackupJsonString()
-            writeExportCacheFile(defaultBackupFileName(), content, includeBom = false)
+            val prepared = prepareBackupArchive()
+            val out = context.contentResolver.openOutputStream(targetUri, "wt")
+                ?: context.contentResolver.openOutputStream(targetUri)
+                ?: throw IllegalStateException("Nepavyko atidaryti failo rašymui.")
+            out.use { stream ->
+                writeZipArchiveToStream(prepared, stream)
+            }
+            prepared.imageEntries.size
         }
     }
 
-    // ---------- JSON kopijos nuskaitymas ir atkūrimas ----------
-
-    fun summarizeBackup(backup: CekiukasBackupV1): BackupSummary = BackupSummary(
-        schemaVersion = backup.schemaVersion,
-        exportedAt = backup.exportedAt,
-        receiptCount = backup.receipts.size,
-        itemCount = backup.receipts.sumOf { it.items.size },
-        incomeCount = backup.incomes.size,
-        categoryCount = backup.categories.size,
-        recurringCount = backup.recurringEntries.size,
-        rulesCount = backup.categoryRules.size,
-        inflationItemCount = backup.inflationItems.size
-    )
-
-    suspend fun parseCekiukasBackupFromUri(uri: Uri): Result<CekiukasBackupV1> = withContext(Dispatchers.IO) {
+    suspend fun createShareableBackupFile(): Result<Pair<File, Int>> = withContext(Dispatchers.IO) {
         runCatching {
-            val raw = readTextFromUri(uri)
-            parseCekiukasBackupText(raw)
-                ?: throw IllegalArgumentException(
-                    "Failas nėra galiojanti „Čekiukas“ atsarginė kopija (.json). Jei tai kitos programėlės failas, naudokite „Importuoti iš CSV / kitos programėlės“."
+            val prepared = prepareBackupArchive()
+            val dir = File(context.cacheDir, "exports").apply { if (!exists()) mkdirs() }
+            val file = File(dir, defaultBackupFileName())
+            file.outputStream().use { stream ->
+                writeZipArchiveToStream(prepared, stream)
+            }
+            file to prepared.imageEntries.size
+        }
+    }
+
+    // ---------- ZIP ir seno JSON kopijos nuskaitymas bei atkūrimas ----------
+
+    fun summarizeBackup(pkg: ParsedBackupPackage): BackupSummary {
+        val backup = pkg.backup
+        return BackupSummary(
+            schemaVersion = backup.schemaVersion,
+            exportedAt = backup.exportedAt,
+            isZipArchive = pkg.isZipArchive,
+            receiptCount = backup.receipts.size,
+            itemCount = backup.receipts.sumOf { it.items.size },
+            incomeCount = backup.incomes.size,
+            categoryCount = backup.categories.size,
+            recurringCount = backup.recurringEntries.size,
+            rulesCount = backup.categoryRules.size,
+            inflationItemCount = backup.inflationItems.size,
+            shoppingItemCount = backup.shoppingListItems.size,
+            imageCount = pkg.imageEntryCount
+        )
+    }
+
+    fun cleanupStagedBackup(pkg: ParsedBackupPackage?) {
+        val dir = pkg?.stagedImagesDir ?: return
+        runCatching { dir.deleteRecursively() }
+    }
+
+    fun isZipUri(uri: Uri): Boolean {
+        return runCatching {
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                val header = ByteArray(4)
+                val read = stream.read(header)
+                read >= 4 &&
+                    header[0] == 0x50.toByte() &&
+                    header[1] == 0x4B.toByte() &&
+                    (header[2] == 0x03.toByte() || header[2] == 0x05.toByte())
+            } ?: false
+        }.getOrDefault(false)
+    }
+
+    suspend fun parseCekiukasBackupFromUri(uri: Uri): Result<ParsedBackupPackage> = withContext(Dispatchers.IO) {
+        runCatching {
+            if (isZipUri(uri)) {
+                parseZipBackupFromUri(uri)
+            } else {
+                val raw = readTextFromUri(uri)
+                val parsed = parseCekiukasBackupText(raw)
+                    ?: throw IllegalArgumentException(
+                        "Failas nėra galiojanti „Čekiukas“ atsarginė kopija (.zip arba .json). Jei tai kitos programėlės failas, naudokite „Importuoti iš CSV / kitos programėlės“."
+                    )
+                ParsedBackupPackage(
+                    backup = parsed,
+                    isZipArchive = false,
+                    stagedImagesDir = null,
+                    imageEntryCount = 0
                 )
+            }
+        }
+    }
+
+    private fun parseZipBackupFromUri(uri: Uri): ParsedBackupPackage {
+        val stagingRoot = File(context.cacheDir, "restore_staging_${System.currentTimeMillis()}").apply {
+            mkdirs()
+        }
+        val stagingCanonical = stagingRoot.canonicalPath
+        var backupJsonText: String? = null
+        var extractedImages = 0
+
+        try {
+            val stream = context.contentResolver.openInputStream(uri)
+                ?: throw IllegalStateException("Nepavyko atidaryti ZIP archyvo.")
+            ZipInputStream(BufferedInputStream(stream)).use { zis ->
+                val buffer = ByteArray(8 * 1024)
+                var entry = zis.nextEntry
+                while (entry != null) {
+                    val rawName = entry.name.replace('\\', '/').trimStart('/')
+                    if (!entry.isDirectory && !rawName.contains("..")) {
+                        val lower = rawName.lowercase(Locale.ROOT)
+                        if (lower == "backup.json" || lower.endsWith("/backup.json")) {
+                            val baos = ByteArrayOutputStream()
+                            var read = zis.read(buffer)
+                            while (read != -1) {
+                                baos.write(buffer, 0, read)
+                                read = zis.read(buffer)
+                            }
+                            backupJsonText = baos.toString(StandardCharsets.UTF_8.name())
+                        } else if (lower.startsWith("images/")) {
+                            val baseName = File(rawName).name
+                            if (baseName.isNotBlank()) {
+                                val outFile = File(File(stagingRoot, "images").apply { mkdirs() }, baseName)
+                                if (outFile.canonicalPath.startsWith(stagingCanonical)) {
+                                    outFile.outputStream().use { out ->
+                                        var read = zis.read(buffer)
+                                        while (read != -1) {
+                                            out.write(buffer, 0, read)
+                                            read = zis.read(buffer)
+                                        }
+                                    }
+                                    extractedImages++
+                                }
+                            }
+                        }
+                    }
+                    zis.closeEntry()
+                    entry = zis.nextEntry
+                }
+            }
+
+            val jsonRaw = backupJsonText
+                ?: throw IllegalArgumentException("ZIP archyve nerastas „backup.json“ failas.")
+            val parsed = parseCekiukasBackupText(jsonRaw)
+                ?: throw IllegalArgumentException("ZIP archyve esantis „backup.json“ neatitinka „Čekiukas“ kopijos formato.")
+
+            return ParsedBackupPackage(
+                backup = parsed,
+                isZipArchive = true,
+                stagedImagesDir = stagingRoot,
+                imageEntryCount = extractedImages
+            )
+        } catch (e: Exception) {
+            runCatching { stagingRoot.deleteRecursively() }
+            throw e
         }
     }
 
@@ -345,16 +589,94 @@ class BackupExportService(
         }.getOrNull()
     }
 
+    private fun restoreStagedImageToInternal(
+        stagedDir: File?,
+        archivePath: String?,
+        targetSubdir: String,
+        restoredCache: MutableMap<String, String>
+    ): String? {
+        if (stagedDir == null || archivePath.isNullOrBlank()) return null
+        val fileName = File(archivePath.replace('\\', '/')).name
+        if (fileName.isBlank()) return null
+
+        val cacheKey = "$targetSubdir/$fileName"
+        restoredCache[cacheKey]?.let { return it }
+
+        val sourceFile = File(File(stagedDir, "images"), fileName)
+        if (!sourceFile.exists() || !sourceFile.isFile || sourceFile.length() <= 0L) return null
+
+        val destDir = File(context.filesDir, targetSubdir).apply { if (!exists()) mkdirs() }
+        var destFile = File(destDir, fileName)
+        if (destFile.exists()) {
+            val nameWithoutExt = destFile.nameWithoutExtension
+            val ext = destFile.extension.ifBlank { "jpg" }
+            destFile = File(destDir, "${nameWithoutExt}_${System.currentTimeMillis()}.$ext")
+        }
+        sourceFile.copyTo(destFile, overwrite = true)
+        val localPath = destFile.absolutePath
+        restoredCache[cacheKey] = localPath
+        return localPath
+    }
+
     suspend fun restoreBackup(
-        backup: CekiukasBackupV1,
+        pkg: ParsedBackupPackage,
         mode: BackupRestoreMode
     ): Result<RestoreResultReport> = withContext(Dispatchers.IO) {
-        runCatching {
+        try {
+            val backup = pkg.backup
             var receiptsAdded = 0
             var receiptsSkipped = 0
+            var itemsRestored = 0
             var incomesAdded = 0
             var incomesSkipped = 0
             var categoriesAffected = 0
+            var rulesRestored = 0
+            var shoppingItemsAdded = 0
+            val restoredImageCache = HashMap<String, String>()
+
+            fun restoreReceiptPhotos(rec: BackupReceipt): Pair<String?, String?> {
+                val localImage = restoreStagedImageToInternal(
+                    stagedDir = pkg.stagedImagesDir,
+                    archivePath = rec.imageArchivePath,
+                    targetSubdir = "receipt_images",
+                    restoredCache = restoredImageCache
+                )
+                val localWarranty = if (rec.warrantyImageArchivePath != null &&
+                    rec.warrantyImageArchivePath == rec.imageArchivePath &&
+                    localImage != null
+                ) {
+                    // Kopijuojame ir į warranties/ arba dalinamės tuo pačiu nauju keliu
+                    restoreStagedImageToInternal(
+                        stagedDir = pkg.stagedImagesDir,
+                        archivePath = rec.warrantyImageArchivePath,
+                        targetSubdir = "warranties",
+                        restoredCache = restoredImageCache
+                    ) ?: localImage
+                } else {
+                    restoreStagedImageToInternal(
+                        stagedDir = pkg.stagedImagesDir,
+                        archivePath = rec.warrantyImageArchivePath,
+                        targetSubdir = "warranties",
+                        restoredCache = restoredImageCache
+                    )
+                }
+                return localImage to localWarranty
+            }
+
+            fun mapReceiptItems(rec: BackupReceipt): List<ReceiptItemEntity> = rec.items.map { item ->
+                ReceiptItemEntity(
+                    name = item.name.trim().ifBlank { "Prekė" },
+                    price = round2(item.price),
+                    quantity = if (item.quantity > 0.0) item.quantity else 1.0,
+                    category = item.category.trim().ifBlank { CategoryCatalog.KITA },
+                    subcategory = item.subcategory.trim().ifBlank { "Kita" },
+                    genericName = item.genericName?.trim()?.takeIf { it.isNotEmpty() },
+                    specificName = item.specificName?.trim()?.takeIf { it.isNotEmpty() },
+                    packageSize = item.packageSize,
+                    baseUnit = item.baseUnit?.trim()?.takeIf { it.isNotEmpty() },
+                    normalizedPrice = item.normalizedPrice
+                )
+            }
 
             database.withTransaction {
                 val receiptDao = database.receiptDao()
@@ -363,6 +685,7 @@ class BackupExportService(
                 val recurringDao = database.recurringEntryDao()
                 val ruleDao = database.categoryRuleDao()
                 val inflationDao = database.inflationItemDao()
+                val shoppingDao = database.shoppingListDao()
 
                 if (mode == BackupRestoreMode.REPLACE) {
                     receiptDao.deleteAllReceipts()
@@ -371,8 +694,9 @@ class BackupExportService(
                     recurringDao.deleteAll()
                     ruleDao.deleteAll()
                     inflationDao.deleteAll()
+                    shoppingDao.deleteAll()
 
-                    // Restore categories & subcategories preserving hierarchy
+                    // Categories & subcategories
                     if (backup.categories.isNotEmpty()) {
                         for (cat in backup.categories) {
                             val parentId = categoryDao.insert(
@@ -400,7 +724,6 @@ class BackupExportService(
                             }
                         }
                     } else {
-                        // Seed defaults if backup had no category entries
                         for (seed in CategoryCatalog.defaultSeeds) {
                             val parentId = categoryDao.insert(
                                 CategoryEntity(
@@ -428,28 +751,27 @@ class BackupExportService(
                         }
                     }
 
-                    // Receipts + items
+                    // Receipts + items + restored local images
                     for (rec in backup.receipts) {
+                        val (localImg, localWarrantyImg) = restoreReceiptPhotos(rec)
                         val entity = ReceiptEntity(
                             storeName = rec.storeName.trim().ifBlank { "Parduotuvė" },
                             dateIso = rec.dateIso.ifBlank { LocalDate.now().toString() },
                             totalAmount = round2(rec.totalAmount),
+                            imagePath = localImg,
+                            createdAt = rec.createdAt,
                             discountSaved = round2(rec.discountSaved),
                             loyaltyUsed = round2(rec.loyaltyUsed),
                             loyaltyEarned = round2(rec.loyaltyEarned),
-                            createdAt = rec.createdAt
+                            isWarranty = rec.isWarranty,
+                            warrantyMonths = rec.warrantyMonths,
+                            warrantyImagePath = localWarrantyImg,
+                            depositAmount = round2(rec.depositAmount)
                         )
-                        val items = rec.items.map { item ->
-                            ReceiptItemEntity(
-                                name = item.name.trim().ifBlank { "Prekė" },
-                                price = round2(item.price),
-                                quantity = if (item.quantity > 0.0) item.quantity else 1.0,
-                                category = item.category.trim().ifBlank { CategoryCatalog.KITA },
-                                subcategory = item.subcategory.trim().ifBlank { "Kita" }
-                            )
-                        }
+                        val items = mapReceiptItems(rec)
                         receiptDao.saveReceiptWithItems(entity, items)
                         receiptsAdded++
+                        itemsRestored += items.size
                     }
 
                     // Incomes
@@ -478,7 +800,7 @@ class BackupExportService(
                         )
                     }
 
-                    // Rules
+                    // Category rules
                     if (backup.categoryRules.isNotEmpty()) {
                         ruleDao.upsertAll(
                             backup.categoryRules.map { rule ->
@@ -490,6 +812,7 @@ class BackupExportService(
                                 )
                             }
                         )
+                        rulesRestored = backup.categoryRules.size
                     }
 
                     // Inflation basket
@@ -503,8 +826,25 @@ class BackupExportService(
                             )
                         )
                     }
+
+                    // Shopping list
+                    for (shop in backup.shoppingListItems) {
+                        if (shop.name.isNotBlank()) {
+                            shoppingDao.insert(
+                                ShoppingListItemEntity(
+                                    name = shop.name.trim(),
+                                    quantity = shop.quantity.coerceAtLeast(0.01),
+                                    estimatedPrice = shop.estimatedPrice,
+                                    cheapestStore = shop.cheapestStore,
+                                    isChecked = shop.isChecked,
+                                    createdAt = shop.createdAt
+                                )
+                            )
+                            shoppingItemsAdded++
+                        }
+                    }
                 } else {
-                    // MERGE mode: add missing records, skip duplicates by (date + amount + store/title)
+                    // MERGE mode: add missing records without deleting existing data
                     val existingTree = CategoryCatalog.buildTree(categoryDao.getAll())
                     val existingMainByName = existingTree.associateBy { it.category.name.trim().lowercase() }
 
@@ -567,27 +907,26 @@ class BackupExportService(
                         if (key in existingReceiptKeys) {
                             receiptsSkipped++
                         } else {
+                            val (localImg, localWarrantyImg) = restoreReceiptPhotos(rec)
                             val entity = ReceiptEntity(
                                 storeName = rec.storeName.trim().ifBlank { "Parduotuvė" },
                                 dateIso = rec.dateIso.ifBlank { LocalDate.now().toString() },
                                 totalAmount = round2(rec.totalAmount),
+                                imagePath = localImg,
+                                createdAt = rec.createdAt,
                                 discountSaved = round2(rec.discountSaved),
                                 loyaltyUsed = round2(rec.loyaltyUsed),
                                 loyaltyEarned = round2(rec.loyaltyEarned),
-                                createdAt = rec.createdAt
+                                isWarranty = rec.isWarranty,
+                                warrantyMonths = rec.warrantyMonths,
+                                warrantyImagePath = localWarrantyImg,
+                                depositAmount = round2(rec.depositAmount)
                             )
-                            val items = rec.items.map { item ->
-                                ReceiptItemEntity(
-                                    name = item.name.trim().ifBlank { "Prekė" },
-                                    price = round2(item.price),
-                                    quantity = if (item.quantity > 0.0) item.quantity else 1.0,
-                                    category = item.category.trim().ifBlank { CategoryCatalog.KITA },
-                                    subcategory = item.subcategory.trim().ifBlank { "Kita" }
-                                )
-                            }
+                            val items = mapReceiptItems(rec)
                             receiptDao.saveReceiptWithItems(entity, items)
                             existingReceiptKeys.add(key)
                             receiptsAdded++
+                            itemsRestored += items.size
                         }
                     }
 
@@ -643,6 +982,7 @@ class BackupExportService(
                                 )
                             }
                         )
+                        rulesRestored = backup.categoryRules.size
                     }
 
                     val existingInfNames = inflationDao.getAll().map { it.name.trim().lowercase() }.toMutableSet()
@@ -659,6 +999,25 @@ class BackupExportService(
                             existingInfNames.add(inf.name.trim().lowercase())
                         }
                     }
+
+                    val existingShopNames = shoppingDao.getAll().map { it.name.trim().lowercase() }.toMutableSet()
+                    for (shop in backup.shoppingListItems) {
+                        val lower = shop.name.trim().lowercase()
+                        if (lower.isNotEmpty() && lower !in existingShopNames) {
+                            shoppingDao.insert(
+                                ShoppingListItemEntity(
+                                    name = shop.name.trim(),
+                                    quantity = shop.quantity.coerceAtLeast(0.01),
+                                    estimatedPrice = shop.estimatedPrice,
+                                    cheapestStore = shop.cheapestStore,
+                                    isChecked = shop.isChecked,
+                                    createdAt = shop.createdAt
+                                )
+                            )
+                            existingShopNames.add(lower)
+                            shoppingItemsAdded++
+                        }
+                    }
                 }
 
                 // Sync live catalog right after transaction writes
@@ -666,8 +1025,9 @@ class BackupExportService(
                 CategoryCatalog.syncFromDatabase(freshTree)
             }
 
-            // Restore non-secret settings (never touches Gemini API key!)
+            // Restore non-secret settings (NIEKADA neliečia API raktų!)
             val bs = backup.settings
+            val currentSettings = securePreferences.settingsFlow.value
             if (mode == BackupRestoreMode.REPLACE) {
                 securePreferences.savePeriodStartDay(bs.periodStartDay)
                 securePreferences.setIncludeLoyaltyInSpending(bs.includeLoyaltyInSpending)
@@ -681,19 +1041,57 @@ class BackupExportService(
                 securePreferences.setNotifyMonthlyOverview(bs.notifyMonthlyOverview)
                 securePreferences.setNotifyLimitThreshold(bs.notifyLimitThreshold)
                 securePreferences.setNotifyWeeklyReminder(bs.notifyWeeklyReminder)
-            } else if (securePreferences.settingsFlow.value.officialAnnualInflationPercent == null && bs.officialAnnualInflationPercent != null) {
-                securePreferences.saveOfficialAnnualInflationPercent(
-                    BigDecimal.valueOf(bs.officialAnnualInflationPercent).setScale(2, RoundingMode.HALF_UP)
-                )
+                securePreferences.setAccumulatedDeposit(bs.accumulatedDeposit)
+                securePreferences.setReserveRecurringBills(bs.reserveRecurringBills)
+                securePreferences.setPinnedShelfProducts(bs.pinnedShelfProducts.toSet())
+                if (bs.categoryLimits.isNotEmpty()) {
+                    securePreferences.saveCategoryLimits(bs.categoryLimits)
+                } else {
+                    val limitsFromCategories = backup.categories
+                        .mapNotNull { c -> c.monthlyLimit?.takeIf { it > 0.0 }?.let { c.name to it } }
+                        .toMap()
+                    securePreferences.saveCategoryLimits(limitsFromCategories)
+                }
+            } else {
+                if (currentSettings.officialAnnualInflationPercent == null && bs.officialAnnualInflationPercent != null) {
+                    securePreferences.saveOfficialAnnualInflationPercent(
+                        BigDecimal.valueOf(bs.officialAnnualInflationPercent).setScale(2, RoundingMode.HALF_UP)
+                    )
+                }
+                if (currentSettings.accumulatedDeposit <= 0.0 && bs.accumulatedDeposit > 0.0) {
+                    securePreferences.setAccumulatedDeposit(bs.accumulatedDeposit)
+                }
+                if (bs.pinnedShelfProducts.isNotEmpty()) {
+                    securePreferences.setPinnedShelfProducts(
+                        currentSettings.pinnedShelfProducts + bs.pinnedShelfProducts
+                    )
+                }
+                if (bs.categoryLimits.isNotEmpty()) {
+                    val mergedLimits = currentSettings.categoryLimits.toMutableMap()
+                    bs.categoryLimits.forEach { (k, v) ->
+                        if (k !in mergedLimits && v > 0.0) mergedLimits[k] = v
+                    }
+                    securePreferences.saveCategoryLimits(mergedLimits)
+                }
             }
 
-            RestoreResultReport(
-                receiptsAdded = receiptsAdded,
-                receiptsSkipped = receiptsSkipped,
-                incomesAdded = incomesAdded,
-                incomesSkipped = incomesSkipped,
-                categoriesAffected = categoriesAffected
+            Result.success(
+                RestoreResultReport(
+                    receiptsAdded = receiptsAdded,
+                    receiptsSkipped = receiptsSkipped,
+                    itemsRestored = itemsRestored,
+                    incomesAdded = incomesAdded,
+                    incomesSkipped = incomesSkipped,
+                    categoriesAffected = categoriesAffected,
+                    rulesRestored = rulesRestored,
+                    shoppingItemsAdded = shoppingItemsAdded,
+                    imagesRestored = restoredImageCache.size
+                )
             )
+        } catch (e: Exception) {
+            Result.failure(e)
+        } finally {
+            cleanupStagedBackup(pkg)
         }
     }
 

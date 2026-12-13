@@ -25,6 +25,9 @@ interface ShoppingListDao {
     @Query("SELECT * FROM shopping_list_items ORDER BY isChecked ASC, createdAt DESC")
     fun observeAll(): Flow<List<ShoppingListItemEntity>>
 
+    @Query("SELECT * FROM shopping_list_items ORDER BY createdAt DESC")
+    suspend fun getAll(): List<ShoppingListItemEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(item: ShoppingListItemEntity): Long
 
@@ -36,4 +39,7 @@ interface ShoppingListDao {
 
     @Query("DELETE FROM shopping_list_items WHERE isChecked = 1")
     suspend fun deleteChecked()
+
+    @Query("DELETE FROM shopping_list_items")
+    suspend fun deleteAll()
 }
