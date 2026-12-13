@@ -1113,6 +1113,11 @@ class CekiukasViewModel(
                         )
                     }
                 }
+            } catch (t: Throwable) {
+                _scanState.value = ScanUiState(
+                    isAnalyzing = false,
+                    errorMessage = "Netikėta klaida analizuojant čekį: ${t.localizedMessage ?: t.javaClass.simpleName}"
+                )
             } finally {
                 tickerJob.cancel()
             }

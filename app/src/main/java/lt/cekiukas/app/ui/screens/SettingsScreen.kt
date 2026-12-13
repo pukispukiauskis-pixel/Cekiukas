@@ -120,6 +120,7 @@ import lt.cekiukas.app.ui.components.ForestCard
 import lt.cekiukas.app.ui.components.ForestDatePickerDialog
 import lt.cekiukas.app.ui.components.ScreenHeader
 import lt.cekiukas.app.ui.theme.ForestColors
+import lt.cekiukas.app.ui.theme.LocalAppStrings
 import lt.cekiukas.app.util.Formatters
 import java.math.BigDecimal
 import java.time.LocalDate
@@ -188,6 +189,7 @@ fun SettingsScreen(
     onCheckForUpdates: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalAppStrings.current
     // Akordeono būsena: pradžioje visos kortelės suskleistos (null)
     var expandedSection by rememberSaveable { mutableStateOf<SettingsSection?>(null) }
 
@@ -287,19 +289,19 @@ fun SettingsScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        item(key = "header") { ScreenHeader(title = "Nustatymai") }
+        item(key = "header") { ScreenHeader(title = strings.settingsTitle) }
 
         // 1) Išvaizda ir kalba
         item(key = "sec_appearance") {
             CollapsibleSettingsCard(
                 icon = Icons.Default.Palette,
-                title = "Išvaizda ir kalba",
-                summary = "${settings.language.label} · ${settings.themeMode.label}",
+                title = strings.secAppearanceTitle,
+                summary = "${strings.languageLabel(settings.language)} · ${strings.themeLabel(settings.themeMode)}",
                 expanded = expandedSection == SettingsSection.APPEARANCE_LANGUAGE,
                 onToggle = { toggleSection(SettingsSection.APPEARANCE_LANGUAGE) }
             ) {
                 SettingsSwitchRow(
-                    title = "Rodyti krepšelio sudėtį",
+                    title = strings.showBasketSwitch,
                     checked = settings.showBasketComposition,
                     onCheckedChange = onShowBasketChange,
                     switchColors = mintSwitchColors
@@ -307,14 +309,14 @@ fun SettingsScreen(
                 HorizontalDivider(color = ForestColors.CardBorder, modifier = Modifier.padding(vertical = 8.dp))
 
                 Text(
-                    text = "Kalba",
+                    text = strings.languageHeading,
                     style = MaterialTheme.typography.titleSmall,
                     color = ForestColors.TextSecondary
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 AppLanguage.entries.forEach { lang ->
                     SimpleRadioRow(
-                        title = lang.label,
+                        title = strings.languageLabel(lang),
                         selected = settings.language == lang,
                         onClick = { onLanguageChange(lang) }
                     )
@@ -323,14 +325,14 @@ fun SettingsScreen(
                 HorizontalDivider(color = ForestColors.CardBorder, modifier = Modifier.padding(vertical = 8.dp))
 
                 Text(
-                    text = "Tema",
+                    text = strings.themeHeading,
                     style = MaterialTheme.typography.titleSmall,
                     color = ForestColors.TextSecondary
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 AppThemeMode.entries.forEach { mode ->
                     SimpleRadioRow(
-                        title = mode.label,
+                        title = strings.themeLabel(mode),
                         selected = settings.themeMode == mode,
                         onClick = { onThemeModeChange(mode) }
                     )
@@ -340,27 +342,32 @@ fun SettingsScreen(
 
         // 2) Biudžetas ir skaičiavimas
         item(key = "sec_budget") {
-            val calcLabel = if (settings.includeLoyaltyInSpending) "Įskaitant lojalumo pinigus" else "Tik sumokėti pinigai"
+            val calcLabel = if (settings.includeLoyaltyInSpending) strings.includingLoyalty else strings.paidMoneyOnly
             val parsedDay = startDayInput.toIntOrNull()?.coerceIn(1, 31) ?: settings.periodStartDay
             val previewAnchor = BudgetPeriods.anchorMonthFor(LocalDate.now(), parsedDay)
             val previewStart = BudgetPeriods.dateFor(previewAnchor, parsedDay)
             val previewEnd = BudgetPeriods.endFor(previewAnchor, parsedDay)
+            val daySummary = listOf(
+                strings.startDaySummaryPrefix,
+                settings.periodStartDay.toString(),
+                strings.startDaySummarySuffix
+            ).filter { it.isNotBlank() }.joinToString(" ")
 
             CollapsibleSettingsCard(
                 icon = Icons.Default.Calculate,
-                title = "Biudžetas ir skaičiavimas",
-                summary = "Nuo ${settings.periodStartDay} d. · $calcLabel",
+                title = strings.secBudgetTitle,
+                summary = "$daySummary · $calcLabel",
                 expanded = expandedSection == SettingsSection.BUDGET_CALC,
                 onToggle = { toggleSection(SettingsSection.BUDGET_CALC) }
             ) {
                 Text(
-                    text = "Mėnesio pradžios diena",
+                    text = strings.periodStartDayTitle,
                     style = MaterialTheme.typography.titleSmall,
                     color = ForestColors.TextPrimary
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Nurodykite savo atlyginimo ar biudžeto ciklo pradžios dieną. Pagal ją persiskaičiuoja laikotarpiai „Pradžia“ ir „Statistika“ ekranuose.",
+                    text = strings.periodStartDayDesc,
                     style = MaterialTheme.typography.bodySmall,
                     color = ForestColors.TextSecondary
                 )
@@ -374,12 +381,12 @@ fun SettingsScreen(
                             if (d in 1..31) onPeriodStartDayChange(d)
                         }
                     },
-                    label = { Text("Diena (1–31)") },
+                    label = { Text(strings.dayInputLabel) },
                     trailingIcon = {
                         IconButton(onClick = { showStartDayPicker = true }) {
                             Icon(
                                 imageVector = Icons.Default.CalendarMonth,
-                                contentDescription = "Pasirinkti iš kalendoriaus",
+                                contentDescription = strings.select,
                                 tint = ForestColors.Mint
                             )
                         }
@@ -390,7 +397,7 @@ fun SettingsScreen(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Dabar: ${Formatters.formatPeriodLt(previewStart, previewEnd)}",
+                    text = "${strings.nowPrefix} ${Formatters.formatPeriodLt(previewStart, previewEnd)}",
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.SemiBold,
                     color = ForestColors.Mint,
@@ -403,26 +410,26 @@ fun SettingsScreen(
                 HorizontalDivider(color = ForestColors.CardBorder, modifier = Modifier.padding(vertical = 12.dp))
 
                 Text(
-                    text = "Išlaidų skaičiavimas",
+                    text = strings.spendingCalcTitle,
                     style = MaterialTheme.typography.titleSmall,
                     color = ForestColors.TextPrimary
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Kaip statistikoje ir limituose skaičiuoti pirkinius, už kuriuos sumokėta lojalumo pinigais (MAXIMOS, NORFOS pinigai, Lidl Plus kuponai).",
+                    text = strings.spendingCalcDesc,
                     style = MaterialTheme.typography.bodySmall,
                     color = ForestColors.TextSecondary
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 RadioOptionRow(
-                    title = "Tik sumokėti pinigai",
-                    subtitle = "Lojalumo pinigais apmokėta dalis į išlaidas neįskaičiuojama",
+                    title = strings.paidMoneyOnly,
+                    subtitle = strings.paidMoneyDesc,
                     selected = !settings.includeLoyaltyInSpending,
                     onClick = { onIncludeLoyaltyChange(false) }
                 )
                 RadioOptionRow(
-                    title = "Įskaitant lojalumo pinigus",
-                    subtitle = "Išlaidos – visa pirkinių vertė po nuolaidų",
+                    title = strings.includingLoyalty,
+                    subtitle = strings.includingLoyaltyDesc,
                     selected = settings.includeLoyaltyInSpending,
                     onClick = { onIncludeLoyaltyChange(true) }
                 )
@@ -433,8 +440,8 @@ fun SettingsScreen(
         item(key = "sec_limits") {
             CollapsibleSettingsCard(
                 icon = Icons.Default.Tune,
-                title = "Mėnesio limitai",
-                summary = "Nustatyta $configuredLimitsCount iš ${categoryTree.size} kategorijų",
+                title = strings.secLimitsTitle,
+                summary = "${strings.limitsSummaryPrefix} $configuredLimitsCount ${strings.limitsOfWord} ${categoryTree.size} ${strings.limitsCatSuffix}",
                 expanded = expandedSection == SettingsSection.MONTHLY_LIMITS,
                 onToggle = { toggleSection(SettingsSection.MONTHLY_LIMITS) }
             ) {
@@ -517,7 +524,7 @@ fun SettingsScreen(
                 ) {
                     Icon(Icons.Default.Check, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Išsaugoti limitus", fontWeight = FontWeight.Bold)
+                    Text(strings.saveLimitsBtn, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -526,8 +533,8 @@ fun SettingsScreen(
         item(key = "sec_categories") {
             CollapsibleSettingsCard(
                 icon = Icons.Default.Category,
-                title = "Kategorijos ir subkategorijos",
-                summary = "${categoryTree.size} kategorijų",
+                title = strings.secCategoriesTitle,
+                summary = "${categoryTree.size} ${strings.categoriesCountSuffix}",
                 expanded = expandedSection == SettingsSection.CATEGORIES,
                 onToggle = { toggleSection(SettingsSection.CATEGORIES) }
             ) {
@@ -544,7 +551,7 @@ fun SettingsScreen(
                 ) {
                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp), tint = ForestColors.Mint)
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Nauja kategorija", color = ForestColors.Mint, fontWeight = FontWeight.SemiBold)
+                    Text(strings.newCategoryBtn.removePrefix("+ "), color = ForestColors.Mint, fontWeight = FontWeight.SemiBold)
                 }
 
                 if (categoryTree.isNotEmpty()) {
@@ -719,8 +726,8 @@ fun SettingsScreen(
         item(key = "sec_recurring") {
             CollapsibleSettingsCard(
                 icon = Icons.Default.Repeat,
-                title = "Pasikartojantys mokėjimai",
-                summary = "${recurringEntries.size} aktyvių",
+                title = strings.secRecurringTitle,
+                summary = "${recurringEntries.size} ${strings.recurringActiveSuffix}",
                 expanded = expandedSection == SettingsSection.RECURRING,
                 onToggle = { toggleSection(SettingsSection.RECURRING) }
             ) {
@@ -741,7 +748,7 @@ fun SettingsScreen(
                     ) {
                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Mokėjimas")
+                        Text(strings.addPaymentBtn.removePrefix("+ "))
                     }
                     OutlinedButton(
                         onClick = { recurringDialogIsIncome = true },
@@ -750,7 +757,7 @@ fun SettingsScreen(
                     ) {
                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Pajamos")
+                        Text(strings.addIncomeBtn.removePrefix("+ "))
                     }
                 }
 
@@ -806,27 +813,27 @@ fun SettingsScreen(
         item(key = "sec_notifications") {
             CollapsibleSettingsCard(
                 icon = Icons.Default.Notifications,
-                title = "Pranešimai",
-                summary = "Įjungta $enabledNotificationsCount iš 3",
+                title = strings.secNotificationsTitle,
+                summary = "${strings.notifEnabledPrefix} $enabledNotificationsCount ${strings.limitsOfWord} 3",
                 expanded = expandedSection == SettingsSection.NOTIFICATIONS,
                 onToggle = { toggleSection(SettingsSection.NOTIFICATIONS) }
             ) {
                 SettingsSwitchRow(
-                    title = "Mėnesio apžvalga paruošta",
+                    title = strings.notifMonthly,
                     checked = settings.notifyMonthlyOverview,
                     onCheckedChange = onNotifyMonthlyChange,
                     switchColors = mintSwitchColors
                 )
                 HorizontalDivider(color = ForestColors.CardBorder)
                 SettingsSwitchRow(
-                    title = "Pasiekta 80 % ir 100 % limito",
+                    title = strings.notifLimit,
                     checked = settings.notifyLimitThreshold,
                     onCheckedChange = onNotifyLimitChange,
                     switchColors = mintSwitchColors
                 )
                 HorizontalDivider(color = ForestColors.CardBorder)
                 SettingsSwitchRow(
-                    title = "Priminimas, jei savaitę neįkeltas nė vienas čekis",
+                    title = strings.notifWeekly,
                     checked = settings.notifyWeeklyReminder,
                     onCheckedChange = onNotifyWeeklyChange,
                     switchColors = mintSwitchColors
@@ -838,8 +845,8 @@ fun SettingsScreen(
         item(key = "sec_learning") {
             CollapsibleSettingsCard(
                 icon = Icons.Default.Psychology,
-                title = "Kategorijų mokymasis ir žodynas",
-                summary = "Įsiminta ${learnedRules.size} · Neatpažintų $unrecognizedCount",
+                title = strings.secLearningTitle,
+                summary = "${strings.learnedPrefix} ${learnedRules.size} · ${strings.unrecognizedPrefix} $unrecognizedCount",
                 expanded = expandedSection == SettingsSection.LEARNING_DICTIONARY,
                 onToggle = { toggleSection(SettingsSection.LEARNING_DICTIONARY) }
             ) {
@@ -869,13 +876,13 @@ fun SettingsScreen(
                 ) {
                     Icon(Icons.Default.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Pamiršti visus pataisymus")
+                    Text(strings.forgetAllBtn)
                 }
 
                 HorizontalDivider(color = ForestColors.CardBorder, modifier = Modifier.padding(vertical = 12.dp))
 
                 Text(
-                    text = "Prekių žodynas",
+                    text = strings.secLearningTitle,
                     style = MaterialTheme.typography.titleSmall,
                     color = ForestColors.TextPrimary
                 )
@@ -893,7 +900,7 @@ fun SettingsScreen(
                 ) {
                     Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Perskirstyti visas prekes pagal žodyną")
+                    Text(strings.recategorizeBtn)
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 OutlinedButton(
@@ -901,7 +908,7 @@ fun SettingsScreen(
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Neatpažintos prekės ($unrecognizedCount)")
+                    Text("${strings.unrecognizedBtn} ($unrecognizedCount)")
                 }
             }
         }
@@ -909,18 +916,18 @@ fun SettingsScreen(
         // 8) Mano infliacija
         item(key = "sec_inflation") {
             val inflationSummary = settings.officialAnnualInflationPercent?.let {
-                "Oficiali: ${Formatters.formatCleanPercentLt(it)} %"
-            } ?: "Nenustatyta"
+                "${strings.inflationOfficialPrefix} ${Formatters.formatCleanPercentLt(it)} %"
+            } ?: strings.inflationNotSet
 
             CollapsibleSettingsCard(
                 icon = Icons.AutoMirrored.Filled.TrendingUp,
-                title = "Mano infliacija",
+                title = strings.secInflationTitle,
                 summary = inflationSummary,
                 expanded = expandedSection == SettingsSection.INFLATION,
                 onToggle = { toggleSection(SettingsSection.INFLATION) }
             ) {
                 Text(
-                    text = "Įveskite šalies infliaciją (pvz., iš Valstybės duomenų agentūros) – „Mano infliacija“ parodys palyginimą. Programėlė nieko nesisiunčia.",
+                    text = strings.inflationSettingsDesc,
                     style = MaterialTheme.typography.bodySmall,
                     color = ForestColors.TextSecondary
                 )
@@ -933,8 +940,8 @@ fun SettingsScreen(
                     OutlinedTextField(
                         value = officialInflationInput,
                         onValueChange = { officialInflationInput = it },
-                        label = { Text("Oficiali metinė infliacija, %") },
-                        placeholder = { Text("pvz., 4,8") },
+                        label = { Text(strings.officialInflationLabel) },
+                        placeholder = { Text("4,8") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         shape = RoundedCornerShape(14.dp),
@@ -950,7 +957,7 @@ fun SettingsScreen(
                         }
                     ) {
                         Text(
-                            text = "Išsaugoti",
+                            text = strings.save,
                             color = ForestColors.Mint,
                             fontWeight = FontWeight.Bold
                         )
@@ -963,13 +970,13 @@ fun SettingsScreen(
         item(key = "sec_backup") {
             CollapsibleSettingsCard(
                 icon = Icons.Default.CloudDownload,
-                title = "Atsarginė kopija ir eksportas",
-                summary = "JSON kopija ir CSV (Excel)",
+                title = strings.secBackupTitle,
+                summary = strings.backupSummary,
                 expanded = expandedSection == SettingsSection.BACKUP_EXPORT,
                 onToggle = { toggleSection(SettingsSection.BACKUP_EXPORT) }
             ) {
                 Text(
-                    text = "Sukurkite pilną duomenų kopiją su čekiais, kategorijomis ir limitais. Išsaugokite ją telefone, Google Drive ar pasidalykite el. paštu.",
+                    text = strings.backupDesc,
                     style = MaterialTheme.typography.bodySmall,
                     color = ForestColors.TextSecondary
                 )
@@ -996,7 +1003,7 @@ fun SettingsScreen(
                             Icon(Icons.Default.SaveAlt, contentDescription = null, modifier = Modifier.size(18.dp))
                         }
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Sukurti atsarginę kopiją (.json)", fontWeight = FontWeight.Bold)
+                        Text(strings.createBackupBtn, fontWeight = FontWeight.Bold)
                     }
 
                     OutlinedButton(
@@ -1014,7 +1021,7 @@ fun SettingsScreen(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Atkurti iš kopijos (.json)", color = ForestColors.TextPrimary)
+                        Text(strings.restoreBackupBtn, color = ForestColors.TextPrimary)
                     }
 
                     OutlinedButton(
@@ -1030,7 +1037,7 @@ fun SettingsScreen(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Eksportuoti į CSV (Excel)", color = ForestColors.TextPrimary)
+                        Text(strings.exportCsvBtn, color = ForestColors.TextPrimary)
                     }
 
                     OutlinedButton(
@@ -1050,7 +1057,7 @@ fun SettingsScreen(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Importuoti iš CSV / kitos programėlės", color = ForestColors.TextPrimary)
+                        Text(strings.importExternalBtn, color = ForestColors.TextPrimary)
                     }
                 }
             }
@@ -1058,22 +1065,22 @@ fun SettingsScreen(
 
         // 10) Dirbtinis intelektas (Gemini API raktas + DI modelis)
         item(key = "sec_ai") {
-            val aiSummary = if (savedApiKey.isNotBlank()) "Gemini · Įjungtas ($selectedModel)" else "Gemini · Išjungtas"
+            val aiSummary = if (savedApiKey.isNotBlank()) "Gemini · ${strings.aiEnabled} ($selectedModel)" else "Gemini · ${strings.aiDisabled}"
             CollapsibleSettingsCard(
                 icon = Icons.Default.SmartToy,
-                title = "Dirbtinis intelektas",
+                title = strings.secAiTitle,
                 summary = aiSummary,
                 expanded = expandedSection == SettingsSection.AI_GEMINI,
                 onToggle = { toggleSection(SettingsSection.AI_GEMINI) }
             ) {
                 Text(
-                    text = "Gemini API raktas",
+                    text = strings.geminiKeyTitle,
                     style = MaterialTheme.typography.titleSmall,
                     color = ForestColors.TextPrimary
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Raktas saugomas šifruotai tik jūsų telefone (EncryptedSharedPreferences) ir naudojamas tik čekių analizei.",
+                    text = strings.geminiKeyDesc,
                     style = MaterialTheme.typography.bodySmall,
                     color = ForestColors.TextSecondary
                 )
@@ -1084,7 +1091,7 @@ fun SettingsScreen(
                         keyInput = it
                         savedKeyBanner = false
                     },
-                    label = { Text("Įklijuokite Gemini API raktą") },
+                    label = { Text(strings.pasteKeyLabel) },
                     placeholder = { Text("AIzaSy...") },
                     singleLine = true,
                     visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
@@ -1092,7 +1099,7 @@ fun SettingsScreen(
                         IconButton(onClick = { showKey = !showKey }) {
                             Icon(
                                 imageVector = if (showKey) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                contentDescription = if (showKey) "Slėpti raktą" else "Rodyti raktą"
+                                contentDescription = null
                             )
                         }
                     },
@@ -1110,7 +1117,7 @@ fun SettingsScreen(
                     ) {
                         Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Išsaugoti")
+                        Text(strings.save)
                     }
                     if (savedApiKey.isNotBlank()) {
                         OutlinedButton(
@@ -1122,7 +1129,7 @@ fun SettingsScreen(
                         ) {
                             Icon(Icons.Default.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Ištrinti")
+                            Text(strings.delete)
                         }
                     }
                 }
@@ -1137,7 +1144,7 @@ fun SettingsScreen(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = if (savedKeyBanner) "API raktas išsaugotas! Tikrinami aktyvūs modeliai…" else "API raktas yra sukonfigūruotas",
+                            text = if (savedKeyBanner) strings.keySavedChecking else strings.keyConfigured,
                             style = MaterialTheme.typography.bodySmall,
                             color = ForestColors.Mint
                         )
@@ -1148,7 +1155,7 @@ fun SettingsScreen(
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = "DI modelis („Flash“)",
+                        text = strings.aiModelTitle,
                         style = MaterialTheme.typography.titleSmall,
                         color = ForestColors.TextPrimary,
                         modifier = Modifier.weight(1f)
@@ -1163,7 +1170,7 @@ fun SettingsScreen(
                             Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                         }
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Atnaujinti")
+                        Text(strings.refreshModelsBtn)
                     }
                 }
                 Spacer(modifier = Modifier.height(6.dp))
@@ -1257,7 +1264,7 @@ fun SettingsScreen(
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = if (isCheckingUpdate) "Tikrinama…" else "Tikrinti atnaujinimus",
+                        text = if (isCheckingUpdate) strings.checkingUpdates else strings.checkUpdatesBtn,
                         color = ForestColors.TextPrimary
                     )
                 }

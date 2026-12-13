@@ -43,6 +43,7 @@ import lt.cekiukas.app.ui.screens.ScanScreen
 import lt.cekiukas.app.ui.screens.SettingsScreen
 import lt.cekiukas.app.ui.screens.ShelfScreen
 import lt.cekiukas.app.ui.theme.ForestColors
+import lt.cekiukas.app.ui.theme.LocalAppStrings
 
 private object Routes {
     const val HOME = "home"
@@ -56,22 +57,27 @@ private object Routes {
     fun detail(receiptId: Long) = "detail/$receiptId"
 }
 
-private val bottomTabs = listOf(
-    BottomTab(Routes.HOME, "Pradžia", Icons.Outlined.Home, Icons.Filled.Home),
-    BottomTab(Routes.SHELF, "Lentyna", Icons.Outlined.Storefront, Icons.Filled.Storefront),
-    BottomTab(Routes.MONEY, "Kur pinigai", Icons.Outlined.PieChart, Icons.Filled.PieChart),
-    BottomTab(Routes.MORE, "Daugiau", Icons.Filled.MoreHoriz, Icons.Filled.MoreHoriz)
-)
+private val topLevelRoutes = setOf(Routes.HOME, Routes.SHELF, Routes.MONEY, Routes.MORE)
 
 @Composable
 fun CekiukasApp(viewModel: CekiukasViewModel) {
+    val strings = LocalAppStrings.current
+    val bottomTabs = remember(strings) {
+        listOf(
+            BottomTab(Routes.HOME, strings.tabHome, Icons.Outlined.Home, Icons.Filled.Home),
+            BottomTab(Routes.SHELF, strings.tabShelf, Icons.Outlined.Storefront, Icons.Filled.Storefront),
+            BottomTab(Routes.MONEY, strings.tabMoney, Icons.Outlined.PieChart, Icons.Filled.PieChart),
+            BottomTab(Routes.MORE, strings.tabMore, Icons.Filled.MoreHoriz, Icons.Filled.MoreHoriz)
+        )
+    }
+
     val navController = rememberNavController()
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
 
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
-    val showBottomBar = currentRoute in bottomTabs.map { it.route }
+    val showBottomBar = currentRoute in topLevelRoutes
 
     val homeState by viewModel.homeState.collectAsStateWithLifecycle()
     val statisticsState by viewModel.statisticsState.collectAsStateWithLifecycle()
@@ -208,7 +214,8 @@ fun CekiukasApp(viewModel: CekiukasViewModel) {
                         onIncludeLoyaltyChange = viewModel::setIncludeLoyaltyInSpending,
                         onLanguageChange = { lang ->
                             viewModel.setLanguage(lang)
-                            showToast("Kalba nustatyta: ${lang.label}")
+                            val updatedStrings = lt.cekiukas.app.ui.theme.appStringsFor(lang)
+                            showToast("${updatedStrings.languageHeading}: ${updatedStrings.languageLabel(lang)}")
                         },
                         onThemeModeChange = viewModel::setThemeMode,
                         onPeriodStartDayChange = viewModel::setPeriodStartDay,

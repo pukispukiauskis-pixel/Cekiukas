@@ -25,6 +25,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import lt.cekiukas.app.ui.theme.ForestColors
+import lt.cekiukas.app.ui.theme.LocalAppStrings
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -79,14 +80,15 @@ fun ForestDatePickerDialog(
     onDateSelected: (LocalDate) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val strings = LocalAppStrings.current
     val currentConfig = LocalConfiguration.current
-    val lithuanianConfig = remember(currentConfig) {
+    val localizedConfig = remember(currentConfig, strings.localeTag) {
         Configuration(currentConfig).apply {
-            setLocale(Locale.forLanguageTag("lt-LT"))
+            setLocale(Locale.forLanguageTag(strings.localeTag))
         }
     }
 
-    CompositionLocalProvider(LocalConfiguration provides lithuanianConfig) {
+    CompositionLocalProvider(LocalConfiguration provides localizedConfig) {
         val initialMillis = remember(initialDate) {
             initialDate.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
         }
@@ -126,7 +128,7 @@ fun ForestDatePickerDialog(
                     }
                 ) {
                     Text(
-                        text = "Pasirinkti",
+                        text = strings.select,
                         color = ForestColors.Mint,
                         fontWeight = FontWeight.Bold
                     )
@@ -134,7 +136,7 @@ fun ForestDatePickerDialog(
             },
             dismissButton = {
                 TextButton(onClick = onDismiss) {
-                    Text("Atšaukti", color = ForestColors.TextSecondary)
+                    Text(strings.cancel, color = ForestColors.TextSecondary)
                 }
             }
         ) {

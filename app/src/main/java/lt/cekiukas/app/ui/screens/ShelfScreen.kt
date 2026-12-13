@@ -34,6 +34,7 @@ import lt.cekiukas.app.ui.components.ForestCard
 import lt.cekiukas.app.ui.components.ScreenHeader
 import lt.cekiukas.app.ui.components.StoreBadge
 import lt.cekiukas.app.ui.theme.ForestColors
+import lt.cekiukas.app.ui.theme.LocalAppStrings
 import lt.cekiukas.app.util.Formatters
 
 private data class ShelfProduct(
@@ -51,6 +52,7 @@ fun ShelfScreen(
     receipts: List<ReceiptWithItems>,
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalAppStrings.current
     val products = remember(receipts) { buildShelf(receipts) }
 
     LazyColumn(
@@ -62,8 +64,8 @@ fun ShelfScreen(
     ) {
         item {
             ScreenHeader(
-                title = "Lentyna",
-                subtitle = "Jūsų dažniausiai perkamos prekės"
+                title = strings.shelfTitle,
+                subtitle = strings.shelfSubtitle
             )
         }
 
@@ -79,12 +81,12 @@ fun ShelfScreen(
                     Spacer(modifier = Modifier.width(14.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Netrukus daugiau",
+                            text = strings.shelfSoonTitle,
                             style = MaterialTheme.typography.titleSmall,
                             color = ForestColors.TextPrimary
                         )
                         Text(
-                            text = "Kainų palyginimas tarp parduotuvių, mėgstamos prekės ir pirkinių sąrašai atsiras kitame etape.",
+                            text = strings.shelfSoonDesc,
                             style = MaterialTheme.typography.bodySmall,
                             color = ForestColors.TextSecondary
                         )
@@ -108,12 +110,12 @@ fun ShelfScreen(
                         )
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            text = "Lentyna dar tuščia",
+                            text = strings.shelfEmptyTitle,
                             style = MaterialTheme.typography.titleMedium,
                             color = ForestColors.TextPrimary
                         )
                         Text(
-                            text = "Nuskenuokite kelis čekius – čia atsiras dažniausiai perkamos prekės ir paskutinės jų kainos.",
+                            text = strings.shelfEmptyDesc,
                             style = MaterialTheme.typography.bodySmall,
                             color = ForestColors.TextSecondary,
                             textAlign = TextAlign.Center

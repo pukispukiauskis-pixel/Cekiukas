@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
@@ -67,6 +66,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import lt.cekiukas.app.ui.theme.ForestColors
+import lt.cekiukas.app.ui.theme.LocalAppStrings
 import java.io.File
 
 @Composable
@@ -81,6 +81,7 @@ fun ScanScreen(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val strings = LocalAppStrings.current
 
     var hasCameraPermission by remember {
         mutableStateOf(
@@ -96,7 +97,7 @@ fun ScanScreen(
     }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
+        contract = ActivityResultContracts.GetContent()
     ) { uri ->
         if (uri != null) {
             onImageSelected(uri)
@@ -212,7 +213,7 @@ fun ScanScreen(
                         shape = RoundedCornerShape(14.dp)
                     ) {
                         Text(
-                            text = "Nukreipkite kamerą į čekį",
+                            text = strings.pointCameraHint,
                             style = MaterialTheme.typography.labelLarge,
                             color = Color.White,
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
@@ -262,7 +263,7 @@ fun ScanScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Nėra Gemini API rakto – spauskite čia nustatyti",
+                                text = strings.noApiKeyBanner,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onErrorContainer
                             )
@@ -285,9 +286,10 @@ fun ScanScreen(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     FilledTonalIconButton(
                         onClick = {
-                            photoPickerLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
+                            runCatching { photoPickerLauncher.launch("image/*") }
+                                .onFailure { err ->
+                                    cameraError = "Nepavyko atidaryti galerijos: ${err.localizedMessage ?: "nežinoma klaida"}"
+                                }
                         },
                         enabled = !isAnalyzing,
                         colors = IconButtonDefaults.filledTonalIconButtonColors(
@@ -296,30 +298,38 @@ fun ScanScreen(
                         ),
                         modifier = Modifier.size(52.dp)
                     ) {
-                        Icon(Icons.Default.PhotoLibrary, contentDescription = "Galerija")
+                        Icon(Icons.Default.PhotoLibrary, contentDescription = strings.galleryBtn)
                     }
                     Spacer(modifier = Modifier.height(4.dp))
-                    Text("Galerija", style = MaterialTheme.typography.labelSmall, color = ForestColors.TextPrimary)
+                    Text(strings.galleryBtn, style = MaterialTheme.typography.labelSmall, color = ForestColors.TextPrimary)
                 }
 
                 Button(
                     onClick = {
-                        val capture = imageCapture ?: return@Button
-                        val photoFile = File(context.cacheDir, "capture_${System.currentTimeMillis()}.jpg")
-                        val outputOptions = ImageCapture.OutputFileOptions.Builder(photoFile).build()
-                        capture.takePicture(
-                            outputOptions,
-                            ContextCompat.getMainExecutor(context),
-                            object : ImageCapture.OnImageSavedCallback {
-                                override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
-                                    onImageSelected(Uri.fromFile(photoFile))
-                                }
+                        val capture = imageCapture
+                        if (capture == null) {
+                            cameraError = "Kamera dar ruošiama – palaukite akimirką ir bandykite dar kartą."
+                            return@Button
+                        }
+                        try {
+                            val photoFile = File(context.cacheDir, "capture_${System.currentTimeMillis()}.jpg")
+                            val outputOptions = ImageCapture.OutputFileOptions.Builder(photoFile).build()
+                            capture.takePicture(
+                                outputOptions,
+                                ContextCompat.getMainExecutor(context),
+                                object : ImageCapture.OnImageSavedCallback {
+                                    override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
+                                        onImageSelected(Uri.fromFile(photoFile))
+                                    }
 
-                                override fun onError(exception: ImageCaptureException) {
-                                    cameraError = "Nepavyko nufotografuoti: ${exception.localizedMessage}"
+                                    override fun onError(exception: ImageCaptureException) {
+                                        cameraError = "Nepavyko nufotografuoti: ${exception.localizedMessage ?: "kameros klaida"}"
+                                    }
                                 }
-                            }
-                        )
+                            )
+                        } catch (t: Throwable) {
+                            cameraError = "Nepavyko nufotografuoti: ${t.localizedMessage ?: t.javaClass.simpleName}"
+                        }
                     },
                     enabled = !isAnalyzing,
                     shape = CircleShape,
@@ -333,7 +343,7 @@ fun ScanScreen(
                 ) {
                     Icon(
                         imageVector = Icons.Default.CameraAlt,
-                        contentDescription = "Fotografuoti čekį",
+                        contentDescription = strings.takePhotoDesc,
                         modifier = Modifier.size(30.dp)
                     )
                 }
@@ -348,10 +358,10 @@ fun ScanScreen(
                         ),
                         modifier = Modifier.size(52.dp)
                     ) {
-                        Icon(Icons.Default.EditNote, contentDescription = "Rankinis įvedimas")
+                        Icon(Icons.Default.EditNote, contentDescription = strings.manualBtn)
                     }
                     Spacer(modifier = Modifier.height(4.dp))
-                    Text("Rankiniu", style = MaterialTheme.typography.labelSmall, color = ForestColors.TextPrimary)
+                    Text(strings.manualBtn, style = MaterialTheme.typography.labelSmall, color = ForestColors.TextPrimary)
                 }
             }
         } else {
@@ -386,14 +396,14 @@ fun ScanScreen(
                     )
                     Spacer(modifier = Modifier.height(16.dp))
                     Text(
-                        text = "Reikalingas kameros leidimas",
+                        text = strings.cameraPermTitle,
                         style = MaterialTheme.typography.headlineSmall,
                         color = ForestColors.TextPrimary,
                         textAlign = TextAlign.Center
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "Norėdami fotografuoti parduotuvių čekius, suteikite kameros leidimą arba pasirinkite čekio nuotrauką iš galerijos.",
+                        text = strings.cameraPermDesc,
                         style = MaterialTheme.typography.bodyMedium,
                         color = ForestColors.TextSecondary,
                         textAlign = TextAlign.Center
@@ -405,20 +415,21 @@ fun ScanScreen(
                     ) {
                         Icon(Icons.Default.CameraAlt, contentDescription = null)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Suteikti kameros leidimą")
+                        Text(strings.grantCameraPerm)
                     }
                     Spacer(modifier = Modifier.height(12.dp))
                     FilledTonalButton(
                         onClick = {
-                            photoPickerLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
+                            runCatching { photoPickerLauncher.launch("image/*") }
+                                .onFailure { err ->
+                                    cameraError = "Nepavyko atidaryti galerijos: ${err.localizedMessage ?: "nežinoma klaida"}"
+                                }
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Icon(Icons.Default.PhotoLibrary, contentDescription = null)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Pasirinkti iš galerijos")
+                        Text(strings.pickFromGallery)
                     }
                     Spacer(modifier = Modifier.height(12.dp))
                     OutlinedButton(
@@ -427,7 +438,7 @@ fun ScanScreen(
                     ) {
                         Icon(Icons.Default.EditNote, contentDescription = null)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Įvesti čekį rankiniu būdu")
+                        Text(strings.enterManually)
                     }
                 }
             }
@@ -437,11 +448,11 @@ fun ScanScreen(
     cameraError?.let { errorText ->
         AlertDialog(
             onDismissRequest = { cameraError = null },
-            title = { Text("Kameros klaida") },
+            title = { Text(strings.cameraErrorTitle) },
             text = { Text(errorText) },
             confirmButton = {
                 TextButton(onClick = { cameraError = null }) {
-                    Text("Gerai")
+                    Text(strings.ok)
                 }
             },
             dismissButton = {
@@ -451,7 +462,7 @@ fun ScanScreen(
                         onManualEntry()
                     }
                 ) {
-                    Text("Įvesti rankiniu būdu")
+                    Text(strings.enterManually)
                 }
             }
         )

@@ -72,6 +72,7 @@ import lt.cekiukas.app.ui.components.ForestDatePickerDialog
 import lt.cekiukas.app.ui.components.PeriodSwitcher
 import lt.cekiukas.app.ui.components.ScreenHeader
 import lt.cekiukas.app.ui.theme.ForestColors
+import lt.cekiukas.app.ui.theme.LocalAppStrings
 import lt.cekiukas.app.util.Formatters
 import java.time.LocalDate
 import java.util.Locale
@@ -93,6 +94,7 @@ fun MoneyScreen(
     onReceiptClick: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalAppStrings.current
     var showInflationBasket by remember { mutableStateOf(false) }
     var showPeriodDatePicker by remember { mutableStateOf(false) }
     var storeDialogTarget by remember { mutableStateOf<StoreSummary?>(null) }
@@ -105,7 +107,7 @@ fun MoneyScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item(key = "header") {
-            ScreenHeader(title = "Statistika")
+            ScreenHeader(title = strings.statsTitle)
         }
 
         // 4 segmentų piliulės filtras
@@ -263,7 +265,7 @@ fun MoneyScreen(
             },
             confirmButton = {
                 TextButton(onClick = { storeDialogTarget = null }) {
-                    Text("Uždaryti")
+                    Text(strings.close)
                 }
             }
         )
@@ -277,6 +279,7 @@ private fun RangeSegmentedPill(
     selected: StatsRange,
     onSelect: (StatsRange) -> Unit
 ) {
+    val strings = LocalAppStrings.current
     val pillShape = RoundedCornerShape(22.dp)
     Row(
         modifier = Modifier
@@ -289,6 +292,12 @@ private fun RangeSegmentedPill(
     ) {
         StatsRange.entries.forEach { range ->
             val isActive = range == selected
+            val rangeLabel = when (range) {
+                StatsRange.MONTH -> strings.rangeMonth
+                StatsRange.THREE_MONTHS -> strings.range3Months
+                StatsRange.YEAR -> strings.rangeYear
+                StatsRange.ALL -> strings.rangeAll
+            }
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -299,7 +308,7 @@ private fun RangeSegmentedPill(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = range.label,
+                    text = rangeLabel,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
                     color = if (isActive) ForestColors.OnAccent else ForestColors.TextSecondary,
@@ -317,6 +326,7 @@ private fun InflationCard(
     stats: InflationStats,
     onOpenBasket: () -> Unit
 ) {
+    val strings = LocalAppStrings.current
     ForestCard(
         onClick = onOpenBasket,
         contentPadding = PaddingValues(18.dp)
@@ -327,7 +337,7 @@ private fun InflationCard(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = "Mano infliacija",
+                text = strings.cardInflationTitle,
                 style = MaterialTheme.typography.titleMedium,
                 color = ForestColors.TextPrimary
             )
@@ -373,7 +383,7 @@ private fun InflationCard(
                 )
             } else {
                 Text(
-                    text = "Reikia daugiau čekių",
+                    text = strings.needMoreReceipts,
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
                     color = ForestColors.TextPrimary
@@ -470,7 +480,7 @@ private fun InflationCard(
             )
             Spacer(modifier = Modifier.width(6.dp))
             Text(
-                text = "Įvesti / tvarkyti krepšelį",
+                text = strings.manageBasketBtn,
                 color = ForestColors.Mint,
                 fontWeight = FontWeight.SemiBold
             )
@@ -485,11 +495,17 @@ private fun MonthlySpendingCard(
     range: StatsRange,
     stats: MonthlySpendingStats
 ) {
+    val strings = LocalAppStrings.current
     val cardTitle = when (range) {
-        StatsRange.MONTH -> "Išleista per mėnesį"
-        StatsRange.THREE_MONTHS -> "Išleista per 3 mėnesius"
-        StatsRange.YEAR -> "Išleista per metus"
-        StatsRange.ALL -> "Išleista iš viso"
+        StatsRange.MONTH -> strings.cardSpentMonth
+        StatsRange.THREE_MONTHS -> strings.cardSpent3Months
+        StatsRange.YEAR -> strings.cardSpentYear
+        StatsRange.ALL -> strings.cardSpentAll
+    }
+    val modeLabel = if (stats.calculationModeLabel.contains("lojalum", ignoreCase = true)) {
+        strings.includingLoyalty
+    } else {
+        strings.paidMoneyOnly
     }
 
     ForestCard(contentPadding = PaddingValues(18.dp)) {
@@ -499,7 +515,7 @@ private fun MonthlySpendingCard(
             color = ForestColors.TextPrimary
         )
         Text(
-            text = stats.calculationModeLabel,
+            text = modeLabel,
             style = MaterialTheme.typography.bodySmall,
             color = ForestColors.TextSecondary
         )
@@ -536,14 +552,8 @@ private fun MonthlySpendingCard(
         Spacer(modifier = Modifier.height(6.dp))
 
         if (range != StatsRange.ALL) {
-            val prevLabel = when (range) {
-                StatsRange.MONTH -> "Praėjusį mėnesį"
-                StatsRange.THREE_MONTHS -> "Ankstesnius 3 mėn."
-                StatsRange.YEAR -> "Praėjusiais metais"
-                StatsRange.ALL -> ""
-            }
             Text(
-                text = "$prevLabel: ${Formatters.formatEur(stats.previousTotal)}",
+                text = "${strings.prevPeriodLabel}: ${Formatters.formatEur(stats.previousTotal)}",
                 style = MaterialTheme.typography.bodySmall,
                 color = ForestColors.TextSecondary
             )
@@ -555,14 +565,15 @@ private fun MonthlySpendingCard(
 
 @Composable
 private fun BasketCompositionCard(stats: BasketCompositionStats) {
+    val strings = LocalAppStrings.current
     ForestCard(contentPadding = PaddingValues(18.dp)) {
         Text(
-            text = "Krepšelio sudėtis",
+            text = strings.cardBasketTitle,
             style = MaterialTheme.typography.titleMedium,
             color = ForestColors.TextPrimary
         )
         Text(
-            text = "Maisto ir buities pirkinių dalys pagal sumą",
+            text = strings.cardBasketSub,
             style = MaterialTheme.typography.bodySmall,
             color = ForestColors.TextSecondary
         )
@@ -657,9 +668,11 @@ private fun StoreSpendingCard(
     stats: StoreSpendingStats,
     onStoreClick: (StoreSummary) -> Unit
 ) {
+    val strings = LocalAppStrings.current
+    val trackBorderColor = ForestColors.CardBorder
     ForestCard(contentPadding = PaddingValues(18.dp)) {
         Text(
-            text = "Išlaidos pagal parduotuves",
+            text = strings.cardStoresTitle,
             style = MaterialTheme.typography.titleMedium,
             color = ForestColors.TextPrimary
         )
@@ -696,7 +709,7 @@ private fun StoreSpendingCard(
                         val arcSize = Size(diameter, diameter)
 
                         drawArc(
-                            color = ForestColors.CardBorder,
+                            color = trackBorderColor,
                             startAngle = 0f,
                             sweepAngle = 360f,
                             useCenter = false,
@@ -792,7 +805,7 @@ private fun StoreSpendingCard(
 
             Spacer(modifier = Modifier.height(10.dp))
             Text(
-                text = "Paspauskite parduotuvę, kad pamatytumėte jos čekius. Išlaidos be čekio čia neįskaičiuojamos.",
+                text = strings.cardStoresHint,
                 style = MaterialTheme.typography.bodySmall,
                 color = ForestColors.TextSecondary
             )
@@ -804,9 +817,13 @@ private fun StoreSpendingCard(
 
 @Composable
 private fun SixMonthCashflowCard(stats: SixMonthCashflowStats) {
+    val strings = LocalAppStrings.current
+    val axisColor = ForestColors.CardBorder
+    val incomeBarColor = ForestColors.Mint
+    val expenseBarColor = ForestColors.Coral
     ForestCard(contentPadding = PaddingValues(18.dp)) {
         Text(
-            text = "Pajamos ir išlaidos per 6 mėnesius",
+            text = strings.cardCashflowTitle,
             style = MaterialTheme.typography.titleMedium,
             color = ForestColors.TextPrimary
         )
@@ -840,7 +857,7 @@ private fun SixMonthCashflowCard(stats: SixMonthCashflowStats) {
                 val radius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
 
                 drawLine(
-                    color = ForestColors.CardBorder,
+                    color = axisColor,
                     start = Offset(0f, bottomY),
                     end = Offset(size.width, bottomY),
                     strokeWidth = 1.dp.toPx()
@@ -853,7 +870,7 @@ private fun SixMonthCashflowCard(stats: SixMonthCashflowStats) {
 
                     if (incH > 0f) {
                         drawRoundRect(
-                            color = ForestColors.Mint,
+                            color = incomeBarColor,
                             topLeft = Offset(centerX - gap / 2f - barWidth, bottomY - incH),
                             size = Size(barWidth, incH),
                             cornerRadius = radius
@@ -861,7 +878,7 @@ private fun SixMonthCashflowCard(stats: SixMonthCashflowStats) {
                     }
                     if (expH > 0f) {
                         drawRoundRect(
-                            color = ForestColors.Coral,
+                            color = expenseBarColor,
                             topLeft = Offset(centerX + gap / 2f, bottomY - expH),
                             size = Size(barWidth, expH),
                             cornerRadius = radius
@@ -915,10 +932,10 @@ private fun SixMonthCashflowCard(stats: SixMonthCashflowStats) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                LegendSquare(color = ForestColors.Mint, label = "Pajamos")
-                LegendSquare(color = ForestColors.Coral, label = "Išlaidos")
+                LegendSquare(color = ForestColors.Mint, label = strings.legendIncome)
+                LegendSquare(color = ForestColors.Coral, label = strings.legendExpense)
                 Text(
-                    text = "Apačioje – likutis, €",
+                    text = strings.legendNetBottom,
                     style = MaterialTheme.typography.bodySmall,
                     color = ForestColors.TextSecondary,
                     maxLines = 1,
@@ -951,9 +968,10 @@ private fun LegendSquare(color: Color, label: String) {
 
 @Composable
 private fun DiscountsLoyaltyCard(stats: DiscountsLoyaltyStats) {
+    val strings = LocalAppStrings.current
     ForestCard(contentPadding = PaddingValues(18.dp)) {
         Text(
-            text = "Nuolaidos ir lojalumo pinigai",
+            text = strings.cardDiscountsTitle,
             style = MaterialTheme.typography.titleMedium,
             color = ForestColors.TextPrimary
         )
@@ -962,17 +980,17 @@ private fun DiscountsLoyaltyCard(stats: DiscountsLoyaltyStats) {
 
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SummaryAmountRow(
-                label = "Sutaupyta nuolaidomis",
+                label = strings.savedDiscounts,
                 value = Formatters.formatEur(stats.totalDiscountSaved),
                 valueColor = ForestColors.Amber
             )
             SummaryAmountRow(
-                label = "Panaudota lojalumo pinigų",
+                label = strings.loyaltyUsed,
                 value = Formatters.formatEur(stats.totalLoyaltyUsed),
                 valueColor = ForestColors.Amber
             )
             SummaryAmountRow(
-                label = "Sukaupta už šį čekį",
+                label = strings.loyaltyEarned,
                 value = "+${Formatters.formatEur(stats.totalLoyaltyEarned)}",
                 valueColor = ForestColors.Mint
             )

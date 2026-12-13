@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import lt.cekiukas.app.ui.theme.ForestColors
+import lt.cekiukas.app.ui.theme.LocalAppStrings
 
 // ---------- Kortelė ----------
 
@@ -144,7 +145,7 @@ fun StoreBadge(
 fun Hourglass(remainingFraction: Float, modifier: Modifier = Modifier) {
     val sandTop = remainingFraction.coerceIn(0f, 1f)
     val sandBottom = 1f - sandTop
-    val outline = Color.White
+    val outline = ForestColors.TextPrimary
     val sand = ForestColors.Amber
 
     Canvas(modifier = modifier) {
@@ -301,33 +302,45 @@ fun ForestBottomBar(
     onCameraClick: () -> Unit
 ) {
     val cameraShape = RoundedCornerShape(18.dp)
+    val strings = LocalAppStrings.current
     Box(modifier = Modifier.fillMaxWidth()) {
-        Row(
+        Column(
             modifier = Modifier
                 .padding(top = 20.dp)
                 .fillMaxWidth()
                 .background(ForestColors.BottomBar)
-                .navigationBarsPadding()
-                .height(70.dp)
-                .padding(horizontal = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
         ) {
-            tabs.take(2).forEach { tab ->
-                BottomBarItem(
-                    tab = tab,
-                    selected = currentRoute == tab.route,
-                    onClick = { onTabSelected(tab.route) },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            Spacer(modifier = Modifier.width(80.dp))
-            tabs.drop(2).forEach { tab ->
-                BottomBarItem(
-                    tab = tab,
-                    selected = currentRoute == tab.route,
-                    onClick = { onTabSelected(tab.route) },
-                    modifier = Modifier.weight(1f)
-                )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(ForestColors.CardBorder)
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .height(70.dp)
+                    .padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                tabs.take(2).forEach { tab ->
+                    BottomBarItem(
+                        tab = tab,
+                        selected = currentRoute == tab.route,
+                        onClick = { onTabSelected(tab.route) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Spacer(modifier = Modifier.width(80.dp))
+                tabs.drop(2).forEach { tab ->
+                    BottomBarItem(
+                        tab = tab,
+                        selected = currentRoute == tab.route,
+                        onClick = { onTabSelected(tab.route) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
         }
 
@@ -348,7 +361,7 @@ fun ForestBottomBar(
         ) {
             Icon(
                 imageVector = Icons.Filled.PhotoCamera,
-                contentDescription = "Fotografuoti čekį",
+                contentDescription = strings.takePhotoDesc,
                 tint = ForestColors.OnAccent,
                 modifier = Modifier.size(30.dp)
             )
@@ -367,7 +380,7 @@ private fun BottomBarItem(
         targetValue = if (selected) ForestColors.AmberDark else Color.Transparent,
         label = "bottomPill"
     )
-    val contentColor = if (selected) Color.White else ForestColors.TextSecondary
+    val contentColor = if (selected) ForestColors.TextPrimary else ForestColors.TextSecondary
 
     Column(
         modifier = modifier

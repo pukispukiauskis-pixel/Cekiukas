@@ -6,9 +6,12 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import lt.cekiukas.app.data.local.AppThemeMode
 import lt.cekiukas.app.ui.CekiukasApp
 import lt.cekiukas.app.ui.CekiukasViewModel
 import lt.cekiukas.app.ui.theme.CekiukasTheme
@@ -34,7 +37,32 @@ class MainActivity : ComponentActivity() {
         setContent {
             val viewModel: CekiukasViewModel = viewModel(factory = factory)
             val settings by viewModel.settingsFlow.collectAsStateWithLifecycle()
-            CekiukasTheme(themeMode = settings.themeMode) {
+            val systemDark = isSystemInDarkTheme()
+            val useDark = when (settings.themeMode) {
+                AppThemeMode.DARK -> true
+                AppThemeMode.LIGHT -> false
+                AppThemeMode.SYSTEM -> systemDark
+            }
+
+            LaunchedEffect(useDark) {
+                enableEdgeToEdge(
+                    statusBarStyle = if (useDark) {
+                        SystemBarStyle.dark(Color.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                    },
+                    navigationBarStyle = if (useDark) {
+                        SystemBarStyle.dark(Color.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                    }
+                )
+            }
+
+            CekiukasTheme(
+                themeMode = settings.themeMode,
+                language = settings.language
+            ) {
                 CekiukasApp(viewModel = viewModel)
             }
         }

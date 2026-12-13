@@ -35,6 +35,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import lt.cekiukas.app.ui.AppUpdateUiState
 import lt.cekiukas.app.ui.theme.ForestColors
+import lt.cekiukas.app.ui.theme.LocalAppStrings
 import java.util.Locale
 
 @Composable
@@ -44,6 +45,7 @@ fun AppUpdateDialog(
     onUpdateClick: () -> Unit
 ) {
     val release = state.availableRelease ?: return
+    val strings = LocalAppStrings.current
 
     Dialog(
         onDismissRequest = { if (!state.isDownloading) onDismiss() },
@@ -164,7 +166,7 @@ fun AppUpdateDialog(
                         onClick = onDismiss,
                         enabled = !state.isDownloading
                     ) {
-                        Text("Vėliau", color = ForestColors.TextSecondary)
+                        Text(strings.later, color = ForestColors.TextSecondary)
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     Button(
@@ -183,7 +185,7 @@ fun AppUpdateDialog(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = if (state.downloadedApkFile != null) "Įdiegti" else "Atnaujinti",
+                            text = if (state.downloadedApkFile != null) strings.install else strings.update,
                             fontWeight = FontWeight.Bold
                         )
                     }

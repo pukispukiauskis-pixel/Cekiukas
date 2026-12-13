@@ -8,67 +8,171 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import lt.cekiukas.app.data.local.AppLanguage
 import lt.cekiukas.app.data.local.AppThemeMode
 
-/** „Dark Forest Green“ paletė. */
+@Immutable
+data class CekiukasPalette(
+    val background: Color,
+    val card: Color,
+    val cardBorder: Color,
+    val bottomBar: Color,
+    val mint: Color,
+    val amber: Color,
+    val amberDark: Color,
+    val coral: Color,
+    val textPrimary: Color,
+    val textSecondary: Color,
+    val onAccent: Color,
+    val isDark: Boolean
+)
+
+/** Tamsi „Dark Forest Green“ paletė. */
+val DarkForestPalette = CekiukasPalette(
+    background = Color(0xFF0E120F),
+    card = Color(0xFF1A241E),
+    cardBorder = Color(0xFF26352C),
+    bottomBar = Color(0xFF16211B),
+    mint = Color(0xFF7BD8A8),
+    amber = Color(0xFFEBB44B),
+    amberDark = Color(0xFF4A3516),
+    coral = Color(0xFFE57373),
+    textPrimary = Color(0xFFE8EDE9),
+    textSecondary = Color(0xFF8F9E94),
+    onAccent = Color(0xFF0E120F),
+    isDark = true
+)
+
+/** Švari šviesi „Light Forest Green“ paletė. */
+val LightForestPalette = CekiukasPalette(
+    background = Color(0xFFF4F7F5),
+    card = Color(0xFFFFFFFF),
+    cardBorder = Color(0xFFDCE5DF),
+    bottomBar = Color(0xFFFFFFFF),
+    mint = Color(0xFF2E8B57),
+    amber = Color(0xFFD4962A),
+    amberDark = Color(0xFFF5E6C8),
+    coral = Color(0xFFD64545),
+    textPrimary = Color(0xFF142219),
+    textSecondary = Color(0xFF52665A),
+    onAccent = Color(0xFFFFFFFF),
+    isDark = false
+)
+
+val LocalCekiukasColors = staticCompositionLocalOf { DarkForestPalette }
+
+/** Dinaminė spalvų prieiga – automatiškai prisitaiko prie pasirinktos tamsios arba šviesios temos. */
 object ForestColors {
-    val Background = Color(0xFF0E120F)
-    val Card = Color(0xFF1A241E)
-    val CardBorder = Color(0xFF26352C)
-    val BottomBar = Color(0xFF16211B)
-
-    val Mint = Color(0xFF7BD8A8)
-    val Amber = Color(0xFFEBB44B)
-    val AmberDark = Color(0xFF4A3516)
-    val Coral = Color(0xFFE57373)
-
-    val TextPrimary = Color(0xFFE8EDE9)
-    val TextSecondary = Color(0xFF8F9E94)
-    val OnAccent = Color(0xFF0E120F)
+    val Background: Color
+        @Composable @ReadOnlyComposable get() = LocalCekiukasColors.current.background
+    val Card: Color
+        @Composable @ReadOnlyComposable get() = LocalCekiukasColors.current.card
+    val CardBorder: Color
+        @Composable @ReadOnlyComposable get() = LocalCekiukasColors.current.cardBorder
+    val BottomBar: Color
+        @Composable @ReadOnlyComposable get() = LocalCekiukasColors.current.bottomBar
+    val Mint: Color
+        @Composable @ReadOnlyComposable get() = LocalCekiukasColors.current.mint
+    val Amber: Color
+        @Composable @ReadOnlyComposable get() = LocalCekiukasColors.current.amber
+    val AmberDark: Color
+        @Composable @ReadOnlyComposable get() = LocalCekiukasColors.current.amberDark
+    val Coral: Color
+        @Composable @ReadOnlyComposable get() = LocalCekiukasColors.current.coral
+    val TextPrimary: Color
+        @Composable @ReadOnlyComposable get() = LocalCekiukasColors.current.textPrimary
+    val TextSecondary: Color
+        @Composable @ReadOnlyComposable get() = LocalCekiukasColors.current.textSecondary
+    val OnAccent: Color
+        @Composable @ReadOnlyComposable get() = LocalCekiukasColors.current.onAccent
 }
 
 private val ForestDarkScheme = darkColorScheme(
-    primary = ForestColors.Mint,
-    onPrimary = ForestColors.OnAccent,
+    primary = DarkForestPalette.mint,
+    onPrimary = DarkForestPalette.onAccent,
     primaryContainer = Color(0xFF1F3A2C),
-    onPrimaryContainer = ForestColors.TextPrimary,
-    inversePrimary = Color(0xFF1B6B52),
-    secondary = ForestColors.Amber,
+    onPrimaryContainer = DarkForestPalette.textPrimary,
+    inversePrimary = Color(0xFF2E8B57),
+    secondary = DarkForestPalette.amber,
     onSecondary = Color(0xFF2A1C00),
-    secondaryContainer = ForestColors.AmberDark,
+    secondaryContainer = DarkForestPalette.amberDark,
     onSecondaryContainer = Color(0xFFFFE0A3),
-    tertiary = ForestColors.Coral,
+    tertiary = DarkForestPalette.coral,
     onTertiary = Color(0xFF2D0A0A),
     tertiaryContainer = Color(0xFF4A2222),
     onTertiaryContainer = Color(0xFFFFDAD6),
-    background = ForestColors.Background,
-    onBackground = ForestColors.TextPrimary,
-    surface = ForestColors.Card,
-    onSurface = ForestColors.TextPrimary,
-    surfaceVariant = ForestColors.CardBorder,
-    onSurfaceVariant = ForestColors.TextSecondary,
-    surfaceTint = ForestColors.Mint,
-    inverseSurface = ForestColors.TextPrimary,
-    inverseOnSurface = ForestColors.Background,
-    error = ForestColors.Coral,
-    onError = ForestColors.OnAccent,
+    background = DarkForestPalette.background,
+    onBackground = DarkForestPalette.textPrimary,
+    surface = DarkForestPalette.card,
+    onSurface = DarkForestPalette.textPrimary,
+    surfaceVariant = DarkForestPalette.cardBorder,
+    onSurfaceVariant = DarkForestPalette.textSecondary,
+    surfaceTint = DarkForestPalette.mint,
+    inverseSurface = DarkForestPalette.textPrimary,
+    inverseOnSurface = DarkForestPalette.background,
+    error = DarkForestPalette.coral,
+    onError = DarkForestPalette.onAccent,
     errorContainer = Color(0xFF4A2222),
     onErrorContainer = Color(0xFFFFDAD6),
     outline = Color(0xFF3A4B40),
-    outlineVariant = ForestColors.CardBorder,
+    outlineVariant = DarkForestPalette.cardBorder,
     scrim = Color.Black,
     surfaceBright = Color(0xFF2C3A31),
-    surfaceDim = ForestColors.Background,
+    surfaceDim = DarkForestPalette.background,
     surfaceContainerLowest = Color(0xFF0B0F0C),
     surfaceContainerLow = Color(0xFF141B16),
-    surfaceContainer = ForestColors.BottomBar,
+    surfaceContainer = DarkForestPalette.bottomBar,
     surfaceContainerHigh = Color(0xFF1E2A23),
-    surfaceContainerHighest = ForestColors.CardBorder
+    surfaceContainerHighest = DarkForestPalette.cardBorder
+)
+
+private val ForestLightScheme = lightColorScheme(
+    primary = LightForestPalette.mint,
+    onPrimary = LightForestPalette.onAccent,
+    primaryContainer = Color(0xFFD6F2E2),
+    onPrimaryContainer = Color(0xFF0D3320),
+    inversePrimary = DarkForestPalette.mint,
+    secondary = LightForestPalette.amber,
+    onSecondary = Color.White,
+    secondaryContainer = LightForestPalette.amberDark,
+    onSecondaryContainer = Color(0xFF3A2500),
+    tertiary = LightForestPalette.coral,
+    onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFFFDAD6),
+    onTertiaryContainer = Color(0xFF410002),
+    background = LightForestPalette.background,
+    onBackground = LightForestPalette.textPrimary,
+    surface = LightForestPalette.card,
+    onSurface = LightForestPalette.textPrimary,
+    surfaceVariant = Color(0xFFE7EFEA),
+    onSurfaceVariant = LightForestPalette.textSecondary,
+    surfaceTint = LightForestPalette.mint,
+    inverseSurface = Color(0xFF1A241E),
+    inverseOnSurface = Color(0xFFE8EDE9),
+    error = LightForestPalette.coral,
+    onError = Color.White,
+    errorContainer = Color(0xFFFFDAD6),
+    onErrorContainer = Color(0xFF410002),
+    outline = Color(0xFF8FA396),
+    outlineVariant = LightForestPalette.cardBorder,
+    scrim = Color.Black,
+    surfaceBright = Color(0xFFFFFFFF),
+    surfaceDim = Color(0xFFE4ECE7),
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFF7FAF8),
+    surfaceContainer = Color(0xFFF0F5F2),
+    surfaceContainerHigh = Color(0xFFE9F0EC),
+    surfaceContainerHighest = LightForestPalette.cardBorder
 )
 
 private val CekiukasTypography = Typography(
@@ -133,31 +237,10 @@ private val CekiukasShapes = Shapes(
     extraLarge = RoundedCornerShape(28.dp)
 )
 
-private val ForestLightScheme = lightColorScheme(
-    primary = Color(0xFF1B6B52),
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFC5F2DF),
-    onPrimaryContainer = Color(0xFF002116),
-    secondary = Color(0xFFB37D15),
-    onSecondary = Color.White,
-    secondaryContainer = Color(0xFFFFE4B5),
-    onSecondaryContainer = Color(0xFF2B1C00),
-    tertiary = Color(0xFFC64747),
-    onTertiary = Color.White,
-    background = Color(0xFFF3F7F4),
-    onBackground = Color(0xFF141D17),
-    surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF141D17),
-    surfaceVariant = Color(0xFFDBE5DE),
-    onSurfaceVariant = Color(0xFF47574D),
-    outline = Color(0xFF728278),
-    error = Color(0xFFBA1A1A),
-    onError = Color.White
-)
-
 @Composable
 fun CekiukasTheme(
     themeMode: AppThemeMode = AppThemeMode.DARK,
+    language: AppLanguage = AppLanguage.SYSTEM,
     content: @Composable () -> Unit
 ) {
     val useDark = when (themeMode) {
@@ -165,10 +248,18 @@ fun CekiukasTheme(
         AppThemeMode.LIGHT -> false
         AppThemeMode.SYSTEM -> isSystemInDarkTheme()
     }
-    MaterialTheme(
-        colorScheme = if (useDark) ForestDarkScheme else ForestLightScheme,
-        typography = CekiukasTypography,
-        shapes = CekiukasShapes,
-        content = content
-    )
+    val palette = if (useDark) DarkForestPalette else LightForestPalette
+    val strings = remember(language) { appStringsFor(language) }
+
+    CompositionLocalProvider(
+        LocalCekiukasColors provides palette,
+        LocalAppStrings provides strings
+    ) {
+        MaterialTheme(
+            colorScheme = if (useDark) ForestDarkScheme else ForestLightScheme,
+            typography = CekiukasTypography,
+            shapes = CekiukasShapes,
+            content = content
+        )
+    }
 }

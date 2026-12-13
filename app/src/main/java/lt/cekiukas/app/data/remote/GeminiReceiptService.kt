@@ -13,6 +13,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -30,7 +31,9 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.InputStream
 import java.time.LocalDate
 import java.util.concurrent.TimeUnit
 import kotlin.math.max
@@ -166,9 +169,9 @@ class GeminiReceiptService(
         onProgress("Ruošiama nuotrauka…")
         val prepared = try {
             prepareInput(imageUri)
-        } catch (e: Exception) {
+        } catch (t: Throwable) {
             return@withContext GeminiReceiptResult.Error(
-                message = "Nepavyko nuskaityti nuotraukos: ${e.localizedMessage ?: "nežinoma klaida"}"
+                message = "Nepavyko perskaityti nuotraukos: ${t.localizedMessage ?: t.javaClass.simpleName}"
             )
         }
 
@@ -183,26 +186,24 @@ class GeminiReceiptService(
             .ifBlank { SecurePreferences.DEFAULT_MODEL }
 
         val liveCategoryTree = runCatching { categoriesProvider() }.getOrDefault(emptyList())
-        val useThinkingZero = supportsZeroThinkingBudget(modelId)
         var requestPayload = buildRequestJson(
             base64Data = prepared.base64Data,
             mimeType = prepared.mimeType,
             categoryTree = liveCategoryTree,
-            disableThinking = useThinkingZero
+            useStructuredJsonConfig = true
         )
 
         onProgress("Analizuoja Gemini…")
         var attempt = executeGenerateContent(apiKey, modelId, requestPayload)
 
-        // Safety net: if a model rejects thinkingConfig with HTTP 400, retry once without it
-        if (useThinkingZero && attempt is RawApiAttempt.HttpError && attempt.code == 400 &&
-            attempt.apiMessage.contains("thinking", ignoreCase = true)
-        ) {
+        // Saugiklis: jei modelis grąžina HTTP 400 (pvz., nepalaiko responseSchema / responseMimeType),
+        // automatiškai pakartojame užklausą universaliu režimu (be thinkingConfig ir be responseMimeType/schema).
+        if (attempt is RawApiAttempt.HttpError && attempt.code == 400) {
             requestPayload = buildRequestJson(
                 base64Data = prepared.base64Data,
                 mimeType = prepared.mimeType,
                 categoryTree = liveCategoryTree,
-                disableThinking = false
+                useStructuredJsonConfig = false
             )
             attempt = executeGenerateContent(apiKey, modelId, requestPayload)
         }
@@ -219,14 +220,18 @@ class GeminiReceiptService(
             if (fallbackModel != null && fallbackModel.id != modelId) {
                 modelId = fallbackModel.id
                 securePreferences.saveModel(modelId)
-                requestPayload = buildRequestJson(
-                    base64Data = prepared.base64Data,
-                    mimeType = prepared.mimeType,
-                    categoryTree = liveCategoryTree,
-                    disableThinking = supportsZeroThinkingBudget(modelId)
-                )
                 onProgress("Analizuoja Gemini…")
-                executeGenerateContent(apiKey, modelId, requestPayload)
+                var retryAttempt = executeGenerateContent(apiKey, modelId, requestPayload)
+                if (retryAttempt is RawApiAttempt.HttpError && retryAttempt.code == 400) {
+                    val plainPayload = buildRequestJson(
+                        base64Data = prepared.base64Data,
+                        mimeType = prepared.mimeType,
+                        categoryTree = liveCategoryTree,
+                        useStructuredJsonConfig = false
+                    )
+                    retryAttempt = executeGenerateContent(apiKey, modelId, plainPayload)
+                }
+                retryAttempt
             } else {
                 attempt
             }
@@ -322,23 +327,27 @@ class GeminiReceiptService(
         parsed: ParsedReceiptResponse,
         savedImagePath: String?
     ): ReceiptDraft {
-        val normalizedDate = normalizeDate(parsed.date)
-        val receiptPrimaryCategory = CategoryCatalog.normalizeCategory(parsed.category)
-        val storeName = parsed.storeName.trim().ifBlank { "Nežinoma parduotuvė" }
+        val normalizedDate = normalizeDate(parsed.date.orEmpty())
+        val rawCategory = parsed.category.orEmpty()
+        val receiptPrimaryCategory = CategoryCatalog.normalizeCategory(rawCategory)
+        val storeName = parsed.storeName?.trim().orEmpty().ifBlank { "Nežinoma parduotuvė" }
 
-        val rawItems = parsed.items.map { item ->
-            val normalizedCategory = CategoryCatalog.normalizeCategory(item.category)
-            val normalizedSubcategory = item.subcategory.trim().ifBlank {
+        val rawItems = parsed.items.orEmpty().map { item ->
+            val normalizedCategory = CategoryCatalog.normalizeCategory(item.category.orEmpty())
+            val normalizedSubcategory = item.subcategory?.trim().orEmpty().ifBlank {
                 CategoryCatalog.defaultSubcategoryFor(normalizedCategory)
             }
-            val qty = if (item.quantity > 0.0) item.quantity else 1.0
+            val rawQty = item.quantity ?: 1.0
+            val qty = if (rawQty > 0.0) rawQty else 1.0
+            val itemPrice = item.price ?: 0.0
+            val itemUnitPrice = item.unitPrice ?: 0.0
             val linePrice = when {
-                item.price > 0.0 -> item.price
-                item.unitPrice > 0.0 -> item.unitPrice * qty
+                itemPrice > 0.0 -> itemPrice
+                itemUnitPrice > 0.0 -> itemUnitPrice * qty
                 else -> 0.0
             }
             ReceiptItemDraft(
-                name = item.name.trim().ifBlank { "Prekė" },
+                name = item.name?.trim().orEmpty().ifBlank { "Prekė" },
                 price = round2(linePrice.coerceAtLeast(0.0)),
                 quantity = qty,
                 category = normalizedCategory,
@@ -347,7 +356,8 @@ class GeminiReceiptService(
         }
 
         val computedSum = round2(rawItems.sumOf { it.price })
-        val total = if (parsed.totalAmount > 0.0) round2(parsed.totalAmount) else computedSum
+        val parsedTotal = parsed.totalAmount ?: 0.0
+        val total = if (parsedTotal > 0.0) round2(parsedTotal) else computedSum
 
         val finalItems = if (rawItems.isEmpty() && total > 0.0) {
             listOf(
@@ -363,7 +373,7 @@ class GeminiReceiptService(
             rawItems
         }
 
-        val resolvedPrimaryCategory = if (parsed.category.isNotBlank()) {
+        val resolvedPrimaryCategory = if (rawCategory.isNotBlank()) {
             receiptPrimaryCategory
         } else {
             finalItems
@@ -377,9 +387,9 @@ class GeminiReceiptService(
             storeName = storeName,
             dateIso = normalizedDate,
             totalAmount = total,
-            discountSaved = round2(parsed.discountSaved.coerceAtLeast(0.0)),
-            loyaltyUsed = round2(parsed.loyaltyUsed.coerceAtLeast(0.0)),
-            loyaltyEarned = round2(parsed.loyaltyEarned.coerceAtLeast(0.0)),
+            discountSaved = round2((parsed.discountSaved ?: 0.0).coerceAtLeast(0.0)),
+            loyaltyUsed = round2((parsed.loyaltyUsed ?: 0.0).coerceAtLeast(0.0)),
+            loyaltyEarned = round2((parsed.loyaltyEarned ?: 0.0).coerceAtLeast(0.0)),
             primaryCategory = resolvedPrimaryCategory,
             imagePath = savedImagePath,
             items = finalItems
@@ -400,9 +410,17 @@ class GeminiReceiptService(
         return if (isPdf) preparePdf(uri) else prepareImageAndSaveCopy(uri)
     }
 
+    private fun openUriStream(uri: Uri): InputStream {
+        if (uri.scheme.equals("file", ignoreCase = true)) {
+            val path = uri.path ?: throw IllegalStateException("Neteisingas failo kelias")
+            return FileInputStream(File(path))
+        }
+        return context.contentResolver.openInputStream(uri)
+            ?: throw IllegalStateException("Nepavyko atidaryti nuotraukos srauto")
+    }
+
     private fun preparePdf(uri: Uri): PreparedInput {
-        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-            ?: throw IllegalStateException("Nepavyko atidaryti PDF failo")
+        val bytes = openUriStream(uri).use { it.readBytes() }
         if (bytes.size > MAX_PDF_BYTES) {
             throw IllegalStateException("PDF failas per didelis (daugiau nei 15 MB)")
         }
@@ -415,97 +433,116 @@ class GeminiReceiptService(
     }
 
     /**
-     * Atmintį taupantis nuotraukos paruošimas (Galaxy A10 RAM riboms):
-     * 1. Skaito EXIF ir matmenis tiesiai iš srauto nelaikant viso originalaus failo atmintyje.
-     * 2. Išlaiko EXIF pasukimą, riboja ilgesnę kraštinę iki 1600 px ir siauresnę (plotį ilgiems čekiams) iki 1080 px.
-     * 3. Suspaudžia į JPEG (~80 %, taikant į 150–350 KB) ir iškart atlaisvina Bitmap.recycle().
+     * Patikimas ir atmintį taupantis nuotraukos paruošimas (Galaxy A10 / Android 8–11 suderinamumui):
+     * 1. VIENĄ kartą nukopijuoja URI srautą į laikiną failą `cacheDir` (8 KB buferis, beveik 0 RAM).
+     *    Taip išvengiama `ContentResolver` vienkartinių srautų klaidų su galerija ir FileProvider URI.
+     * 2. Nuskaito EXIF orientaciją ir matmenis iš vietinio failo, dekoduoja su `inSampleSize` (ARGB_8888).
+     * 3. Pasuka pagal EXIF, sumažina iki max 1600 px (siauresnė kraštinė <= 1080 px), suspaudžia į JPEG (~150–350 KB)
+     *    ir tik PO `compress()` saugiai iškviečia `Bitmap.recycle()`.
      */
     private fun prepareImageAndSaveCopy(uri: Uri): PreparedInput {
-        val rotationDegrees = runCatching {
-            context.contentResolver.openInputStream(uri)?.use { stream ->
-                val exif = ExifInterface(stream)
+        val tempFile = File(context.cacheDir, "tmp_scan_${System.currentTimeMillis()}.img")
+        try {
+            openUriStream(uri).use { input ->
+                FileOutputStream(tempFile).use { output ->
+                    input.copyTo(output, bufferSize = 8 * 1024)
+                }
+            }
+            if (!tempFile.exists() || tempFile.length() == 0L) {
+                throw IllegalStateException("Nuotraukos failas tuščias arba nepasiekiamas")
+            }
+
+            val rotationDegrees = runCatching {
+                val exif = ExifInterface(tempFile.absolutePath)
                 when (exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
                     ExifInterface.ORIENTATION_ROTATE_90 -> 90f
                     ExifInterface.ORIENTATION_ROTATE_180 -> 180f
                     ExifInterface.ORIENTATION_ROTATE_270 -> 270f
                     else -> 0f
                 }
-            }
-        }.getOrNull() ?: 0f
+            }.getOrNull() ?: 0f
 
-        val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        context.contentResolver.openInputStream(uri)?.use { stream ->
-            BitmapFactory.decodeStream(stream, null, boundsOpts)
-        } ?: throw IllegalStateException("Nepavyko atidaryti nuotraukos srauto")
+            val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(tempFile.absolutePath, boundsOpts)
 
-        val rawW = boundsOpts.outWidth
-        val rawH = boundsOpts.outHeight
-        if (rawW <= 0 || rawH <= 0) {
-            throw IllegalStateException("Nepavyko nuskaityti nuotraukos matmenų")
-        }
-
-        val rotatedSwap = rotationDegrees == 90f || rotationDegrees == 270f
-        val orientedW = if (rotatedSwap) rawH else rawW
-        val orientedH = if (rotatedSwap) rawW else rawH
-
-        var inSampleSize = 1
-        while (
-            (max(orientedW, orientedH) / (inSampleSize * 2)) >= MAX_IMAGE_LONGEST_PX &&
-            (min(orientedW, orientedH) / (inSampleSize * 2)) >= MAX_IMAGE_SHORTEST_PX
-        ) {
-            inSampleSize *= 2
-        }
-
-        val decodeOpts = BitmapFactory.Options().apply {
-            this.inSampleSize = inSampleSize
-            this.inPreferredConfig = Bitmap.Config.RGB_565
-        }
-        var bitmap = context.contentResolver.openInputStream(uri)?.use { stream ->
-            BitmapFactory.decodeStream(stream, null, decodeOpts)
-        } ?: throw IllegalStateException("Nepavyko dekoduoti nuotraukos")
-
-        val jpegBytes = try {
-            if (rotationDegrees != 0f) {
-                val matrix = Matrix().apply { postRotate(rotationDegrees) }
-                val rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
-                if (rotated != bitmap) bitmap.recycle()
-                bitmap = rotated
+            val rawW = boundsOpts.outWidth
+            val rawH = boundsOpts.outHeight
+            if (rawW <= 0 || rawH <= 0) {
+                throw IllegalStateException("Nepalaikomas arba pažeistas nuotraukos formatas")
             }
 
-            val curW = bitmap.width
-            val curH = bitmap.height
-            val longest = max(curW, curH)
-            val shortest = min(curW, curH)
-            val scaleLongest = if (longest > MAX_IMAGE_LONGEST_PX) MAX_IMAGE_LONGEST_PX.toFloat() / longest else 1f
-            val scaleShortest = if (shortest > MAX_IMAGE_SHORTEST_PX) MAX_IMAGE_SHORTEST_PX.toFloat() / shortest else 1f
-            val scale = min(scaleLongest, scaleShortest)
+            val rotatedSwap = rotationDegrees == 90f || rotationDegrees == 270f
+            val orientedW = if (rotatedSwap) rawH else rawW
+            val orientedH = if (rotatedSwap) rawW else rawH
 
-            if (scale < 0.999f) {
-                val targetW = (curW * scale).roundToInt().coerceAtLeast(1)
-                val targetH = (curH * scale).roundToInt().coerceAtLeast(1)
-                val scaled = Bitmap.createScaledBitmap(bitmap, targetW, targetH, true)
-                if (scaled != bitmap) bitmap.recycle()
-                bitmap = scaled
+            var inSampleSize = 1
+            while (
+                (max(orientedW, orientedH) / (inSampleSize * 2)) >= MAX_IMAGE_LONGEST_PX &&
+                (min(orientedW, orientedH) / (inSampleSize * 2)) >= MAX_IMAGE_SHORTEST_PX
+            ) {
+                inSampleSize *= 2
             }
 
-            compressToTargetJpeg(bitmap)
+            val decodeOpts = BitmapFactory.Options().apply {
+                this.inSampleSize = inSampleSize
+                this.inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            var bitmap = BitmapFactory.decodeFile(tempFile.absolutePath, decodeOpts)
+                ?: throw IllegalStateException("Nepavyko dekoduoti nuotraukos")
+
+            val jpegBytes = try {
+                if (rotationDegrees != 0f) {
+                    val matrix = Matrix().apply { postRotate(rotationDegrees) }
+                    val rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+                    if (rotated !== bitmap) {
+                        bitmap.recycle()
+                        bitmap = rotated
+                    }
+                }
+
+                val curW = bitmap.width
+                val curH = bitmap.height
+                val longest = max(curW, curH)
+                val shortest = min(curW, curH)
+                val scaleLongest = if (longest > MAX_IMAGE_LONGEST_PX) MAX_IMAGE_LONGEST_PX.toFloat() / longest else 1f
+                val scaleShortest = if (shortest > MAX_IMAGE_SHORTEST_PX) MAX_IMAGE_SHORTEST_PX.toFloat() / shortest else 1f
+                val scale = min(scaleLongest, scaleShortest)
+
+                if (scale < 0.999f) {
+                    val targetW = (curW * scale).roundToInt().coerceAtLeast(1)
+                    val targetH = (curH * scale).roundToInt().coerceAtLeast(1)
+                    val scaled = Bitmap.createScaledBitmap(bitmap, targetW, targetH, true)
+                    if (scaled !== bitmap) {
+                        bitmap.recycle()
+                        bitmap = scaled
+                    }
+                }
+
+                compressToTargetJpeg(bitmap)
+            } finally {
+                if (!bitmap.isRecycled) {
+                    bitmap.recycle()
+                }
+            }
+
+            if (jpegBytes.isEmpty()) {
+                throw IllegalStateException("Nepavyko suspausti nuotraukos į JPEG")
+            }
+
+            if (!receiptsImageDir.exists()) receiptsImageDir.mkdirs()
+            val savedFile = File(receiptsImageDir, "cekis_${System.currentTimeMillis()}.jpg")
+            FileOutputStream(savedFile).use { it.write(jpegBytes) }
+
+            val base64 = Base64.encodeToString(jpegBytes, Base64.NO_WRAP)
+            return PreparedInput(
+                base64Data = base64,
+                mimeType = "image/jpeg",
+                savedImagePath = savedFile.absolutePath,
+                sizeKb = (jpegBytes.size / 1024).coerceAtLeast(1)
+            )
         } finally {
-            if (!bitmap.isRecycled) {
-                bitmap.recycle()
-            }
+            runCatching { if (tempFile.exists()) tempFile.delete() }
         }
-
-        if (!receiptsImageDir.exists()) receiptsImageDir.mkdirs()
-        val savedFile = File(receiptsImageDir, "cekis_${System.currentTimeMillis()}.jpg")
-        FileOutputStream(savedFile).use { it.write(jpegBytes) }
-
-        val base64 = Base64.encodeToString(jpegBytes, Base64.NO_WRAP)
-        return PreparedInput(
-            base64Data = base64,
-            mimeType = "image/jpeg",
-            savedImagePath = savedFile.absolutePath,
-            sizeKb = (jpegBytes.size / 1024).coerceAtLeast(1)
-        )
     }
 
     private fun compressToTargetJpeg(bitmap: Bitmap): ByteArray {
@@ -523,29 +560,33 @@ class GeminiReceiptService(
         return bestBytes
     }
 
-    private fun supportsZeroThinkingBudget(modelId: String): Boolean {
-        val lower = modelId.lowercase()
-        return lower.contains("flash") && (lower.startsWith("gemini-2.5") || lower.startsWith("gemini-3"))
-    }
-
     private fun buildRequestJson(
         base64Data: String,
         mimeType: String,
         categoryTree: List<CategoryNode>,
-        disableThinking: Boolean
+        useStructuredJsonConfig: Boolean
     ): JsonObject {
         val today = LocalDate.now().toString()
         val activeMainNames = categoryTree.map { it.category.name }.ifEmpty { CategoryCatalog.categoryNames }
         val taxonomy = CategoryCatalog.buildPromptTaxonomy(categoryTree)
 
         val systemPrompt = """
-            Esi „Cekiukas“ čekių OCR asistentas. Grąžink TIK kompaktišką (minified) JSON be tarpų ir markdown, lietuvių kalba.
+            Esi „Cekiukas“ čekių OCR asistentas. Grąžink TIK kompaktišką JSON be markdown blokų, lietuvių kalba.
             Kategorijos ir subkategorijos (naudok TIK šiuos pavadinimus):
             $taxonomy
         """.trimIndent()
 
+        val schemaHint = if (useStructuredJsonConfig) {
+            "Nuskaityk čekį/sąskaitą į JSON pagal schemą."
+        } else {
+            """
+            Grąžink TIK galiojantį JSON objektą tokios struktūros (be jokio papildomo teksto):
+            {"storeName":"...","date":"YYYY-MM-DD","totalAmount":0.0,"discountSaved":0.0,"loyaltyUsed":0.0,"loyaltyEarned":0.0,"category":"Maistas","items":[{"name":"...","price":0.0,"unitPrice":0.0,"quantity":1.0,"category":"Maistas","subcategory":"..."}]}
+            """.trimIndent()
+        }
+
         val userPrompt = """
-            Nuskaityk čekį/sąskaitą į JSON pagal schemą.
+            $schemaHint
             Taisyklės:
             - Pavadinimus išskleisk lietuviškai (pvz. „PIEN. DVARO 2.5%“ -> „Dvaro pienas 2,5%“).
             - `totalAmount`: faktiškai sumokėta suma EUR (po nuolaidų ir lojalumo pinigų).
@@ -630,12 +671,9 @@ class GeminiReceiptService(
             })
             put("generationConfig", buildJsonObject {
                 put("temperature", 0.1)
-                put("responseMimeType", "application/json")
-                put("responseSchema", responseSchema)
-                if (disableThinking) {
-                    put("thinkingConfig", buildJsonObject {
-                        put("thinkingBudget", 0)
-                    })
+                if (useStructuredJsonConfig) {
+                    put("responseMimeType", "application/json")
+                    put("responseSchema", responseSchema)
                 }
             })
         }
@@ -647,7 +685,17 @@ class GeminiReceiptService(
             val candidates = root["candidates"]?.jsonArray ?: return null
             val first = candidates.firstOrNull()?.jsonObject ?: return null
             val parts = first["content"]?.jsonObject?.get("parts")?.jsonArray ?: return null
-            parts.firstNotNullOfOrNull { it.jsonObject["text"]?.jsonPrimitive?.contentOrNull }
+            // Praleidžiame „thought“ dalis, jei modelis jas grąžina, ir paimame tik atsakymo tekstą
+            val nonThoughtTexts = parts.mapNotNull { elem ->
+                val obj = elem.jsonObject
+                val isThought = obj["thought"]?.jsonPrimitive?.booleanOrNull == true
+                if (isThought) null else obj["text"]?.jsonPrimitive?.contentOrNull
+            }
+            if (nonThoughtTexts.isNotEmpty()) {
+                nonThoughtTexts.joinToString("\n")
+            } else {
+                parts.firstNotNullOfOrNull { it.jsonObject["text"]?.jsonPrimitive?.contentOrNull }
+            }
         } catch (_: Exception) {
             null
         }
@@ -663,15 +711,21 @@ class GeminiReceiptService(
     }
 
     private fun stripMarkdownFences(raw: String): String {
-        val trimmed = raw.trim()
-        if (trimmed.startsWith("```")) {
-            return trimmed
+        var cleaned = raw.trim()
+        if (cleaned.startsWith("```")) {
+            cleaned = cleaned
                 .removePrefix("```json")
+                .removePrefix("```JSON")
                 .removePrefix("```")
                 .removeSuffix("```")
                 .trim()
         }
-        return trimmed
+        val firstBrace = cleaned.indexOf('{')
+        val lastBrace = cleaned.lastIndexOf('}')
+        if (firstBrace >= 0 && lastBrace > firstBrace) {
+            return cleaned.substring(firstBrace, lastBrace + 1).trim()
+        }
+        return cleaned
     }
 
     private fun normalizeDate(raw: String): String {

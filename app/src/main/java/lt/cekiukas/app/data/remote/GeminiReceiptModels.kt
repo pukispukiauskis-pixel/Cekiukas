@@ -7,24 +7,24 @@ import java.util.UUID
 
 @Serializable
 data class ParsedReceiptResponse(
-    val storeName: String = "",
-    val date: String = "",
-    val totalAmount: Double = 0.0,
-    val discountSaved: Double = 0.0,
-    val loyaltyUsed: Double = 0.0,
-    val loyaltyEarned: Double = 0.0,
-    val category: String = CategoryCatalog.KITA,
-    val items: List<ParsedReceiptItem> = emptyList()
+    val storeName: String? = null,
+    val date: String? = null,
+    val totalAmount: Double? = null,
+    val discountSaved: Double? = null,
+    val loyaltyUsed: Double? = null,
+    val loyaltyEarned: Double? = null,
+    val category: String? = null,
+    val items: List<ParsedReceiptItem>? = null
 )
 
 @Serializable
 data class ParsedReceiptItem(
-    val name: String = "",
-    val price: Double = 0.0,
-    val unitPrice: Double = 0.0,
-    val quantity: Double = 1.0,
-    val category: String = CategoryCatalog.KITA,
-    val subcategory: String = "Kita"
+    val name: String? = null,
+    val price: Double? = null,
+    val unitPrice: Double? = null,
+    val quantity: Double? = null,
+    val category: String? = null,
+    val subcategory: String? = null
 )
 
 data class ReceiptDraft(

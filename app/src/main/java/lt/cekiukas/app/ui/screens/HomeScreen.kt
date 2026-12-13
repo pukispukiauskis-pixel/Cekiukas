@@ -3,7 +3,6 @@ package lt.cekiukas.app.ui.screens
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -78,6 +77,7 @@ import lt.cekiukas.app.ui.components.SpeedDialFab
 import lt.cekiukas.app.ui.components.StoreBadge
 import lt.cekiukas.app.ui.resolvePrimaryCategory
 import lt.cekiukas.app.ui.theme.ForestColors
+import lt.cekiukas.app.ui.theme.LocalAppStrings
 import lt.cekiukas.app.util.Formatters
 import java.time.LocalDate
 
@@ -95,6 +95,7 @@ fun HomeScreen(
     onDeleteIncome: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalAppStrings.current
     var fabExpanded by rememberSaveable { mutableStateOf(false) }
     var searchActive by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
@@ -104,7 +105,7 @@ fun HomeScreen(
     var incomePendingDelete by remember { mutableStateOf<IncomeEntity?>(null) }
 
     val galleryLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
+        contract = ActivityResultContracts.GetContent()
     ) { uri -> uri?.let(onImageSelected) }
 
     val fileLauncher = rememberLauncherForActivityResult(
@@ -119,15 +120,15 @@ fun HomeScreen(
     }
 
     val speedDialActions = listOf(
-        SpeedDialAction("Patikrinti kainą", Icons.Default.LocalOffer) { showPriceCheck = true },
-        SpeedDialAction("Įkelti failą", Icons.Default.AttachFile) {
-            fileLauncher.launch(arrayOf("image/*", "application/pdf"))
+        SpeedDialAction(strings.speedDialCheckPrice, Icons.Default.LocalOffer) { showPriceCheck = true },
+        SpeedDialAction(strings.speedDialUploadFile, Icons.Default.AttachFile) {
+            runCatching { fileLauncher.launch(arrayOf("image/*", "application/pdf")) }
         },
-        SpeedDialAction("Iš galerijos", Icons.Default.Image) {
-            galleryLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        SpeedDialAction(strings.speedDialFromGallery, Icons.Default.Image) {
+            runCatching { galleryLauncher.launch("image/*") }
         },
-        SpeedDialAction("Pajamos", Icons.Default.Savings) { showIncomeDialog = true },
-        SpeedDialAction("Išlaida", Icons.Default.Edit) { onManualExpense() }
+        SpeedDialAction(strings.speedDialIncome, Icons.Default.Savings) { showIncomeDialog = true },
+        SpeedDialAction(strings.speedDialExpense, Icons.Default.Edit) { onManualExpense() }
     )
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -166,7 +167,7 @@ fun HomeScreen(
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
-                        placeholder = { Text("Ieškoti parduotuvės ar prekės…") },
+                        placeholder = { Text(strings.searchPlaceholder) },
                         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                         trailingIcon = {
                             if (searchQuery.isNotEmpty()) {
@@ -270,9 +271,9 @@ fun HomeScreen(
             title = { Text(income.title) },
             text = {
                 Text(
-                    "Pajamos: +${Formatters.formatEur(income.amount)}\n" +
-                        "Data: ${Formatters.formatDateLt(income.dateIso)}\n\n" +
-                        "Ar norite ištrinti šį pajamų įrašą?"
+                    "${strings.incomeLabel}: +${Formatters.formatEur(income.amount)}\n" +
+                        "${Formatters.formatDateLt(income.dateIso)}\n\n" +
+                        strings.deleteIncomeQuestion
                 )
             },
             confirmButton = {
@@ -283,12 +284,12 @@ fun HomeScreen(
                     },
                     colors = ButtonDefaults.textButtonColors(contentColor = ForestColors.Coral)
                 ) {
-                    Text("Ištrinti")
+                    Text(strings.delete)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { incomePendingDelete = null }) {
-                    Text("Uždaryti")
+                    Text(strings.close)
                 }
             }
         )
@@ -325,6 +326,7 @@ private fun filterDayGroups(groups: List<DayGroup>, query: String): List<DayGrou
 
 @Composable
 private fun BudgetCard(budget: BudgetSummary) {
+    val strings = LocalAppStrings.current
     val isNegative = budget.remaining < 0.0
     val remainingText = Formatters.formatEur(budget.remaining)
 
@@ -337,7 +339,7 @@ private fun BudgetCard(budget: BudgetSummary) {
             Spacer(modifier = Modifier.width(18.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Liko iki ${Formatters.formatDayMonthLt(budget.periodEnd)}",
+                    text = "${strings.leftUntilPrefix} ${Formatters.formatDayMonthLt(budget.periodEnd)}",
                     style = MaterialTheme.typography.bodyMedium,
                     color = ForestColors.TextSecondary
                 )
@@ -354,14 +356,14 @@ private fun BudgetCard(budget: BudgetSummary) {
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "išleista ${Formatters.formatEur(budget.spent)} · ${budget.daysLeft} d. · " +
-                        "~${Formatters.formatEur(budget.perDay)}/d.",
+                    text = "${strings.spentWord} ${Formatters.formatEur(budget.spent)} · ${budget.daysLeft} ${strings.daysShort} · " +
+                        "~${Formatters.formatEur(budget.perDay)}${strings.perDayShort}",
                     style = MaterialTheme.typography.bodySmall,
                     color = ForestColors.TextSecondary
                 )
                 if (budget.carryOver != 0.0) {
                     Text(
-                        text = "iš jų ${Formatters.formatEur(budget.carryOver)} likutis iš ankstesnių mėn.",
+                        text = "${strings.carryOverPrefix} ${Formatters.formatEur(budget.carryOver)} ${strings.carryOverSuffix}",
                         style = MaterialTheme.typography.bodySmall,
                         color = if (budget.carryOver < 0.0) ForestColors.Coral else ForestColors.TextSecondary
                     )
@@ -386,7 +388,7 @@ private fun BudgetCard(budget: BudgetSummary) {
         if (!budget.hasAnyIncome) {
             Spacer(modifier = Modifier.height(10.dp))
             Text(
-                text = "Pridėkite pajamas per „+“ → „Pajamos“, kad matytumėte tikslų likutį.",
+                text = strings.addIncomeHint,
                 style = MaterialTheme.typography.bodySmall,
                 color = ForestColors.Amber
             )
@@ -614,6 +616,7 @@ private fun LimitAlertBanner(alerts: List<CategoryLimitAlert>) {
 
 @Composable
 private fun EmptyTimelineCard(isSearching: Boolean) {
+    val strings = LocalAppStrings.current
     ForestCard(contentPadding = PaddingValues(24.dp)) {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -627,18 +630,14 @@ private fun EmptyTimelineCard(isSearching: Boolean) {
             )
             Spacer(modifier = Modifier.height(10.dp))
             Text(
-                text = if (isSearching) "Nieko nerasta" else "Šiuo laikotarpiu įrašų nėra",
+                text = if (isSearching) strings.noSearchResultsTitle else strings.noEntriesTitle,
                 style = MaterialTheme.typography.titleMedium,
                 color = ForestColors.TextPrimary,
                 textAlign = TextAlign.Center
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = if (isSearching) {
-                    "Pabandykite kitą paieškos žodį."
-                } else {
-                    "Nufotografuokite čekį centriniu kameros mygtuku arba pridėkite įrašą per „+“."
-                },
+                text = if (isSearching) strings.noSearchResultsSubtitle else strings.noEntriesSubtitle,
                 style = MaterialTheme.typography.bodySmall,
                 color = ForestColors.TextSecondary,
                 textAlign = TextAlign.Center

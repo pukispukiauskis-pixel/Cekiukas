@@ -353,7 +353,7 @@ fun CategoryEditorDialog(
                                     .clip(CircleShape)
                                     .background(Color(hex))
                                     .then(
-                                        if (isSelected) Modifier.border(2.5.dp, Color.White, CircleShape)
+                                        if (isSelected) Modifier.border(2.5.dp, ForestColors.TextPrimary, CircleShape)
                                         else Modifier
                                     )
                                     .clickable { selectedColorHex = hex },

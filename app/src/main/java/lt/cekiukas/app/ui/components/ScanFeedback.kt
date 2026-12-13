@@ -31,6 +31,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import lt.cekiukas.app.ui.theme.ForestColors
+import lt.cekiukas.app.ui.theme.LocalAppStrings
 
 /** Uždengia visą programėlę, kol „Gemini“ analizuoja čekį, rodydamas etapą ir sekundžių laikmatį. */
 @Composable
@@ -38,6 +39,7 @@ fun AnalyzingOverlay(
     stageMessage: String = "Ruošiama nuotrauka…",
     elapsedSeconds: Int = 0
 ) {
+    val strings = LocalAppStrings.current
     val headline = if (elapsedSeconds > 0 && stageMessage.startsWith("Analizuoja")) {
         "$stageMessage $elapsedSeconds s"
     } else {
@@ -72,7 +74,7 @@ fun AnalyzingOverlay(
                     color = ForestColors.Mint.copy(alpha = 0.14f)
                 ) {
                     Text(
-                        text = "Laikas: $elapsedSeconds s",
+                        text = "${strings.elapsedTimePrefix} $elapsedSeconds s",
                         style = MaterialTheme.typography.labelMedium,
                         color = ForestColors.Mint,
                         fontWeight = FontWeight.Medium,
@@ -81,7 +83,7 @@ fun AnalyzingOverlay(
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "„Gemini“ DI atpažįsta prekes, kainas ir priskiria kategorijas.",
+                    text = strings.analyzingDesc,
                     style = MaterialTheme.typography.bodySmall,
                     color = ForestColors.TextSecondary,
                     textAlign = TextAlign.Center
@@ -100,6 +102,7 @@ fun ScanErrorDialog(
     onOpenSettings: () -> Unit,
     onManualEntry: () -> Unit
 ) {
+    val strings = LocalAppStrings.current
     val suggestSettings = isMissingApiKey ||
         message.contains("HTTP 401") ||
         message.contains("HTTP 403") ||
@@ -107,24 +110,24 @@ fun ScanErrorDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Nepavyko nuskaityti čekio") },
+        title = { Text(strings.scanErrorTitle) },
         text = { Text(message) },
         confirmButton = {
             if (suggestSettings) {
                 Button(onClick = onOpenSettings) {
                     Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Į nustatymus")
+                    Text(strings.openSettingsBtn)
                 }
             } else {
                 TextButton(onClick = onDismiss) {
-                    Text("Gerai")
+                    Text(strings.ok)
                 }
             }
         },
         dismissButton = {
             TextButton(onClick = onManualEntry) {
-                Text("Įvesti rankiniu būdu")
+                Text(strings.enterManually)
             }
         }
     )
