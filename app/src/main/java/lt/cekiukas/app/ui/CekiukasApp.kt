@@ -377,7 +377,10 @@ fun CekiukasApp(viewModel: CekiukasViewModel) {
         }
 
         if (scanState.isAnalyzing) {
-            AnalyzingOverlay()
+            AnalyzingOverlay(
+                stageMessage = scanState.stageMessage,
+                elapsedSeconds = scanState.elapsedSeconds
+            )
         }
 
         scanState.errorMessage?.let { errorMsg ->

@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -12,6 +13,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import lt.cekiukas.app.data.backup.BackupExportService
 import lt.cekiukas.app.data.backup.BackupRestoreMode
@@ -189,6 +191,8 @@ data class HomeUiState(
 
 data class ScanUiState(
     val isAnalyzing: Boolean = false,
+    val stageMessage: String = "Ruošiama nuotrauka…",
+    val elapsedSeconds: Int = 0,
     val errorMessage: String? = null,
     val isMissingApiKey: Boolean = false
 )
@@ -1063,30 +1067,54 @@ class CekiukasViewModel(
     fun analyzeReceipt(imageUri: Uri, onReadyForReview: () -> Unit) {
         if (_scanState.value.isAnalyzing) return
         viewModelScope.launch {
-            _scanState.value = ScanUiState(isAnalyzing = true)
-            when (val result = geminiReceiptService.analyzeReceiptImage(imageUri)) {
-                is GeminiReceiptResult.Success -> {
-                    // Apply user-learned category rules on top of Gemini results
-                    val learnedRules = repository.getAllCategoryRules().associateBy { it.normalizedName }
-                    val enrichedItems = result.draft.items.map { item ->
-                        val learned = learnedRules[ProductDictionary.normalizeProductKey(item.name)]
-                        if (learned != null) {
-                            item.copy(category = learned.category, subcategory = learned.subcategory)
-                        } else {
-                            item
-                        }
+            _scanState.value = ScanUiState(
+                isAnalyzing = true,
+                stageMessage = "Ruošiama nuotrauka…",
+                elapsedSeconds = 0
+            )
+            val tickerJob = launch {
+                while (isActive) {
+                    delay(1_000L)
+                    _scanState.update { current ->
+                        if (current.isAnalyzing) current.copy(elapsedSeconds = current.elapsedSeconds + 1)
+                        else current
                     }
-                    _draft.value = result.draft.copy(items = enrichedItems)
-                    _scanState.value = ScanUiState(isAnalyzing = false)
-                    onReadyForReview()
                 }
-                is GeminiReceiptResult.Error -> {
-                    _scanState.value = ScanUiState(
-                        isAnalyzing = false,
-                        errorMessage = result.message,
-                        isMissingApiKey = result.isMissingApiKey
-                    )
+            }
+            try {
+                val result = geminiReceiptService.analyzeReceiptImage(
+                    imageUri = imageUri,
+                    onProgress = { stage ->
+                        _scanState.update { it.copy(stageMessage = stage) }
+                    }
+                )
+                when (result) {
+                    is GeminiReceiptResult.Success -> {
+                        _scanState.update { it.copy(stageMessage = "Išsaugoma…") }
+                        // Apply user-learned category rules on top of Gemini results
+                        val learnedRules = repository.getAllCategoryRules().associateBy { it.normalizedName }
+                        val enrichedItems = result.draft.items.map { item ->
+                            val learned = learnedRules[ProductDictionary.normalizeProductKey(item.name)]
+                            if (learned != null) {
+                                item.copy(category = learned.category, subcategory = learned.subcategory)
+                            } else {
+                                item
+                            }
+                        }
+                        _draft.value = result.draft.copy(items = enrichedItems)
+                        _scanState.value = ScanUiState(isAnalyzing = false)
+                        onReadyForReview()
+                    }
+                    is GeminiReceiptResult.Error -> {
+                        _scanState.value = ScanUiState(
+                            isAnalyzing = false,
+                            errorMessage = result.message,
+                            isMissingApiKey = result.isMissingApiKey
+                        )
+                    }
                 }
+            } finally {
+                tickerJob.cancel()
             }
         }
     }

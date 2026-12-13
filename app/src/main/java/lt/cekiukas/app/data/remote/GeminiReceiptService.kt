@@ -34,6 +34,7 @@ import java.io.FileOutputStream
 import java.time.LocalDate
 import java.util.concurrent.TimeUnit
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 sealed class GeminiReceiptResult {
@@ -54,9 +55,10 @@ class GeminiReceiptService(
 ) {
 
     private val client = OkHttpClient.Builder()
-        .connectTimeout(30, TimeUnit.SECONDS)
-        .readTimeout(90, TimeUnit.SECONDS)
-        .writeTimeout(60, TimeUnit.SECONDS)
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(45, TimeUnit.SECONDS)
+        .writeTimeout(30, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(false)
         .build()
 
     private val json = Json {
@@ -149,7 +151,10 @@ class GeminiReceiptService(
             }
         }
 
-    suspend fun analyzeReceiptImage(imageUri: Uri): GeminiReceiptResult = withContext(Dispatchers.IO) {
+    suspend fun analyzeReceiptImage(
+        imageUri: Uri,
+        onProgress: (String) -> Unit = {}
+    ): GeminiReceiptResult = withContext(Dispatchers.IO) {
         val apiKey = securePreferences.getApiKey()
         if (apiKey.isBlank()) {
             return@withContext GeminiReceiptResult.Error(
@@ -158,6 +163,7 @@ class GeminiReceiptService(
             )
         }
 
+        onProgress("Ruošiama nuotrauka…")
         val prepared = try {
             prepareInput(imageUri)
         } catch (e: Exception) {
@@ -166,15 +172,44 @@ class GeminiReceiptService(
             )
         }
 
+        val prepLabel = if (prepared.mimeType == "application/pdf") {
+            "Ruošiamas PDF (${prepared.sizeKb} KB)…"
+        } else {
+            "Ruošiama nuotrauka (${prepared.sizeKb} KB)…"
+        }
+        onProgress(prepLabel)
+
         var modelId = SecurePreferences.normalizeModelId(securePreferences.getModel())
             .ifBlank { SecurePreferences.DEFAULT_MODEL }
 
         val liveCategoryTree = runCatching { categoriesProvider() }.getOrDefault(emptyList())
-        val requestPayload = buildRequestJson(prepared.base64Data, prepared.mimeType, liveCategoryTree)
-        val firstAttempt = executeGenerateContent(apiKey, modelId, requestPayload)
+        val useThinkingZero = supportsZeroThinkingBudget(modelId)
+        var requestPayload = buildRequestJson(
+            base64Data = prepared.base64Data,
+            mimeType = prepared.mimeType,
+            categoryTree = liveCategoryTree,
+            disableThinking = useThinkingZero
+        )
+
+        onProgress("Analizuoja Gemini…")
+        var attempt = executeGenerateContent(apiKey, modelId, requestPayload)
+
+        // Safety net: if a model rejects thinkingConfig with HTTP 400, retry once without it
+        if (useThinkingZero && attempt is RawApiAttempt.HttpError && attempt.code == 400 &&
+            attempt.apiMessage.contains("thinking", ignoreCase = true)
+        ) {
+            requestPayload = buildRequestJson(
+                base64Data = prepared.base64Data,
+                mimeType = prepared.mimeType,
+                categoryTree = liveCategoryTree,
+                disableThinking = false
+            )
+            attempt = executeGenerateContent(apiKey, modelId, requestPayload)
+        }
 
         // If 404 Model Not Found, dynamically query ListModels, pick newest active Flash model, and retry once!
-        val finalAttempt = if (firstAttempt is RawApiAttempt.HttpError && firstAttempt.code == 404) {
+        val finalAttempt = if (attempt is RawApiAttempt.HttpError && attempt.code == 404) {
+            onProgress("Parenkamas aktyvus modelis…")
             val dynamicModels = fetchAvailableFlashModels(apiKey)
             val fallbackModel = (dynamicModels as? GeminiModelsResult.Success)
                 ?.models
@@ -184,12 +219,19 @@ class GeminiReceiptService(
             if (fallbackModel != null && fallbackModel.id != modelId) {
                 modelId = fallbackModel.id
                 securePreferences.saveModel(modelId)
+                requestPayload = buildRequestJson(
+                    base64Data = prepared.base64Data,
+                    mimeType = prepared.mimeType,
+                    categoryTree = liveCategoryTree,
+                    disableThinking = supportsZeroThinkingBudget(modelId)
+                )
+                onProgress("Analizuoja Gemini…")
                 executeGenerateContent(apiKey, modelId, requestPayload)
             } else {
-                firstAttempt
+                attempt
             }
         } else {
-            firstAttempt
+            attempt
         }
 
         when (finalAttempt) {
@@ -218,6 +260,7 @@ class GeminiReceiptService(
             }
 
             is RawApiAttempt.Success -> {
+                onProgress("Apdorojami rezultatai…")
                 val textPayload = extractCandidateText(finalAttempt.body)
                     ?: return@withContext GeminiReceiptResult.Error(
                         "DI negrąžino čekio duomenų (Modelis: $modelId). Pabandykite nufotografuoti ryškesnę nuotrauką."
@@ -346,7 +389,8 @@ class GeminiReceiptService(
     private data class PreparedInput(
         val base64Data: String,
         val mimeType: String,
-        val savedImagePath: String?
+        val savedImagePath: String?,
+        val sizeKb: Int
     )
 
     /** Nuotraukos (JPEG/PNG/HEIC...) arba PDF failai (pvz., elektroninės sąskaitos). */
@@ -365,66 +409,91 @@ class GeminiReceiptService(
         return PreparedInput(
             base64Data = Base64.encodeToString(bytes, Base64.NO_WRAP),
             mimeType = "application/pdf",
-            savedImagePath = null
+            savedImagePath = null,
+            sizeKb = (bytes.size / 1024).coerceAtLeast(1)
         )
     }
 
+    /**
+     * Atmintį taupantis nuotraukos paruošimas (Galaxy A10 RAM riboms):
+     * 1. Skaito EXIF ir matmenis tiesiai iš srauto nelaikant viso originalaus failo atmintyje.
+     * 2. Išlaiko EXIF pasukimą, riboja ilgesnę kraštinę iki 1600 px ir siauresnę (plotį ilgiems čekiams) iki 1080 px.
+     * 3. Suspaudžia į JPEG (~80 %, taikant į 150–350 KB) ir iškart atlaisvina Bitmap.recycle().
+     */
     private fun prepareImageAndSaveCopy(uri: Uri): PreparedInput {
-        val rawBytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-            ?: throw IllegalStateException("Nepavyko atidaryti nuotraukos srauto")
-
-        val rotationDegrees = try {
-            val exif = ExifInterface(rawBytes.inputStream())
-            when (exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
-                ExifInterface.ORIENTATION_ROTATE_90 -> 90f
-                ExifInterface.ORIENTATION_ROTATE_180 -> 180f
-                ExifInterface.ORIENTATION_ROTATE_270 -> 270f
-                else -> 0f
+        val rotationDegrees = runCatching {
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                val exif = ExifInterface(stream)
+                when (exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
+                    ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                    ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                    ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                    else -> 0f
+                }
             }
-        } catch (_: Exception) {
-            0f
-        }
+        }.getOrNull() ?: 0f
 
         val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, boundsOpts)
+        context.contentResolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, boundsOpts)
+        } ?: throw IllegalStateException("Nepavyko atidaryti nuotraukos srauto")
 
-        val maxDim = 1600
+        val rawW = boundsOpts.outWidth
+        val rawH = boundsOpts.outHeight
+        if (rawW <= 0 || rawH <= 0) {
+            throw IllegalStateException("Nepavyko nuskaityti nuotraukos matmenų")
+        }
+
+        val rotatedSwap = rotationDegrees == 90f || rotationDegrees == 270f
+        val orientedW = if (rotatedSwap) rawH else rawW
+        val orientedH = if (rotatedSwap) rawW else rawH
+
         var inSampleSize = 1
-        val longest = max(boundsOpts.outWidth, boundsOpts.outHeight)
-        if (longest > maxDim) {
-            while ((longest / inSampleSize) > maxDim * 2) {
-                inSampleSize *= 2
+        while (
+            (max(orientedW, orientedH) / (inSampleSize * 2)) >= MAX_IMAGE_LONGEST_PX &&
+            (min(orientedW, orientedH) / (inSampleSize * 2)) >= MAX_IMAGE_SHORTEST_PX
+        ) {
+            inSampleSize *= 2
+        }
+
+        val decodeOpts = BitmapFactory.Options().apply {
+            this.inSampleSize = inSampleSize
+            this.inPreferredConfig = Bitmap.Config.RGB_565
+        }
+        var bitmap = context.contentResolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, decodeOpts)
+        } ?: throw IllegalStateException("Nepavyko dekoduoti nuotraukos")
+
+        val jpegBytes = try {
+            if (rotationDegrees != 0f) {
+                val matrix = Matrix().apply { postRotate(rotationDegrees) }
+                val rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+                if (rotated != bitmap) bitmap.recycle()
+                bitmap = rotated
+            }
+
+            val curW = bitmap.width
+            val curH = bitmap.height
+            val longest = max(curW, curH)
+            val shortest = min(curW, curH)
+            val scaleLongest = if (longest > MAX_IMAGE_LONGEST_PX) MAX_IMAGE_LONGEST_PX.toFloat() / longest else 1f
+            val scaleShortest = if (shortest > MAX_IMAGE_SHORTEST_PX) MAX_IMAGE_SHORTEST_PX.toFloat() / shortest else 1f
+            val scale = min(scaleLongest, scaleShortest)
+
+            if (scale < 0.999f) {
+                val targetW = (curW * scale).roundToInt().coerceAtLeast(1)
+                val targetH = (curH * scale).roundToInt().coerceAtLeast(1)
+                val scaled = Bitmap.createScaledBitmap(bitmap, targetW, targetH, true)
+                if (scaled != bitmap) bitmap.recycle()
+                bitmap = scaled
+            }
+
+            compressToTargetJpeg(bitmap)
+        } finally {
+            if (!bitmap.isRecycled) {
+                bitmap.recycle()
             }
         }
-
-        val decodeOpts = BitmapFactory.Options().apply { this.inSampleSize = inSampleSize }
-        var bitmap = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, decodeOpts)
-            ?: throw IllegalStateException("Nepavyko dekoduoti nuotraukos")
-
-        if (rotationDegrees != 0f) {
-            val matrix = Matrix().apply { postRotate(rotationDegrees) }
-            val rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
-            if (rotated != bitmap) bitmap.recycle()
-            bitmap = rotated
-        }
-
-        val currentLongest = max(bitmap.width, bitmap.height)
-        if (currentLongest > maxDim) {
-            val scale = maxDim.toFloat() / currentLongest.toFloat()
-            val scaled = Bitmap.createScaledBitmap(
-                bitmap,
-                (bitmap.width * scale).roundToInt().coerceAtLeast(1),
-                (bitmap.height * scale).roundToInt().coerceAtLeast(1),
-                true
-            )
-            if (scaled != bitmap) bitmap.recycle()
-            bitmap = scaled
-        }
-
-        val jpegStream = ByteArrayOutputStream()
-        bitmap.compress(Bitmap.CompressFormat.JPEG, 85, jpegStream)
-        val jpegBytes = jpegStream.toByteArray()
-        bitmap.recycle()
 
         if (!receiptsImageDir.exists()) receiptsImageDir.mkdirs()
         val savedFile = File(receiptsImageDir, "cekis_${System.currentTimeMillis()}.jpg")
@@ -434,46 +503,56 @@ class GeminiReceiptService(
         return PreparedInput(
             base64Data = base64,
             mimeType = "image/jpeg",
-            savedImagePath = savedFile.absolutePath
+            savedImagePath = savedFile.absolutePath,
+            sizeKb = (jpegBytes.size / 1024).coerceAtLeast(1)
         )
+    }
+
+    private fun compressToTargetJpeg(bitmap: Bitmap): ByteArray {
+        val qualities = intArrayOf(80, 72, 65)
+        var bestBytes = ByteArray(0)
+        val out = ByteArrayOutputStream(200 * 1024)
+        for (q in qualities) {
+            out.reset()
+            bitmap.compress(Bitmap.CompressFormat.JPEG, q, out)
+            bestBytes = out.toByteArray()
+            if (bestBytes.size <= TARGET_MAX_JPEG_BYTES) {
+                return bestBytes
+            }
+        }
+        return bestBytes
+    }
+
+    private fun supportsZeroThinkingBudget(modelId: String): Boolean {
+        val lower = modelId.lowercase()
+        return lower.contains("flash") && (lower.startsWith("gemini-2.5") || lower.startsWith("gemini-3"))
     }
 
     private fun buildRequestJson(
         base64Data: String,
         mimeType: String,
-        categoryTree: List<CategoryNode>
+        categoryTree: List<CategoryNode>,
+        disableThinking: Boolean
     ): JsonObject {
         val today = LocalDate.now().toString()
         val activeMainNames = categoryTree.map { it.category.name }.ifEmpty { CategoryCatalog.categoryNames }
-        val allowedCategories = activeMainNames.joinToString(", ") { "„$it“" }
         val taxonomy = CategoryCatalog.buildPromptTaxonomy(categoryTree)
 
         val systemPrompt = """
-            Tu esi tikslus šeimos biudžeto ir čekių atpažinimo asistentas programėlei „Cekiukas“.
-            Visada privalai grąžinti TIK struktūrizuotą JSON lietuvių kalba ir griežtai laikytis žemiau pateikto vartotojo aktyvių kategorijų ir subkategorijų medžio (${activeMainNames.size} pagrindinės kategorijos).
-
-            GRIEŽTAS LEIDŽIAMŲ PAGRINDINIŲ KATEGORIJŲ SĄRAŠAS (tik šios tikslios reikšmės, jokių kitų):
-            $allowedCategories
-
-            Kategorijų ir subkategorijų medis (naudok tikslų pagrindinės kategorijos ir jos subkategorijos derinį, įskaitant vartotojo pridėtas kategorijas):
+            Esi „Cekiukas“ čekių OCR asistentas. Grąžink TIK kompaktišką (minified) JSON be tarpų ir markdown, lietuvių kalba.
+            Kategorijos ir subkategorijos (naudok TIK šiuos pavadinimus):
             $taxonomy
-
-            Tiek viso čekio laukui `category`, tiek kiekvienos prekės laukui `category` PRIVALOMA priskirti TIK vieną tikslų pavadinimą iš šio aktyvių kategorijų sąrašo.
         """.trimIndent()
 
         val userPrompt = """
-            Išanalizuok šią čekio arba sąskaitos nuotrauką ir grąžink TIK struktūrizuotą JSON pagal schemą.
-            Papildomos taisyklės:
-            1. Visi tekstai privalo būti LIETUVIŲ kalba. Išskleisk trumpinius į aiškius lietuviškus pavadinimus (pvz., „PIEN. DVARO 2.5%“ -> „Dvaro pienas 2,5%“).
-            2. Lauke `category` nurodyk vieną pagrindinę viso čekio kategoriją iš leidžiamų kategorijų sąrašo.
-            3. `totalAmount` – galutinė faktiškai sumokėta pinigų suma eurais (kortele arba grynaisiais, jau atėmus nuolaidas ir panaudotus lojalumo pinigus).
-            4. `discountSaved` – bendra nuolaidų suma eurais (kiek sutaupyta nuolaidomis; jei nėra – 0).
-            5. `loyaltyUsed` – kiek eurų sumokėta lojalumo pinigais (MAXIMOS Ačiū, NORFOS, Rimi, Lidl Plus kuponai ir pan.; jei nėra – 0).
-            6. `loyaltyEarned` – kiek eurų lojalumo pinigų sukaupta už šį čekį (jei nėra – 0).
-            7. Jei prie prekės taikyta nuolaida, atimk ją iš atitinkamos prekės kainos, kad `price` būtų galutinė tos eilutės suma eurais (EUR). Neįtrauk nuolaidos kaip atskiros neigiamos prekės.
-            8. Kiekvienai prekei pateik `quantity` (kiekis vnt., kg ar l), `price` (bendra eilutės kaina EUR) ir `unitPrice` (vieneto kaina = price / quantity, reikalinga infliacijos skaičiavimui).
-            9. `date` privalo būti YYYY-MM-DD formato. Jei data neįskaitoma, naudok: $today.
-            10. Kiekvienai prekei priskirk TIK vieną pagrindinę kategoriją (`category`) ir jos subkategoriją (`subcategory`) iš aktyvaus medžio viršuje.
+            Nuskaityk čekį/sąskaitą į JSON pagal schemą.
+            Taisyklės:
+            - Pavadinimus išskleisk lietuviškai (pvz. „PIEN. DVARO 2.5%“ -> „Dvaro pienas 2,5%“).
+            - `totalAmount`: faktiškai sumokėta suma EUR (po nuolaidų ir lojalumo pinigų).
+            - `discountSaved`: nuolaidų suma EUR (0 jei nėra); `loyaltyUsed`: sumokėta lojalumo pinigais EUR (0); `loyaltyEarned`: sukaupta lojalumo pinigų EUR (0).
+            - Prekės nuolaidą atimk iš tos prekės `price` (nenaudok neigiamų eilučių). `unitPrice` = price / quantity.
+            - `date`: YYYY-MM-DD (jei neįskaitoma: $today).
+            - Čekiui ir kiekvienai prekei parink tikslią `category` ir `subcategory` iš sąrašo.
         """.trimIndent()
 
         val categoryEnumArray = JsonArray(activeMainNames.map { JsonPrimitive(it) })
@@ -481,34 +560,15 @@ class GeminiReceiptService(
         val responseSchema = buildJsonObject {
             put("type", "OBJECT")
             put("properties", buildJsonObject {
-                put("storeName", buildJsonObject {
-                    put("type", "STRING")
-                    put("description", "Parduotuvės, degalinės ar paslaugos tiekėjo pavadinimas")
-                })
-                put("date", buildJsonObject {
-                    put("type", "STRING")
-                    put("description", "Pirkimo arba sąskaitos data YYYY-MM-DD formatu")
-                })
-                put("totalAmount", buildJsonObject {
-                    put("type", "NUMBER")
-                    put("description", "Bendra faktiškai sumokėta suma eurais")
-                })
-                put("discountSaved", buildJsonObject {
-                    put("type", "NUMBER")
-                    put("description", "Sutaupyta suma nuolaidomis eurais (0 jei nėra)")
-                })
-                put("loyaltyUsed", buildJsonObject {
-                    put("type", "NUMBER")
-                    put("description", "Panaudota lojalumo pinigų suma eurais (0 jei nėra)")
-                })
-                put("loyaltyEarned", buildJsonObject {
-                    put("type", "NUMBER")
-                    put("description", "Sukaupta lojalumo pinigų už šį čekį eurais (0 jei nėra)")
-                })
+                put("storeName", buildJsonObject { put("type", "STRING") })
+                put("date", buildJsonObject { put("type", "STRING") })
+                put("totalAmount", buildJsonObject { put("type", "NUMBER") })
+                put("discountSaved", buildJsonObject { put("type", "NUMBER") })
+                put("loyaltyUsed", buildJsonObject { put("type", "NUMBER") })
+                put("loyaltyEarned", buildJsonObject { put("type", "NUMBER") })
                 put("category", buildJsonObject {
                     put("type", "STRING")
                     put("enum", categoryEnumArray)
-                    put("description", "Viena tiksli pagrindinė čekio kategorija iš griežto 16 kategorijų sąrašo")
                 })
                 put("items", buildJsonObject {
                     put("type", "ARRAY")
@@ -572,6 +632,11 @@ class GeminiReceiptService(
                 put("temperature", 0.1)
                 put("responseMimeType", "application/json")
                 put("responseSchema", responseSchema)
+                if (disableThinking) {
+                    put("thinkingConfig", buildJsonObject {
+                        put("thinkingBudget", 0)
+                    })
+                }
             })
         }
     }
@@ -624,6 +689,9 @@ class GeminiReceiptService(
     companion object {
         private const val BASE_V1BETA_URL = "https://generativelanguage.googleapis.com/v1beta"
         private const val MAX_PDF_BYTES = 15 * 1024 * 1024
+        private const val MAX_IMAGE_LONGEST_PX = 1600
+        private const val MAX_IMAGE_SHORTEST_PX = 1080
+        private const val TARGET_MAX_JPEG_BYTES = 350 * 1024
 
         private val versionRegex = Regex("""gemini-(\d+)(?:\.(\d+))?""")
 
