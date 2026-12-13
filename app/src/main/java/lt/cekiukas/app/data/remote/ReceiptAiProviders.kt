@@ -18,11 +18,15 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.net.SocketTimeoutException
 
-data class PreparedReceiptInput(
+data class PreparedMediaPart(
     val base64Data: String,
-    val mimeType: String,
+    val mimeType: String
+)
+
+data class PreparedReceiptInput(
+    val mediaParts: List<PreparedMediaPart>,
     val savedImagePath: String?,
-    val sizeKb: Int
+    val totalSizeKb: Int
 )
 
 data class ReceiptPromptBundle(
@@ -38,7 +42,7 @@ sealed class RawAiResponse {
 
 /**
  * Bendra sąsaja visiems 3 DI tiekėjams (Gemini, ChatGPT, Claude).
- * Kiekvienas tiekėjas fone naudoja po vieną patikimą, greitą modelį ir saugiklius nuo 400/429/503/529.
+ * Palaiko kelis vaizdo blokus (padalintus ilgus čekius) ir natyvų PDF siuntimą.
  */
 interface ReceiptAiProvider {
     val provider: AiProvider
@@ -166,12 +170,14 @@ class GeminiAiProvider(
                     put("role", "user")
                     put("parts", buildJsonArray {
                         add(buildJsonObject { put("text", prompt.userPrompt) })
-                        add(buildJsonObject {
-                            put("inlineData", buildJsonObject {
-                                put("mimeType", prepared.mimeType)
-                                put("data", prepared.base64Data)
+                        prepared.mediaParts.forEach { part ->
+                            add(buildJsonObject {
+                                put("inlineData", buildJsonObject {
+                                    put("mimeType", part.mimeType)
+                                    put("data", part.base64Data)
+                                })
                             })
-                        })
+                        }
                     })
                 })
             })
@@ -236,13 +242,6 @@ class ChatGptAiProvider(
         apiKey: String,
         onProgress: (String) -> Unit
     ): RawAiResponse {
-        if (prepared.mimeType == "application/pdf") {
-            return RawAiResponse.HttpError(
-                400,
-                "ChatGPT palaiko čekio nuotraukas (JPEG/PNG). PDF failams pasirinkite Gemini arba Claude."
-            )
-        }
-
         var attempt = callChatCompletions(prepared, prompt, apiKey)
         if (attempt.isRetryableLoadIssue()) {
             onProgress(RETRY_PROGRESS_MSG)
@@ -265,7 +264,6 @@ class ChatGptAiProvider(
         prompt: ReceiptPromptBundle,
         apiKey: String
     ): RawAiResponse {
-        val dataUrl = "data:${prepared.mimeType};base64,${prepared.base64Data}"
         val payload = buildJsonObject {
             put("model", MODEL_ID)
             put("temperature", 0.1)
@@ -284,13 +282,16 @@ class ChatGptAiProvider(
                             put("type", "text")
                             put("text", prompt.userPrompt)
                         })
-                        add(buildJsonObject {
-                            put("type", "image_url")
-                            put("image_url", buildJsonObject {
-                                put("url", dataUrl)
-                                put("detail", "high")
+                        prepared.mediaParts.forEach { part ->
+                            val dataUrl = "data:${part.mimeType};base64,${part.base64Data}"
+                            add(buildJsonObject {
+                                put("type", "image_url")
+                                put("image_url", buildJsonObject {
+                                    put("url", dataUrl)
+                                    put("detail", "high")
+                                })
                             })
-                        })
+                        }
                     })
                 })
             })
@@ -320,7 +321,7 @@ class ChatGptAiProvider(
 }
 
 // =========================================================================
-// 3. CLAUDE (Anthropic)
+// 3. CLAUDE (Anthropic) — natyvus PDF, keli vaizdo blokai, max_tokens=8192, Assistant Prefill
 // =========================================================================
 
 class ClaudeAiProvider(
@@ -336,27 +337,47 @@ class ClaudeAiProvider(
         apiKey: String,
         onProgress: (String) -> Unit
     ): RawAiResponse {
-        var attempt = callMessages(PRIMARY_MODEL, prepared, prompt, apiKey)
+        var usedPrefill = true
+        var attempt = callMessages(PRIMARY_MODEL, prepared, prompt, apiKey, useAssistantPrefill = true)
+
+        // Jei konkretus modelis nepriima assistant prefill (HTTP 400), iškart tyliai pakartojame be jo
+        if (attempt is RawAiResponse.HttpError && attempt.code == 400 &&
+            attempt.apiMessage.contains("prefill", ignoreCase = true)
+        ) {
+            usedPrefill = false
+            attempt = callMessages(PRIMARY_MODEL, prepared, prompt, apiKey, useAssistantPrefill = false)
+        }
 
         // Jei 404, 529 ar 503 -> tyliai pakartojame su atsarginiu modeliu (claude-sonnet-5-5)
         if (attempt is RawAiResponse.HttpError && (attempt.code == 404 || attempt.code == 529 || attempt.code == 503)) {
             onProgress(RETRY_PROGRESS_MSG)
             if (attempt.code != 404) delay(RETRY_DELAY_MS)
-            attempt = callMessages(FALLBACK_MODEL, prepared, prompt, apiKey)
+            attempt = callMessages(FALLBACK_MODEL, prepared, prompt, apiKey, useAssistantPrefill = usedPrefill)
+            if (usedPrefill && attempt is RawAiResponse.HttpError && attempt.code == 400 &&
+                attempt.apiMessage.contains("prefill", ignoreCase = true)
+            ) {
+                usedPrefill = false
+                attempt = callMessages(FALLBACK_MODEL, prepared, prompt, apiKey, useAssistantPrefill = false)
+            }
         } else if (attempt.isRetryableLoadIssue()) {
             onProgress(RETRY_PROGRESS_MSG)
             delay(RETRY_DELAY_MS)
-            attempt = callMessages(PRIMARY_MODEL, prepared, prompt, apiKey)
+            attempt = callMessages(PRIMARY_MODEL, prepared, prompt, apiKey, useAssistantPrefill = usedPrefill)
             if (attempt is RawAiResponse.HttpError && (attempt.code == 404 || attempt.code == 529 || attempt.code == 503)) {
-                attempt = callMessages(FALLBACK_MODEL, prepared, prompt, apiKey)
+                attempt = callMessages(FALLBACK_MODEL, prepared, prompt, apiKey, useAssistantPrefill = usedPrefill)
             }
         }
 
         return when (attempt) {
             is RawAiResponse.Success -> {
-                val text = extractClaudeText(attempt.text)
-                if (text != null) RawAiResponse.Success(text)
-                else RawAiResponse.HttpError(500, "Claude negrąžino čekio duomenų.")
+                val rawText = extractClaudeText(attempt.text)
+                if (rawText != null) {
+                    val trimmed = rawText.trimStart()
+                    val fullJsonText = if (usedPrefill && !trimmed.startsWith("{")) "{$trimmed" else trimmed
+                    RawAiResponse.Success(fullJsonText)
+                } else {
+                    RawAiResponse.HttpError(500, "Claude negrąžino čekio duomenų.")
+                }
             }
             else -> attempt
         }
@@ -366,43 +387,51 @@ class ClaudeAiProvider(
         modelId: String,
         prepared: PreparedReceiptInput,
         prompt: ReceiptPromptBundle,
-        apiKey: String
+        apiKey: String,
+        useAssistantPrefill: Boolean
     ): RawAiResponse {
-        val mediaBlock: JsonObject = if (prepared.mimeType == "application/pdf") {
-            buildJsonObject {
-                put("type", "document")
-                put("source", buildJsonObject {
-                    put("type", "base64")
-                    put("media_type", "application/pdf")
-                    put("data", prepared.base64Data)
-                })
-            }
-        } else {
-            buildJsonObject {
-                put("type", "image")
-                put("source", buildJsonObject {
-                    put("type", "base64")
-                    put("media_type", prepared.mimeType)
-                    put("data", prepared.base64Data)
-                })
-            }
-        }
-
         val payload = buildJsonObject {
             put("model", modelId)
-            put("max_tokens", 4096)
+            put("max_tokens", MAX_TOKENS)
             put("system", prompt.systemPrompt)
             put("messages", buildJsonArray {
                 add(buildJsonObject {
                     put("role", "user")
                     put("content", buildJsonArray {
-                        add(mediaBlock)
+                        prepared.mediaParts.forEach { part ->
+                            val mediaBlock: JsonObject = if (part.mimeType == "application/pdf") {
+                                buildJsonObject {
+                                    put("type", "document")
+                                    put("source", buildJsonObject {
+                                        put("type", "base64")
+                                        put("media_type", "application/pdf")
+                                        put("data", part.base64Data)
+                                    })
+                                }
+                            } else {
+                                buildJsonObject {
+                                    put("type", "image")
+                                    put("source", buildJsonObject {
+                                        put("type", "base64")
+                                        put("media_type", part.mimeType)
+                                        put("data", part.base64Data)
+                                    })
+                                }
+                            }
+                            add(mediaBlock)
+                        }
                         add(buildJsonObject {
                             put("type", "text")
                             put("text", prompt.userPrompt)
                         })
                     })
                 })
+                if (useAssistantPrefill) {
+                    add(buildJsonObject {
+                        put("role", "assistant")
+                        put("content", "{")
+                    })
+                }
             })
         }
 
@@ -425,12 +454,13 @@ class ClaudeAiProvider(
                 if (obj["type"]?.jsonPrimitive?.contentOrNull == "text") {
                     obj["text"]?.jsonPrimitive?.contentOrNull
                 } else null
-            }.joinToString("\n").takeIf { it.isNotBlank() }
+            }.joinToString("").takeIf { it.isNotBlank() }
         }.getOrNull()
     }
 
     companion object {
         private const val PRIMARY_MODEL = "claude-haiku-5-5"
         private const val FALLBACK_MODEL = "claude-sonnet-5-5"
+        private const val MAX_TOKENS = 8192
     }
 }

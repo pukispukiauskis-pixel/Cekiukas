@@ -3,8 +3,12 @@ package lt.cekiukas.app.data.remote
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Matrix
+import android.graphics.pdf.PdfRenderer
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.util.Base64
 import androidx.exifinterface.media.ExifInterface
 import kotlinx.coroutines.Dispatchers
@@ -23,7 +27,7 @@ import java.io.FileOutputStream
 import java.io.InputStream
 import java.time.LocalDate
 import java.util.concurrent.TimeUnit
-import kotlin.math.max
+import kotlin.math.ceil
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -37,8 +41,10 @@ sealed class GeminiReceiptResult {
 }
 
 /**
- * Bendras čekių DI analizės servisas, vienodai ruošiantis nuotraukas, dinaminį promptą
- * bei JSON atsakymų apdorojimą visiems 3 tiekėjams (Gemini, ChatGPT, Claude).
+ * Bendras čekių DI analizės servisas:
+ * - Ilgiems skaitmeniniams čekiams riboja TIK plotį (max 1024 px) ir dalija aukštį (>2400 px) į 2–3 dalis su 80 px persidengimu.
+ * - PDF failams (<= 5 MB) su Claude/Gemini siunčia natyvų PDF dokumento bloką, o > 5 MB arba ChatGPT – renderina per PdfRenderer.
+ * - Automatiškai taiso nukirstą ar smulkiai pažeistą JSON prieš pranešdamas tikslią klaidą.
  */
 class GeminiReceiptService(
     private val context: Context,
@@ -49,7 +55,7 @@ class GeminiReceiptService(
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(45, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
         .retryOnConnectionFailure(false)
         .build()
@@ -88,15 +94,15 @@ class GeminiReceiptService(
 
         onProgress("Analizuojamas čekis…")
         val prepared = try {
-            prepareInput(imageUri)
+            prepareInput(imageUri, activeProviderType)
         } catch (t: Throwable) {
             return@withContext GeminiReceiptResult.Error(
-                message = "Nepavyko perskaityti nuotraukos: ${t.localizedMessage ?: t.javaClass.simpleName}"
+                message = "Nepavyko paruošti čekio failo: ${t.localizedMessage ?: t.javaClass.simpleName}"
             )
         }
 
         val liveCategoryTree = runCatching { categoriesProvider() }.getOrDefault(emptyList())
-        val prompt = buildSharedPrompt(liveCategoryTree)
+        val prompt = buildSharedPrompt(liveCategoryTree, sliceCount = prepared.mediaParts.size)
         val providerImpl = providers[activeProviderType] ?: providers.getValue(AiProvider.GEMINI)
 
         val startTimeMs = System.currentTimeMillis()
@@ -121,60 +127,160 @@ class GeminiReceiptService(
                 val isAuthErr = response.code == 401 || response.code == 403
                 val humanMessage = when {
                     isAuthErr ->
-                        "Neteisingas ${activeProviderType.label} API raktas. Patikrinkite jį skiltyje „Daugiau“ → „Dirbtinis intelektas“."
+                        "Neteisingas ${activeProviderType.label} API raktas (HTTP ${response.code}). Patikrinkite skiltyje „Daugiau“ → „Dirbtinis intelektas“."
                     response.code == 429 ->
-                        "Baigėsi ${activeProviderType.label} API limitas. Palaukite akimirką arba pasirinkite kitą tiekėją."
-                    response.code == 503 || response.code == 529 || response.code >= 500 ->
-                        "Serveris laikinai užimtas, bandykite dar kartą."
+                        "Baigėsi ${activeProviderType.label} API limitas (HTTP 429). Palaukite akimirką arba pasirinkite kitą tiekėją."
+                    response.code == 503 || response.code == 529 ->
+                        "Serveris laikinai užimtas (HTTP ${response.code}), bandykite dar kartą."
                     response.apiMessage.isNotBlank() ->
-                        response.apiMessage
+                        "HTTP ${response.code}: ${response.apiMessage}"
                     else ->
-                        "Nepavyko išanalizuoti čekio (HTTP ${response.code}). Bandykite dar kartą."
+                        "API klaida (HTTP ${response.code}). Bandykite dar kartą."
                 }
                 GeminiReceiptResult.Error(message = humanMessage, isMissingApiKey = isAuthErr)
             }
 
             is RawAiResponse.Success -> {
-                try {
-                    val cleanedJson = cleanJsonResponse(response.text)
-                    val parsed = json.decodeFromString<ParsedReceiptResponse>(cleanedJson)
-                    val durationMs = (System.currentTimeMillis() - startTimeMs).coerceAtLeast(100L)
-                    securePreferences.recordAiScanDuration(durationMs)
-                    GeminiReceiptResult.Success(buildDraftFromParsed(parsed, prepared.savedImagePath))
-                } catch (_: Exception) {
-                    GeminiReceiptResult.Error(
-                        "Nepavyko atpažinti čekio struktūros. Pabandykite dar kartą arba nufotografuokite ryškiau."
-                    )
-                }
+                val parsed = parseReceiptJsonWithRepair(response.text)
+                parsed.fold(
+                    onSuccess = { receiptResponse ->
+                        val durationMs = (System.currentTimeMillis() - startTimeMs).coerceAtLeast(100L)
+                        securePreferences.recordAiScanDuration(durationMs)
+                        GeminiReceiptResult.Success(buildDraftFromParsed(receiptResponse, prepared.savedImagePath))
+                    },
+                    onFailure = { parseErr ->
+                        val reason = parseErr.localizedMessage?.take(180) ?: parseErr.javaClass.simpleName
+                        GeminiReceiptResult.Error(
+                            "Nepavyko išparsinti JSON: $reason"
+                        )
+                    }
+                )
             }
         }
     }
 
-    private fun buildSharedPrompt(categoryTree: List<CategoryNode>): ReceiptPromptBundle {
+    private fun buildSharedPrompt(
+        categoryTree: List<CategoryNode>,
+        sliceCount: Int
+    ): ReceiptPromptBundle {
         val today = LocalDate.now().toString()
         val taxonomy = CategoryCatalog.buildPromptTaxonomy(categoryTree)
 
         val systemPrompt = """
-            Esi „Čekiukas“ čekių OCR asistentas. Grąžink TIK kompaktišką JSON objektą be jokio papildomo teksto ar markdown blokų, lietuvių kalba.
-            Aktyvios kategorijos ir subkategorijos (naudok TIK šiuos pavadinimus):
+            Esi „Čekiukas“ OCR. Grąžink TIK kompaktišką (minified) JSON vienoje eilutėje be tarpų, be naujų eilučių ir be markdown. Visi tekstai lietuviškai.
+            Kategorijos ir subkategorijos (tik šios):
             $taxonomy
         """.trimIndent()
 
+        val multiPartNote = if (sliceCount > 1) {
+            "- Čekis padalintas į $sliceCount nuoseklias dalis su persidengimu – sujunk prekes ir nedubliuok pasikartojančių eilučių.\n"
+        } else ""
+
         val userPrompt = """
-            Išanalizuok čekį/sąskaitą ir grąžink TIK galiojantį JSON objektą šios struktūros:
-            {"storeName":"...","date":"YYYY-MM-DD","totalAmount":0.0,"discountSaved":0.0,"loyaltyUsed":0.0,"loyaltyEarned":0.0,"depositAmount":0.0,"category":"Maistas","items":[{"name":"...","price":0.0,"unitPrice":0.0,"quantity":1.0,"category":"Maistas","subcategory":"...","genericName":"Pienas","packageSize":1.0,"baseUnit":"l"}]}
-            Taisyklės:
-            - Visus pavadinimus rašyk lietuviškai, išskleisk trumpinius (pvz., „PIEN. DVARO 2.5%“ -> „Dvaro pienas 2,5%“).
-            - `totalAmount`: galutinė faktiškai sumokėta suma EUR (jau atėmus nuolaidas ir panaudotus lojalumo pinigus).
-            - `discountSaved`: bendra nuolaidų suma EUR (0 jei nėra); `loyaltyUsed`: sumokėta lojalumo pinigais EUR (0); `loyaltyEarned`: sukaupta lojalumo pinigų EUR (0).
-            - `depositAmount`: bendra grąžinamos taros/užstato suma EUR (pvz., 0,10 € eilutės „Užstatas“, „Tara“, „Depozitas“). Taros/užstato eilučių NEĮTRAUK į `items` sąrašą (jos neturi iškreipti maisto kainų).
-            - Prekės nuolaidą atimk iš tos prekės `price` (nenaudok neigiamų nuolaidos eilučių). `unitPrice` = price / quantity.
-            - `date`: YYYY-MM-DD (jei neįskaitoma: $today).
-            - Kiekvienai prekei parink `genericName` – trumpą bendrinį produkto pavadinimą BE gamintojo, procentų ir svorio (pvz., „Pienas“, „Kiaušiniai“, „Sviestas“).
-            - Kiekvienai prekei parink `packageSize` ir `baseUnit` (tik `"kg"`, `"l"` arba `"vnt"`: pvz. `180g` -> `0.18` ir `"kg"`, `900ml` -> `0.9` ir `"l"`, `10 vnt.` -> `10.0` ir `"vnt"`).
+            Nuskaityk čekį į minified JSON:
+            {"storeName":"","date":"YYYY-MM-DD","totalAmount":0.0,"discountSaved":0.0,"loyaltyUsed":0.0,"loyaltyEarned":0.0,"depositAmount":0.0,"category":"Maistas","items":[{"name":"","price":0.0,"unitPrice":0.0,"quantity":1.0,"category":"Maistas","subcategory":"","genericName":"","packageSize":1.0,"baseUnit":"vnt"}]}
+            $multiPartNote- `totalAmount`: faktiškai sumokėta EUR (po nuolaidų/lojalumo). `discountSaved`, `loyaltyUsed`, `loyaltyEarned`: EUR (0 jei nėra).
+            - `depositAmount`: taros/užstato suma EUR (0,10 € eilutės); taros NEĮTRAUK į `items`.
+            - Prekės nuolaidą atimk iš jos `price` (be neigiamų eilučių). `unitPrice` = price / quantity. `date`: YYYY-MM-DD (atsarginė: $today).
+            - `genericName`: bendrinis produktas be gamintojo/svorio (pvz. „Pienas“, „Kiaušiniai“). `packageSize` + `baseUnit` (`"kg"`, `"l"`, `"vnt"`).
         """.trimIndent()
 
         return ReceiptPromptBundle(systemPrompt = systemPrompt, userPrompt = userPrompt)
+    }
+
+    private fun parseReceiptJsonWithRepair(rawText: String): Result<ParsedReceiptResponse> {
+        val cleaned = cleanJsonResponse(rawText)
+        val firstTry = runCatching { json.decodeFromString<ParsedReceiptResponse>(cleaned) }
+        if (firstTry.isSuccess) return firstTry
+
+        val repaired = repairJson(cleaned)
+        val secondTry = runCatching { json.decodeFromString<ParsedReceiptResponse>(repaired) }
+        return if (secondTry.isSuccess) secondTry else firstTry
+    }
+
+    /**
+     * Automatinis JSON taisymas, jei atsakymo gale trūksta uždarančių skliaustų,
+     * yra kabliataškis/kablelis prieš `}`/`]` arba nukirsta paskutinė nebaigta eilutė.
+     */
+    private fun repairJson(input: String): String {
+        var s = input.trim()
+        val firstBrace = s.indexOf('{')
+        if (firstBrace > 0) s = s.substring(firstBrace)
+
+        // Pašaliname perteklinius kablelius prieš uždarančius skliaustus
+        s = s.replace(Regex(""",\s*([}\]])"""), "$1")
+
+        val stack = ArrayDeque<Char>()
+        var inString = false
+        var escaped = false
+        var lastCompleteObjectOrValueEnd = -1
+
+        for (i in s.indices) {
+            val ch = s[i]
+            if (inString) {
+                if (escaped) {
+                    escaped = false
+                } else if (ch == '\\') {
+                    escaped = true
+                } else if (ch == '"') {
+                    inString = false
+                }
+                continue
+            }
+            when (ch) {
+                '"' -> inString = true
+                '{', '[' -> stack.addLast(ch)
+                '}' -> {
+                    if (stack.lastOrNull() == '{') {
+                        stack.removeLast()
+                        lastCompleteObjectOrValueEnd = i
+                    }
+                }
+                ']' -> {
+                    if (stack.lastOrNull() == '[') {
+                        stack.removeLast()
+                        lastCompleteObjectOrValueEnd = i
+                    }
+                }
+            }
+        }
+
+        if (stack.isEmpty() && !inString) return s
+
+        // Jei nutraukta viduryje eilutės ar paskutinio nebaigto elemento – apkerpame iki paskutinio uždaryto `}`
+        var repaired = if (inString && lastCompleteObjectOrValueEnd > 0) {
+            s.substring(0, lastCompleteObjectOrValueEnd + 1)
+        } else {
+            s.trimEnd(',', ':', ' ', '\n', '\r', '\t')
+        }
+
+        // Perskaičiuojame likusius neuždarytus skliaustus ant apkarpytos eilutės
+        val remainingStack = ArrayDeque<Char>()
+        var inStr2 = false
+        var esc2 = false
+        for (ch in repaired) {
+            if (inStr2) {
+                if (esc2) esc2 = false
+                else if (ch == '\\') esc2 = true
+                else if (ch == '"') inStr2 = false
+                continue
+            }
+            when (ch) {
+                '"' -> inStr2 = true
+                '{', '[' -> remainingStack.addLast(ch)
+                '}' -> if (remainingStack.lastOrNull() == '{') remainingStack.removeLast()
+                ']' -> if (remainingStack.lastOrNull() == '[') remainingStack.removeLast()
+            }
+        }
+        if (inStr2) repaired += "\""
+        repaired = repaired.trimEnd(',', ':', ' ', '\n', '\r', '\t')
+
+        val closing = StringBuilder(repaired)
+        while (remainingStack.isNotEmpty()) {
+            val open = remainingStack.removeLast()
+            closing.append(if (open == '{') '}' else ']')
+        }
+        return closing.toString().replace(Regex(""",\s*([}\]])"""), "$1")
     }
 
     private fun buildDraftFromParsed(
@@ -201,7 +307,6 @@ class GeminiReceiptService(
             val cleanName = item.name?.trim().orEmpty().ifBlank { "Prekė" }
             val cleanPrice = round2(linePrice.coerceAtLeast(0.0))
 
-            // Atskiriame taros/užstato eilutes (pvz. 0,10 € Užstatas / Tara / Depozitas), jei DI jas vis dar įtraukė
             if (isDepositLine(cleanName, cleanPrice, qty)) {
                 extractedDeposit += cleanPrice
                 return@forEach
@@ -289,10 +394,10 @@ class GeminiReceiptService(
         return unit <= 0.50 || lower.contains("užstat") || lower.contains("uzstat") || lower.contains("depozit")
     }
 
-    private fun prepareInput(uri: Uri): PreparedReceiptInput {
+    private fun prepareInput(uri: Uri, provider: AiProvider): PreparedReceiptInput {
         val mime = runCatching { context.contentResolver.getType(uri) }.getOrNull().orEmpty().lowercase()
         val isPdf = mime == "application/pdf" || uri.toString().lowercase().endsWith(".pdf")
-        return if (isPdf) preparePdf(uri) else prepareImageAndSaveCopy(uri)
+        return if (isPdf) preparePdf(uri, provider) else prepareImageAndSaveCopy(uri)
     }
 
     private fun openUriStream(uri: Uri): InputStream {
@@ -301,25 +406,97 @@ class GeminiReceiptService(
             return FileInputStream(File(path))
         }
         return context.contentResolver.openInputStream(uri)
-            ?: throw IllegalStateException("Nepavyko atidaryti nuotraukos srauto")
+            ?: throw IllegalStateException("Nepavyko atidaryti failo srauto")
     }
 
-    private fun preparePdf(uri: Uri): PreparedReceiptInput {
-        val bytes = openUriStream(uri).use { it.readBytes() }
-        if (bytes.size > MAX_PDF_BYTES) {
-            throw IllegalStateException("PDF failas per didelis (daugiau nei 15 MB)")
+    /**
+     * Tiesioginis PDF siuntimas į Claude / Gemini (kai <= 5 MB – jokių Bitmap konvertavimų, 100 % ryškumas),
+     * arba atsarginis `PdfRenderer` kelias, jei PDF > 5 MB arba pasirinktas ChatGPT.
+     */
+    private fun preparePdf(uri: Uri, provider: AiProvider): PreparedReceiptInput {
+        val tempPdf = File(context.cacheDir, "tmp_pdf_${System.currentTimeMillis()}.pdf")
+        try {
+            openUriStream(uri).use { input ->
+                FileOutputStream(tempPdf).use { output ->
+                    input.copyTo(output, bufferSize = 8 * 1024)
+                }
+            }
+            val fileSize = tempPdf.length()
+            if (fileSize <= 0L) throw IllegalStateException("PDF failas tuščias")
+            if (fileSize > MAX_PDF_BYTES) {
+                throw IllegalStateException("PDF failas per didelis (daugiau nei 15 MB)")
+            }
+
+            val canSendNativePdf = (provider == AiProvider.CLAUDE || provider == AiProvider.GEMINI) &&
+                fileSize <= NATIVE_PDF_MAX_BYTES
+
+            if (canSendNativePdf) {
+                val bytes = tempPdf.readBytes()
+                val base64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
+                return PreparedReceiptInput(
+                    mediaParts = listOf(PreparedMediaPart(base64Data = base64, mimeType = "application/pdf")),
+                    savedImagePath = null,
+                    totalSizeKb = (bytes.size / 1024).coerceAtLeast(1)
+                )
+            }
+
+            // Atsarginis PdfRenderer kelias (ChatGPT arba PDF > 5 MB)
+            return renderPdfPagesToImages(tempPdf)
+        } finally {
+            runCatching { if (tempPdf.exists()) tempPdf.delete() }
         }
+    }
+
+    private fun renderPdfPagesToImages(pdfFile: File): PreparedReceiptInput {
+        val parts = mutableListOf<PreparedMediaPart>()
+        var totalBytes = 0
+        var savedFirstPagePath: String? = null
+
+        ParcelFileDescriptor.open(pdfFile, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+            PdfRenderer(pfd).use { renderer ->
+                val pageCount = renderer.pageCount.coerceAtMost(MAX_RENDERED_PDF_PAGES)
+                if (pageCount <= 0) throw IllegalStateException("PDF faile nerasta puslapių")
+
+                for (pageIndex in 0 until pageCount) {
+                    renderer.openPage(pageIndex).use { page ->
+                        val targetW = MAX_RECEIPT_WIDTH_PX
+                        val scale = targetW.toFloat() / page.width.coerceAtLeast(1).toFloat()
+                        val targetH = (page.height * scale).roundToInt().coerceIn(1, MAX_SINGLE_SLICE_HEIGHT_PX)
+                        val bmp = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
+                        try {
+                            val canvas = Canvas(bmp)
+                            canvas.drawColor(Color.WHITE)
+                            page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+
+                            val jpegBytes = compressReceiptJpeg(bmp)
+                            totalBytes += jpegBytes.size
+                            if (pageIndex == 0) {
+                                savedFirstPagePath = saveReceiptPreviewFile(jpegBytes)
+                            }
+                            parts += PreparedMediaPart(
+                                base64Data = Base64.encodeToString(jpegBytes, Base64.NO_WRAP),
+                                mimeType = "image/jpeg"
+                            )
+                        } finally {
+                            if (!bmp.isRecycled) bmp.recycle()
+                        }
+                    }
+                }
+            }
+        }
+
         return PreparedReceiptInput(
-            base64Data = Base64.encodeToString(bytes, Base64.NO_WRAP),
-            mimeType = "application/pdf",
-            savedImagePath = null,
-            sizeKb = (bytes.size / 1024).coerceAtLeast(1)
+            mediaParts = parts,
+            savedImagePath = savedFirstPagePath,
+            totalSizeKb = (totalBytes / 1024).coerceAtLeast(1)
         )
     }
 
     /**
-     * Bendras greitas nuotraukos suspaudimas visiems 3 tiekėjams (Galaxy A10 RAM riboms):
-     * max 1400 px ilgesnė kraštinė, max 1080 px plotis, EXIF pasukimas, JPEG 75 % (~150–280 KB).
+     * Ilgų skaitmeninių čekių ir kameros nuotraukų apdorojimas (`Dispatchers.IO`):
+     * - Ribojamas TIK plotis (max 1024 px portretiniams/ilgiems čekiams), NIEKADA nesuspaudžiant pločio dėl aukščio!
+     * - Jei aukštis > 2400 px, čekis automatiškai padalijamas į 2–3 vertikalias dalis su 80 px persidengimu.
+     * - Išsaugomas ryškus kontrastas (JPEG 78 %), saugiai atlaisvinant `Bitmap.recycle()` Galaxy A10 RAM riboms.
      */
     private fun prepareImageAndSaveCopy(uri: Uri): PreparedReceiptInput {
         val tempFile = File(context.cacheDir, "tmp_scan_${System.currentTimeMillis()}.img")
@@ -355,12 +532,12 @@ class GeminiReceiptService(
             val rotatedSwap = rotationDegrees == 90f || rotationDegrees == 270f
             val orientedW = if (rotatedSwap) rawH else rawW
             val orientedH = if (rotatedSwap) rawW else rawH
+            val isPortraitOrTall = orientedH >= orientedW
+            val maxAllowedWidth = if (isPortraitOrTall) MAX_RECEIPT_WIDTH_PX else MAX_LANDSCAPE_WIDTH_PX
 
+            // Mažiname dekodavimo metu TIK pagal plotį (ir RAM apsaugą), kad ilgi siauri čekiai neprarastų pločio ryškumo
             var inSampleSize = 1
-            while (
-                (max(orientedW, orientedH) / (inSampleSize * 2)) >= MAX_IMAGE_LONGEST_PX &&
-                (min(orientedW, orientedH) / (inSampleSize * 2)) >= MAX_IMAGE_SHORTEST_PX
-            ) {
+            while ((orientedW / (inSampleSize * 2)) >= maxAllowedWidth) {
                 inSampleSize *= 2
             }
 
@@ -371,7 +548,11 @@ class GeminiReceiptService(
             var bitmap = BitmapFactory.decodeFile(tempFile.absolutePath, decodeOpts)
                 ?: throw IllegalStateException("Nepavyko dekoduoti nuotraukos")
 
-            val jpegBytes = try {
+            val parts = mutableListOf<PreparedMediaPart>()
+            var totalBytes = 0
+            var savedPreviewPath: String? = null
+
+            try {
                 if (rotationDegrees != 0f) {
                     val matrix = Matrix().apply { postRotate(rotationDegrees) }
                     val rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
@@ -381,16 +562,13 @@ class GeminiReceiptService(
                     }
                 }
 
+                // Ribojame tik plotį (max 1024 px portretiniam čekiui), nekeisdami proporcijų ir nesuspausdami dėl aukščio
                 val curW = bitmap.width
                 val curH = bitmap.height
-                val longest = max(curW, curH)
-                val shortest = min(curW, curH)
-                val scaleLongest = if (longest > MAX_IMAGE_LONGEST_PX) MAX_IMAGE_LONGEST_PX.toFloat() / longest else 1f
-                val scaleShortest = if (shortest > MAX_IMAGE_SHORTEST_PX) MAX_IMAGE_SHORTEST_PX.toFloat() / shortest else 1f
-                val scale = min(scaleLongest, scaleShortest)
-
-                if (scale < 0.999f) {
-                    val targetW = (curW * scale).roundToInt().coerceAtLeast(1)
+                val widthCap = if (curH >= curW) MAX_RECEIPT_WIDTH_PX else MAX_LANDSCAPE_WIDTH_PX
+                if (curW > widthCap) {
+                    val scale = widthCap.toFloat() / curW.toFloat()
+                    val targetW = widthCap
                     val targetH = (curH * scale).roundToInt().coerceAtLeast(1)
                     val scaled = Bitmap.createScaledBitmap(bitmap, targetW, targetH, true)
                     if (scaled !== bitmap) {
@@ -399,46 +577,76 @@ class GeminiReceiptService(
                     }
                 }
 
-                compressToTargetJpeg(bitmap)
+                if (bitmap.height <= MAX_SINGLE_SLICE_HEIGHT_PX) {
+                    val jpegBytes = compressReceiptJpeg(bitmap)
+                    totalBytes += jpegBytes.size
+                    savedPreviewPath = saveReceiptPreviewFile(jpegBytes)
+                    parts += PreparedMediaPart(
+                        base64Data = Base64.encodeToString(jpegBytes, Base64.NO_WRAP),
+                        mimeType = "image/jpeg"
+                    )
+                } else {
+                    // Ilgas čekis (> 2400 px): dalijame į 2–3 vertikalias dalis su 80 px persidengimu
+                    val fullH = bitmap.height
+                    val effectiveStep = TARGET_SLICE_HEIGHT_PX - SLICE_OVERLAP_PX
+                    val sliceCount = ceil((fullH - SLICE_OVERLAP_PX).toDouble() / effectiveStep.toDouble())
+                        .toInt()
+                        .coerceIn(2, MAX_VERTICAL_SLICES)
+                    val baseChunkH = ceil((fullH + (sliceCount - 1) * SLICE_OVERLAP_PX).toDouble() / sliceCount.toDouble())
+                        .toInt()
+
+                    for (i in 0 until sliceCount) {
+                        val yStart = (i * (baseChunkH - SLICE_OVERLAP_PX)).coerceIn(0, fullH - 1)
+                        val yEnd = if (i == sliceCount - 1) fullH else min(fullH, yStart + baseChunkH)
+                        val sliceH = (yEnd - yStart).coerceAtLeast(1)
+
+                        val sliceBmp = Bitmap.createBitmap(bitmap, 0, yStart, bitmap.width, sliceH)
+                        val jpegBytes = try {
+                            compressReceiptJpeg(sliceBmp)
+                        } finally {
+                            if (!sliceBmp.isRecycled) sliceBmp.recycle()
+                        }
+                        totalBytes += jpegBytes.size
+                        if (i == 0) {
+                            savedPreviewPath = saveReceiptPreviewFile(jpegBytes)
+                        }
+                        parts += PreparedMediaPart(
+                            base64Data = Base64.encodeToString(jpegBytes, Base64.NO_WRAP),
+                            mimeType = "image/jpeg"
+                        )
+                    }
+                }
             } finally {
                 if (!bitmap.isRecycled) {
                     bitmap.recycle()
                 }
             }
 
-            if (jpegBytes.isEmpty()) {
-                throw IllegalStateException("Nepavyko suspausti nuotraukos į JPEG")
+            if (parts.isEmpty()) {
+                throw IllegalStateException("Nepavyko paruošti čekio nuotraukos")
             }
 
-            if (!receiptsImageDir.exists()) receiptsImageDir.mkdirs()
-            val savedFile = File(receiptsImageDir, "cekis_${System.currentTimeMillis()}.jpg")
-            FileOutputStream(savedFile).use { it.write(jpegBytes) }
-
-            val base64 = Base64.encodeToString(jpegBytes, Base64.NO_WRAP)
             return PreparedReceiptInput(
-                base64Data = base64,
-                mimeType = "image/jpeg",
-                savedImagePath = savedFile.absolutePath,
-                sizeKb = (jpegBytes.size / 1024).coerceAtLeast(1)
+                mediaParts = parts,
+                savedImagePath = savedPreviewPath,
+                totalSizeKb = (totalBytes / 1024).coerceAtLeast(1)
             )
         } finally {
             runCatching { if (tempFile.exists()) tempFile.delete() }
         }
     }
 
-    private fun compressToTargetJpeg(bitmap: Bitmap): ByteArray {
-        val qualities = intArrayOf(75, 68, 60)
-        var bestBytes = ByteArray(0)
-        val out = ByteArrayOutputStream(180 * 1024)
-        for (q in qualities) {
-            out.reset()
-            bitmap.compress(Bitmap.CompressFormat.JPEG, q, out)
-            bestBytes = out.toByteArray()
-            if (bestBytes.size <= TARGET_MAX_JPEG_BYTES) {
-                return bestBytes
-            }
-        }
-        return bestBytes
+    private fun compressReceiptJpeg(bitmap: Bitmap): ByteArray {
+        val out = ByteArrayOutputStream(220 * 1024)
+        bitmap.compress(Bitmap.CompressFormat.JPEG, DIGITAL_JPEG_QUALITY, out)
+        return out.toByteArray()
+    }
+
+    private fun saveReceiptPreviewFile(jpegBytes: ByteArray): String {
+        if (!receiptsImageDir.exists()) receiptsImageDir.mkdirs()
+        val savedFile = File(receiptsImageDir, "cekis_${System.currentTimeMillis()}.jpg")
+        FileOutputStream(savedFile).use { it.write(jpegBytes) }
+        return savedFile.absolutePath
     }
 
     private fun cleanJsonResponse(raw: String): String {
@@ -472,9 +680,15 @@ class GeminiReceiptService(
     private fun round2(value: Double): Double = (value * 100.0).roundToInt() / 100.0
 
     companion object {
-        private const val MAX_PDF_BYTES = 15 * 1024 * 1024
-        private const val MAX_IMAGE_LONGEST_PX = 1400
-        private const val MAX_IMAGE_SHORTEST_PX = 1080
-        private const val TARGET_MAX_JPEG_BYTES = 280 * 1024
+        private const val MAX_PDF_BYTES = 15 * 1024 * 1024L
+        private const val NATIVE_PDF_MAX_BYTES = 5 * 1024 * 1024L
+        private const val MAX_RENDERED_PDF_PAGES = 4
+        private const val MAX_RECEIPT_WIDTH_PX = 1024
+        private const val MAX_LANDSCAPE_WIDTH_PX = 1400
+        private const val MAX_SINGLE_SLICE_HEIGHT_PX = 2400
+        private const val TARGET_SLICE_HEIGHT_PX = 2000
+        private const val SLICE_OVERLAP_PX = 80
+        private const val MAX_VERTICAL_SLICES = 3
+        private const val DIGITAL_JPEG_QUALITY = 78
     }
 }
