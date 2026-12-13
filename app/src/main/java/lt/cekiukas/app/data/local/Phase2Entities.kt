@@ -72,6 +72,9 @@ interface CategoryRuleDao {
         fallbackSubcategory: String
     )
 
+    @Query("DELETE FROM category_rules WHERE normalizedName = :normalizedName")
+    suspend fun deleteByKey(normalizedName: String)
+
     @Query("DELETE FROM category_rules")
     suspend fun deleteAll()
 }

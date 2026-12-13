@@ -128,6 +128,13 @@ data class DiscountsLoyaltyStats(
     val byStore: List<StoreDiscountSummary> = emptyList()
 )
 
+data class CategoryMoMRow(
+    val category: String,
+    val currentAmount: Double,
+    val previousAmount: Double,
+    val percentChange: Double?
+)
+
 data class StatisticsUiState(
     val range: StatsRange = StatsRange.MONTH,
     val periodStart: LocalDate = LocalDate.now(),
@@ -135,6 +142,7 @@ data class StatisticsUiState(
     val showBasketComposition: Boolean = true,
     val inflation: InflationStats = InflationStats(),
     val spending: MonthlySpendingStats = MonthlySpendingStats(),
+    val categorySpendingMoM: List<CategoryMoMRow> = emptyList(),
     val basket: BasketCompositionStats = BasketCompositionStats(),
     val stores: StoreSpendingStats = StoreSpendingStats(),
     val cashflow6m: SixMonthCashflowStats = SixMonthCashflowStats(),
@@ -304,6 +312,11 @@ object StatisticsEngine {
 
         val discountsLoyalty = computeDiscountsLoyalty(currentReceipts.map { it.first })
 
+        val categoryMoM = computeCategoryMoM(
+            currentReceipts = currentReceipts.map { it.first },
+            previousReceipts = if (range == StatsRange.ALL) emptyList() else previousReceipts.map { it.first }
+        )
+
         return StatisticsUiState(
             range = range,
             periodStart = currentStart,
@@ -311,6 +324,7 @@ object StatisticsEngine {
             showBasketComposition = settings.showBasketComposition,
             inflation = inflation,
             spending = spending,
+            categorySpendingMoM = categoryMoM,
             basket = basket,
             stores = stores,
             cashflow6m = cashflow6m,
@@ -318,6 +332,39 @@ object StatisticsEngine {
             expandedCategory = expandedCategory,
             selectedStore = selectedStore
         )
+    }
+
+    private fun computeCategoryMoM(
+        currentReceipts: List<ReceiptWithItems>,
+        previousReceipts: List<ReceiptWithItems>
+    ): List<CategoryMoMRow> {
+        val currentByCat = currentReceipts
+            .flatMap { it.items }
+            .groupBy { CategoryCatalog.normalizeCategory(it.category) }
+            .mapValues { (_, list) -> round2(list.sumOf { it.price }) }
+
+        val prevByCat = previousReceipts
+            .flatMap { it.items }
+            .groupBy { CategoryCatalog.normalizeCategory(it.category) }
+            .mapValues { (_, list) -> round2(list.sumOf { it.price }) }
+
+        return currentByCat.entries
+            .filter { it.value > 0.0 }
+            .map { (cat, currAmt) ->
+                val prevAmt = prevByCat[cat] ?: 0.0
+                val pct = if (prevAmt > 0.0) {
+                    round1(((currAmt - prevAmt) / prevAmt) * 100.0)
+                } else {
+                    null
+                }
+                CategoryMoMRow(
+                    category = cat,
+                    currentAmount = currAmt,
+                    previousAmount = prevAmt,
+                    percentChange = pct
+                )
+            }
+            .sortedByDescending { it.currentAmount }
     }
 
     private data class RangeWindow(

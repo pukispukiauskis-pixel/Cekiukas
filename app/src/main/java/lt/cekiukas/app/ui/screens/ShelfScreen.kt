@@ -27,15 +27,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.MergeType
 import androidx.compose.material.icons.filled.Recycling
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.ui.text.style.TextDecoration
+import lt.cekiukas.app.data.local.ShoppingListItemEntity
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -91,8 +96,12 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+private enum class ShelfSection {
+    PRICES, SHOPPING_LIST, WARRANTIES
+}
+
 private enum class ShelfFilter {
-    PINNED, FREQUENT, ALL, WARRANTIES
+    PINNED, FREQUENT, ALL
 }
 
 private enum class ShelfChartRange {
@@ -132,11 +141,17 @@ private data class ShelfProductGroup(
  * „Lentyna“ – pasikartojančių prekių kainų kreivių statistika (nepriklausomai nuo gamintojo,
  * su vieneto kainos suvienodinimu €/l, €/kg, €/10 vnt., €/vnt.).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ShelfScreen(
     receipts: List<ReceiptWithItems>,
     pinnedProducts: Set<String>,
     accumulatedDeposit: Double,
+    shoppingList: List<ShoppingListItemEntity> = emptyList(),
+    onAddShoppingItem: (name: String, quantity: Double) -> Unit = { _, _ -> },
+    onToggleShoppingChecked: (id: Long, isChecked: Boolean) -> Unit = { _, _ -> },
+    onDeleteShoppingItem: (id: Long) -> Unit = {},
+    onClearCheckedShopping: () -> Unit = {},
     onReturnDeposit: (Double) -> Unit,
     onResetDeposit: () -> Unit,
     onTogglePin: (String) -> Unit,
@@ -146,10 +161,12 @@ fun ShelfScreen(
 ) {
     val strings = LocalAppStrings.current
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    var activeSection by rememberSaveable { mutableStateOf(ShelfSection.PRICES) }
     var activeFilter by rememberSaveable { mutableStateOf(ShelfFilter.ALL) }
     var selectedGroupName by rememberSaveable { mutableStateOf<String?>(null) }
     var viewingWarrantyImagePath by remember { mutableStateOf<String?>(null) }
     var showDepositReturnDialog by remember { mutableStateOf(false) }
+    var newShoppingItemName by rememberSaveable { mutableStateOf("") }
 
     val warrantyReceipts = remember(receipts) {
         receipts.filter { it.receipt.isWarranty }.sortedByDescending { it.receipt.dateIso }
@@ -191,13 +208,29 @@ fun ShelfScreen(
                 ShelfFilter.PINNED -> group.isPinned
                 ShelfFilter.FREQUENT -> group.purchaseCount >= 2
                 ShelfFilter.ALL -> true
-                ShelfFilter.WARRANTIES -> false
             }
             val matchesSearch = q.isEmpty() ||
                 group.genericName.lowercase().contains(q) ||
                 group.purchases.any { it.rawName.lowercase().contains(q) }
             matchesFilter && matchesSearch
         }
+    }
+
+    val uncheckedShoppingCount = remember(shoppingList) { shoppingList.count { !it.isChecked } }
+    val checkedShoppingCount = remember(shoppingList) { shoppingList.count { it.isChecked } }
+    val uncheckedEstimatedTotal = remember(shoppingList) {
+        shoppingList.filter { !it.isChecked }.sumOf { (it.estimatedPrice ?: 0.0) * it.quantity }
+    }
+    val shoppingSuggestions = remember(allGroups, newShoppingItemName, shoppingList) {
+        val q = newShoppingItemName.trim().lowercase()
+        val existingNames = shoppingList.map { it.name.trim().lowercase() }.toSet()
+        allGroups
+            .filter { group ->
+                val lower = group.genericName.lowercase()
+                lower !in existingNames && (q.isEmpty() || lower.contains(q) || group.purchases.any { it.rawName.lowercase().contains(q) })
+            }
+            .sortedByDescending { it.purchaseCount }
+            .take(6)
     }
 
     LazyColumn(
@@ -214,113 +247,36 @@ fun ShelfScreen(
             )
         }
 
-        // Taromato sukauptos taros kortelė
-        item(key = "deposit_card") {
-            ForestCard(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Recycling,
-                        contentDescription = null,
-                        tint = if (accumulatedDeposit > 0.0) ForestColors.Mint else ForestColors.TextSecondary,
-                        modifier = Modifier.size(26.dp)
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Sukaupta taros: ${Formatters.formatEur(accumulatedDeposit)}",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = ForestColors.TextPrimary
-                        )
-                        Text(
-                            text = if (accumulatedDeposit > 0.0) {
-                                "Taros užstatas atskirtas nuo maisto kainų"
-                            } else {
-                                "Nuskenuoto užstato (0,10 €) suma kaupsis čia"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = ForestColors.TextSecondary
-                        )
-                    }
-                    if (accumulatedDeposit > 0.0) {
-                        Spacer(modifier = Modifier.width(8.dp))
-                        OutlinedButton(
-                            onClick = { showDepositReturnDialog = true },
-                            shape = RoundedCornerShape(12.dp),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                        ) {
-                            Text(
-                                text = "Pristačiau į taromatą",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = ForestColors.Mint,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Paieškos laukas
-        item(key = "search") {
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                placeholder = { Text(strings.shelfSearchPlaceholder) },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Default.Search,
-                        contentDescription = null,
-                        tint = ForestColors.TextSecondary
-                    )
-                },
-                trailingIcon = {
-                    if (searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { searchQuery = "" }) {
-                            Icon(Icons.Default.Close, contentDescription = null)
-                        }
-                    }
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-
-        // Greiti filtrai: Sekamos / Dažniausios / Visos / Garantijos
-        item(key = "filters") {
-            val pillShape = RoundedCornerShape(20.dp)
+        // Pagrindiniai „Lentyna“ skirtukai: Kainų kreivės | Pirkinių sąrašas | Garantijos
+        item(key = "section_tabs") {
+            val tabShape = RoundedCornerShape(20.dp)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(pillShape)
+                    .clip(tabShape)
                     .background(ForestColors.Card)
-                    .border(1.dp, ForestColors.CardBorder, pillShape)
+                    .border(1.dp, ForestColors.CardBorder, tabShape)
                     .padding(4.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 listOf(
-                    ShelfFilter.PINNED to strings.shelfFilterPinned,
-                    ShelfFilter.FREQUENT to strings.shelfFilterFrequent,
-                    ShelfFilter.ALL to strings.shelfFilterAll,
-                    ShelfFilter.WARRANTIES to if (warrantyReceipts.isNotEmpty()) "Garantijos (${warrantyReceipts.size})" else "Garantijos"
-                ).forEach { (filter, label) ->
-                    val isActive = activeFilter == filter
+                    ShelfSection.PRICES to "Kainos",
+                    ShelfSection.SHOPPING_LIST to if (uncheckedShoppingCount > 0) "Pirkinių sąrašas ($uncheckedShoppingCount)" else "Pirkinių sąrašas",
+                    ShelfSection.WARRANTIES to if (warrantyReceipts.isNotEmpty()) "Garantijos (${warrantyReceipts.size})" else "Garantijos"
+                ).forEach { (section, label) ->
+                    val isActive = activeSection == section
                     Box(
                         modifier = Modifier
-                            .weight(1f)
+                            .weight(if (section == ShelfSection.SHOPPING_LIST) 1.35f else 1f)
                             .clip(RoundedCornerShape(16.dp))
                             .background(if (isActive) ForestColors.Mint else Color.Transparent)
-                            .clickable { activeFilter = filter }
-                            .padding(vertical = 8.dp, horizontal = 2.dp),
+                            .clickable { activeSection = section }
+                            .padding(vertical = 9.dp, horizontal = 4.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = label,
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.labelMedium,
                             fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
                             color = if (isActive) ForestColors.OnAccent else ForestColors.TextSecondary,
                             maxLines = 1,
@@ -331,7 +287,154 @@ fun ShelfScreen(
             }
         }
 
-        if (activeFilter == ShelfFilter.WARRANTIES) {
+        if (activeSection == ShelfSection.SHOPPING_LIST) {
+            // Įvedimo kortelė + pasiūlymai iš Lentynos istorijos
+            item(key = "shopping_input") {
+                ForestCard(contentPadding = PaddingValues(14.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = newShoppingItemName,
+                            onValueChange = { newShoppingItemName = it },
+                            placeholder = { Text("Pridėti prekę (pvz., Pienas)…") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.weight(1f)
+                        )
+                        Button(
+                            onClick = {
+                                val trimmed = newShoppingItemName.trim()
+                                if (trimmed.isNotEmpty()) {
+                                    onAddShoppingItem(trimmed, 1.0)
+                                    newShoppingItemName = ""
+                                }
+                            },
+                            enabled = newShoppingItemName.isNotBlank(),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ForestColors.Mint,
+                                contentColor = ForestColors.OnAccent
+                            ),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp)
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = "Pridėti")
+                        }
+                    }
+
+                    if (shoppingSuggestions.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = if (newShoppingItemName.isBlank()) "Dažniausios prekės iš jūsų čekių:" else "Pasiūlymai iš istorijos:",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ForestColors.TextSecondary
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            shoppingSuggestions.forEach { suggestion ->
+                                SuggestionChip(
+                                    onClick = {
+                                        onAddShoppingItem(suggestion.genericName, 1.0)
+                                        newShoppingItemName = ""
+                                    },
+                                    label = {
+                                        Text(
+                                            text = "+ ${suggestion.genericName}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (shoppingList.isEmpty()) {
+                item(key = "shopping_empty") {
+                    ForestCard(contentPadding = PaddingValues(24.dp)) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ShoppingCart,
+                                contentDescription = null,
+                                tint = ForestColors.Mint,
+                                modifier = Modifier.size(44.dp)
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                text = "Pirkinių sąrašas tuščias",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = ForestColors.TextPrimary,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Pridėkite prekes – „Čekiukas“ pagal jūsų čekius automatiškai apskaičiuos orientacinę kainą ir nurodys pigiausią parduotuvę.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ForestColors.TextSecondary,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                }
+            } else {
+                items(shoppingList, key = { "shop-${it.id}" }) { item ->
+                    ShoppingListRowCard(
+                        item = item,
+                        onToggleChecked = { checked -> onToggleShoppingChecked(item.id, checked) },
+                        onDelete = { onDeleteShoppingItem(item.id) }
+                    )
+                }
+
+                // Orientacinės krepšelio sumos ir išvalymo kortelė apačioje
+                item(key = "shopping_summary") {
+                    ForestCard(contentPadding = PaddingValues(16.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Orientacinė likusių prekių suma",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ForestColors.TextSecondary
+                                )
+                                Text(
+                                    text = "~${Formatters.formatEur(uncheckedEstimatedTotal)}",
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = ForestColors.Mint
+                                )
+                            }
+                            if (checkedShoppingCount > 0) {
+                                OutlinedButton(
+                                    onClick = onClearCheckedShopping,
+                                    shape = RoundedCornerShape(12.dp),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                                ) {
+                                    Text(
+                                        text = "Išvalyti pažymėtas ($checkedShoppingCount)",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = ForestColors.Coral
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else if (activeSection == ShelfSection.WARRANTIES) {
             if (warrantyReceipts.isEmpty()) {
                 item(key = "empty_warranties") {
                     ForestCard(contentPadding = PaddingValues(24.dp)) {
@@ -370,47 +473,165 @@ fun ShelfScreen(
                     )
                 }
             }
-        } else if (filteredGroups.isEmpty()) {
-            item(key = "empty") {
-                ForestCard(contentPadding = PaddingValues(24.dp)) {
-                    Column(
+        } else {
+            // Taromato sukauptos taros kortelė
+            item(key = "deposit_card") {
+                ForestCard(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)) {
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Inventory2,
+                            imageVector = Icons.Default.Recycling,
                             contentDescription = null,
-                            tint = ForestColors.Mint,
-                            modifier = Modifier.size(44.dp)
+                            tint = if (accumulatedDeposit > 0.0) ForestColors.Mint else ForestColors.TextSecondary,
+                            modifier = Modifier.size(26.dp)
                         )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Text(
-                            text = if (allGroups.isEmpty()) strings.shelfEmptyTitle else strings.noSearchResultsTitle,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = ForestColors.TextPrimary,
-                            textAlign = TextAlign.Center
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = when {
-                                allGroups.isEmpty() -> strings.shelfEmptyDesc
-                                activeFilter == ShelfFilter.PINNED -> strings.shelfNoPinnedEmpty
-                                else -> strings.noSearchResultsSubtitle
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = ForestColors.TextSecondary,
-                            textAlign = TextAlign.Center
-                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Sukaupta taros: ${Formatters.formatEur(accumulatedDeposit)}",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = ForestColors.TextPrimary
+                            )
+                            Text(
+                                text = if (accumulatedDeposit > 0.0) {
+                                    "Taros užstatas atskirtas nuo maisto kainų"
+                                } else {
+                                    "Nuskenuoto užstato (0,10 €) suma kaupsis čia"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ForestColors.TextSecondary
+                            )
+                        }
+                        if (accumulatedDeposit > 0.0) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                            OutlinedButton(
+                                onClick = { showDepositReturnDialog = true },
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = "Pristačiau į taromatą",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ForestColors.Mint,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
                     }
                 }
             }
-        } else {
-            items(filteredGroups, key = { it.genericName }) { group ->
-                ShelfProductCard(
-                    group = group,
-                    onClick = { selectedGroupName = group.genericName },
-                    onTogglePin = { onTogglePin(group.genericName) }
+
+            // Paieškos laukas
+            item(key = "search") {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text(strings.shelfSearchPlaceholder) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = null,
+                            tint = ForestColors.TextSecondary
+                        )
+                    },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { searchQuery = "" }) {
+                                Icon(Icons.Default.Close, contentDescription = null)
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth()
                 )
+            }
+
+            // Greiti filtrai: Sekamos / Dažniausios / Visos
+            item(key = "filters") {
+                val pillShape = RoundedCornerShape(20.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(pillShape)
+                        .background(ForestColors.Card)
+                        .border(1.dp, ForestColors.CardBorder, pillShape)
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    listOf(
+                        ShelfFilter.PINNED to strings.shelfFilterPinned,
+                        ShelfFilter.FREQUENT to strings.shelfFilterFrequent,
+                        ShelfFilter.ALL to strings.shelfFilterAll
+                    ).forEach { (filter, label) ->
+                        val isActive = activeFilter == filter
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(if (isActive) ForestColors.Mint else Color.Transparent)
+                                .clickable { activeFilter = filter }
+                                .padding(vertical = 8.dp, horizontal = 2.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isActive) ForestColors.OnAccent else ForestColors.TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (filteredGroups.isEmpty()) {
+                item(key = "empty") {
+                    ForestCard(contentPadding = PaddingValues(24.dp)) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Inventory2,
+                                contentDescription = null,
+                                tint = ForestColors.Mint,
+                                modifier = Modifier.size(44.dp)
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                text = if (allGroups.isEmpty()) strings.shelfEmptyTitle else strings.noSearchResultsTitle,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = ForestColors.TextPrimary,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = when {
+                                    allGroups.isEmpty() -> strings.shelfEmptyDesc
+                                    activeFilter == ShelfFilter.PINNED -> strings.shelfNoPinnedEmpty
+                                    else -> strings.noSearchResultsSubtitle
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ForestColors.TextSecondary,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                }
+            } else {
+                items(filteredGroups, key = { it.genericName }) { group ->
+                    ShelfProductCard(
+                        group = group,
+                        onClick = { selectedGroupName = group.genericName },
+                        onTogglePin = { onTogglePin(group.genericName) }
+                    )
+                }
             }
         }
     }
@@ -1596,6 +1817,70 @@ private fun buildShelfGroups(
                 .thenByDescending { it.purchaseCount }
                 .thenBy { it.genericName }
         )
+}
+
+@Composable
+private fun ShoppingListRowCard(
+    item: ShoppingListItemEntity,
+    onToggleChecked: (Boolean) -> Unit,
+    onDelete: () -> Unit
+) {
+    ForestCard(contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onToggleChecked(!item.isChecked) },
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Checkbox(
+                checked = item.isChecked,
+                onCheckedChange = onToggleChecked
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (item.quantity != 1.0) {
+                        "${item.name} ×${Formatters.formatQuantity(item.quantity)}"
+                    } else {
+                        item.name
+                    },
+                    style = MaterialTheme.typography.titleSmall,
+                    color = if (item.isChecked) ForestColors.TextSecondary else ForestColors.TextPrimary,
+                    textDecoration = if (item.isChecked) TextDecoration.LineThrough else TextDecoration.None,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                val metaParts = buildList {
+                    item.estimatedPrice?.takeIf { it > 0.0 }?.let { price ->
+                        add("~${Formatters.formatEur(price * item.quantity)}")
+                    }
+                    item.cheapestStore?.takeIf { it.isNotBlank() }?.let { store ->
+                        add("pigiausiai $store")
+                    }
+                }
+                if (metaParts.isNotEmpty()) {
+                    Text(
+                        text = metaParts.joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (item.isChecked) ForestColors.TextSecondary else ForestColors.Mint,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            IconButton(
+                onClick = onDelete,
+                modifier = Modifier.size(36.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.DeleteOutline,
+                    contentDescription = "Ištrinti",
+                    tint = ForestColors.TextSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+    }
 }
 
 private fun formatUnitPrice(value: Double, unitLabel: String): String {

@@ -163,6 +163,7 @@ fun SettingsScreen(
     onUpdateCategory: (category: CategoryEntity, newName: String, newIconKey: String, newColorHex: Long) -> Unit,
     onDeleteCategory: (CategoryEntity) -> Unit,
     onSaveCategoryLimits: (limitsById: Map<Long, Double?>, limitsByName: Map<String, Double>) -> Unit,
+    onDeleteCategoryRule: (normalizedName: String) -> Unit = {},
     onForgetAllRules: () -> Unit,
     onRecategorizeAll: () -> Unit,
     onFixUnrecognizedItem: (ReceiptItemEntity, String) -> Unit,
@@ -878,6 +879,50 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.titleSmall,
                     color = ForestColors.Mint
                 )
+                if (learnedRules.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    learnedRules.forEachIndexed { idx, rule ->
+                        if (idx > 0) HorizontalDivider(color = ForestColors.CardBorder)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = rule.originalName,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = ForestColors.TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = if (rule.subcategory.isNotBlank() && rule.subcategory != rule.category) {
+                                        "${rule.category} · ${rule.subcategory}"
+                                    } else {
+                                        rule.category
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ForestColors.TextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            IconButton(
+                                onClick = { onDeleteCategoryRule(rule.normalizedName) },
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.DeleteOutline,
+                                    contentDescription = "Ištrinti taisyklę",
+                                    tint = ForestColors.Coral,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
                 Spacer(modifier = Modifier.height(8.dp))
                 OutlinedButton(
                     onClick = { showForgetConfirm = true },

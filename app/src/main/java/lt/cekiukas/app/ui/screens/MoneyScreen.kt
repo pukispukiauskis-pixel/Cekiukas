@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.sp
 import lt.cekiukas.app.data.local.ReceiptWithItems
 import lt.cekiukas.app.data.model.CategoryCatalog
 import lt.cekiukas.app.ui.BasketCompositionStats
+import lt.cekiukas.app.ui.CategoryMoMRow
 import lt.cekiukas.app.ui.DiscountsLoyaltyStats
 import lt.cekiukas.app.ui.InflationSource
 import lt.cekiukas.app.ui.InflationStats
@@ -67,6 +68,7 @@ import lt.cekiukas.app.ui.StatisticsUiState
 import lt.cekiukas.app.ui.StatsRange
 import lt.cekiukas.app.ui.StoreSpendingStats
 import lt.cekiukas.app.ui.StoreSummary
+import lt.cekiukas.app.ui.components.CategoryIconCircle
 import lt.cekiukas.app.ui.components.ForestCard
 import lt.cekiukas.app.ui.components.ForestDatePickerDialog
 import lt.cekiukas.app.ui.components.PeriodSwitcher
@@ -169,6 +171,16 @@ fun MoneyScreen(
             )
         }
 
+        // 2b) Išlaidos pagal kategorijas su palyginimu (MoM %)
+        if (state.categorySpendingMoM.isNotEmpty()) {
+            item(key = "card_category_mom") {
+                CategoryMoMCard(
+                    rows = state.categorySpendingMoM,
+                    showComparison = state.range != StatsRange.ALL
+                )
+            }
+        }
+
         // 3) Krepšelio sudėtis (rodoma tik jei įjungta nustatymuose)
         if (state.showBasketComposition) {
             item(key = "card_basket") {
@@ -176,10 +188,11 @@ fun MoneyScreen(
             }
         }
 
-        // 4) Išlaidos pagal parduotuves
+        // 4) Išlaidos pagal parduotuves + realios nuolaidos
         item(key = "card_stores") {
             StoreSpendingCard(
                 stats = state.stores,
+                totalRealDiscounts = state.discountsLoyalty.totalDiscountSaved + state.discountsLoyalty.totalLoyaltyUsed,
                 onStoreClick = { store -> storeDialogTarget = store }
             )
         }
@@ -561,6 +574,89 @@ private fun MonthlySpendingCard(
     }
 }
 
+// ---------- 2b) Išlaidos pagal kategorijas (palyginimas su praėjusiu laikotarpiu) ----------
+
+@Composable
+private fun CategoryMoMCard(
+    rows: List<CategoryMoMRow>,
+    showComparison: Boolean
+) {
+    ForestCard(contentPadding = PaddingValues(18.dp)) {
+        Text(
+            text = "Išlaidos pagal kategorijas",
+            style = MaterialTheme.typography.titleMedium,
+            color = ForestColors.TextPrimary
+        )
+        Text(
+            text = if (showComparison) {
+                "Palyginimas su praėjusiu laikotarpiu"
+            } else {
+                "Bendra išlaidų suma pagal kategorijas"
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = ForestColors.TextSecondary
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+
+        rows.forEachIndexed { idx, row ->
+            if (idx > 0) {
+                HorizontalDivider(
+                    color = ForestColors.CardBorder,
+                    modifier = Modifier.padding(vertical = 8.dp)
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                CategoryIconCircle(
+                    category = row.category,
+                    size = 32.dp,
+                    iconSize = 16.dp
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = row.category,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = ForestColors.TextPrimary,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = Formatters.formatEur(row.currentAmount),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = ForestColors.TextPrimary
+                )
+                if (showComparison && row.percentChange != null) {
+                    val pct = row.percentChange
+                    val rounded = pct.roundToInt()
+                    val (badgeText, badgeColor) = when {
+                        rounded < 0 -> "↓ $rounded %" to ForestColors.Mint
+                        rounded > 0 -> "↑ +$rounded %" to ForestColors.Coral
+                        else -> "0 %" to ForestColors.TextSecondary
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = badgeColor.copy(alpha = 0.16f)
+                    ) {
+                        Text(
+                            text = badgeText,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = badgeColor,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 // ---------- 3) Krepšelio sudėtis ----------
 
 @Composable
@@ -666,6 +762,7 @@ private fun BasketCompositionCard(stats: BasketCompositionStats) {
 @Composable
 private fun StoreSpendingCard(
     stats: StoreSpendingStats,
+    totalRealDiscounts: Double,
     onStoreClick: (StoreSummary) -> Unit
 ) {
     val strings = LocalAppStrings.current
@@ -809,6 +906,34 @@ private fun StoreSpendingCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = ForestColors.TextSecondary
             )
+
+            Spacer(modifier = Modifier.height(12.dp))
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = ForestColors.Amber.copy(alpha = 0.14f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Šį mėnesį pritaikyta nuolaidų:",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium,
+                        color = ForestColors.TextPrimary
+                    )
+                    Text(
+                        text = Formatters.formatEur(totalRealDiscounts),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = ForestColors.Amber
+                    )
+                }
+            }
         }
     }
 }

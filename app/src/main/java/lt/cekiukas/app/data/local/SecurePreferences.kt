@@ -74,7 +74,9 @@ data class AppSettings(
     val accumulatedDeposit: Double = 0.0,
     val reserveRecurringBills: Boolean = true,
     val aiMonthlyScanCount: Int = 0,
-    val aiAverageScanSeconds: Double = 0.0
+    val aiAverageScanSeconds: Double = 0.0,
+    val hasCompletedOnboarding: Boolean = false,
+    val lastBackupTimestamp: Long = 0L
 )
 
 class SecurePreferences(context: Context) {
@@ -287,6 +289,16 @@ class SecurePreferences(context: Context) {
         )
     }
 
+    fun setHasCompletedOnboarding(completed: Boolean) {
+        prefs.edit().putBoolean(KEY_ONBOARDING_DONE, completed).apply()
+        _settingsFlow.value = _settingsFlow.value.copy(hasCompletedOnboarding = completed)
+    }
+
+    fun recordBackupCompleted(timestampMs: Long = System.currentTimeMillis()) {
+        prefs.edit().putLong(KEY_LAST_BACKUP_TS, timestampMs).apply()
+        _settingsFlow.value = _settingsFlow.value.copy(lastBackupTimestamp = timestampMs)
+    }
+
     private fun readSettings(): AppSettings {
         val limitsJson = prefs.getString(KEY_CATEGORY_LIMITS, "{}").orEmpty()
         val parsedLimits = runCatching {
@@ -303,6 +315,9 @@ class SecurePreferences(context: Context) {
         val avgSec = if (scanCount > 0) ((scanTotalMs.toDouble() / scanCount / 1000.0) * 10.0).roundToInt() / 10.0 else 0.0
         val depositVal = prefs.getString(KEY_ACCUMULATED_DEPOSIT, "0.00")
             ?.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+        val hasAnyApiKey = readAllApiKeys().values.any { it.isNotBlank() }
+        val onboardingDone = prefs.getBoolean(KEY_ONBOARDING_DONE, false) || hasAnyApiKey
+        val lastBackupTs = prefs.getLong(KEY_LAST_BACKUP_TS, 0L)
 
         return AppSettings(
             showBasketComposition = prefs.getBoolean(KEY_SHOW_BASKET, true),
@@ -326,7 +341,9 @@ class SecurePreferences(context: Context) {
             accumulatedDeposit = depositVal,
             reserveRecurringBills = prefs.getBoolean(KEY_RESERVE_RECURRING, true),
             aiMonthlyScanCount = scanCount,
-            aiAverageScanSeconds = avgSec
+            aiAverageScanSeconds = avgSec,
+            hasCompletedOnboarding = onboardingDone,
+            lastBackupTimestamp = lastBackupTs
         )
     }
 
@@ -343,6 +360,8 @@ class SecurePreferences(context: Context) {
         private const val KEY_AI_STATS_MONTH = "ai_stats_month"
         private const val KEY_AI_STATS_COUNT = "ai_stats_count"
         private const val KEY_AI_STATS_TOTAL_MS = "ai_stats_total_ms"
+        private const val KEY_ONBOARDING_DONE = "has_completed_onboarding"
+        private const val KEY_LAST_BACKUP_TS = "last_backup_timestamp"
         private const val KEY_PERIOD_START_DAY = "budget_period_start_day"
         private const val KEY_SHOW_BASKET = "show_basket_composition"
         private const val KEY_INCLUDE_LOYALTY = "include_loyalty_in_spending"

@@ -43,6 +43,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -53,7 +57,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
+import lt.cekiukas.app.data.local.ReceiptWithItems
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -82,6 +89,7 @@ import kotlin.math.abs
 @Composable
 fun ReviewReceiptScreen(
     draft: ReceiptDraft,
+    duplicateCandidate: ReceiptWithItems? = null,
     onStoreNameChange: (String) -> Unit,
     onDateChange: (String) -> Unit,
     onTotalChange: (Double) -> Unit,
@@ -93,13 +101,17 @@ fun ReviewReceiptScreen(
     onPrimaryCategoryChange: (String) -> Unit,
     onRecalculateTotal: () -> Unit,
     onUpsertItem: (ReceiptItemDraft) -> Unit,
+    onLearnCategoryRule: (itemName: String, category: String, subcategory: String) -> Unit = { _, _, _ -> },
     onDeleteItem: (String) -> Unit,
     onSave: () -> Unit,
     onCancel: () -> Unit
 ) {
+    val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
     var editingItem by remember { mutableStateOf<ReceiptItemDraft?>(null) }
     var showDatePicker by remember { mutableStateOf(false) }
     var showReceiptCategoryPicker by remember { mutableStateOf(false) }
+    var showDuplicateDialog by remember { mutableStateOf(false) }
     var totalText by remember(draft.totalAmount) {
         mutableStateOf(Formatters.formatPriceInput(draft.totalAmount))
     }
@@ -120,6 +132,7 @@ fun ReviewReceiptScreen(
     val sumDiffers = abs(itemsSum - draft.totalAmount) > 0.015
 
     Scaffold(
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = {
@@ -157,7 +170,13 @@ fun ReviewReceiptScreen(
                         )
                     }
                     Button(
-                        onClick = onSave,
+                        onClick = {
+                            if (duplicateCandidate != null) {
+                                showDuplicateDialog = true
+                            } else {
+                                onSave()
+                            }
+                        },
                         enabled = draft.items.isNotEmpty() || draft.totalAmount > 0.0,
                         modifier = Modifier.height(50.dp)
                     ) {
@@ -519,8 +538,52 @@ fun ReviewReceiptScreen(
             item = itemToEdit,
             onDismiss = { editingItem = null },
             onSave = { updated ->
+                val categoryChanged = !updated.category.equals(itemToEdit.category, ignoreCase = true) ||
+                    !updated.subcategory.equals(itemToEdit.subcategory, ignoreCase = true)
                 onUpsertItem(updated)
                 editingItem = null
+                if (categoryChanged && updated.name.isNotBlank()) {
+                    coroutineScope.launch {
+                        snackbarHostState.currentSnackbarData?.dismiss()
+                        val result = snackbarHostState.showSnackbar(
+                            message = "Visada priskirti „${updated.name}“ kategorijai „${updated.category}“?",
+                            actionLabel = "Prisiminti",
+                            withDismissAction = true,
+                            duration = SnackbarDuration.Long
+                        )
+                        if (result == SnackbarResult.ActionPerformed) {
+                            onLearnCategoryRule(updated.name, updated.category, updated.subcategory)
+                        }
+                    }
+                }
+            }
+        )
+    }
+
+    if (showDuplicateDialog && duplicateCandidate != null) {
+        val dup = duplicateCandidate.receipt
+        AlertDialog(
+            onDismissRequest = { showDuplicateDialog = false },
+            title = { Text("Galimas dublikatas") },
+            text = {
+                Text(
+                    "Panašus ${dup.storeName} čekis (${Formatters.formatDateLt(dup.dateIso)} · ${Formatters.formatEur(dup.totalAmount)}) jau išsaugotas. Ar tikrai pridėti dar kartą?"
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDuplicateDialog = false
+                        onSave()
+                    }
+                ) {
+                    Text("Pridėti vis tiek")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDuplicateDialog = false }) {
+                    Text("Atšaukti")
+                }
             }
         )
     }

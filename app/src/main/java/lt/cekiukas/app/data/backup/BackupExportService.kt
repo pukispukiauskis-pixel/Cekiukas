@@ -746,21 +746,25 @@ class BackupExportService(
             }
 
             CsvExportType.DETAILED_ITEMS -> {
-                sb.appendLine("Data;Parduotuvė;Prekė;Kiekis;Vnt. kaina €;Suma €;Kategorija;Subkategorija")
+                sb.appendLine("Data;Parduotuvė;Kategorija;Prekė;Kiekis;Kaina €;Nuolaida €;Galutinė suma €;Subkategorija")
                 val receipts = database.receiptDao().getAllReceiptsWithItems()
                 for (entry in receipts) {
                     val r = entry.receipt
+                    val itemsGrossSum = entry.items.sumOf { it.price }.coerceAtLeast(0.01)
                     for (item in entry.items) {
                         val qty = if (item.quantity > 0.0) item.quantity else 1.0
-                        val unitPrice = round2(item.price / qty)
+                        val itemShare = (item.price / itemsGrossSum).coerceIn(0.0, 1.0)
+                        val itemDiscount = round2(r.discountSaved * itemShare)
+                        val finalAmount = round2((item.price - itemDiscount).coerceAtLeast(0.0))
                         val line = listOf(
                             r.dateIso,
                             r.storeName,
+                            item.category,
                             item.name,
                             formatCsvQty(qty),
-                            formatCsvAmount(unitPrice),
                             formatCsvAmount(item.price),
-                            item.category,
+                            formatCsvAmount(itemDiscount),
+                            formatCsvAmount(finalAmount),
                             item.subcategory
                         ).joinToString(";") { csvEscape(it) }
                         sb.appendLine(line)

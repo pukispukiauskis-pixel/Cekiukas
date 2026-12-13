@@ -40,6 +40,7 @@ import lt.cekiukas.app.data.local.ReceiptItemEntity
 import lt.cekiukas.app.data.local.ReceiptWithItems
 import lt.cekiukas.app.data.local.RecurringEntryEntity
 import lt.cekiukas.app.data.local.SecurePreferences
+import lt.cekiukas.app.data.local.ShoppingListItemEntity
 import lt.cekiukas.app.data.model.CategoryCatalog
 import lt.cekiukas.app.data.model.ProductDictionary
 import lt.cekiukas.app.data.model.ProductPriceNormalizer
@@ -316,6 +317,13 @@ class CekiukasViewModel(
             initialValue = emptyList()
         )
 
+    val shoppingList: StateFlow<List<ShoppingListItemEntity>> = repository.observeShoppingList()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList()
+        )
+
     private val _isProcessingQueue = MutableStateFlow(false)
     val isProcessingQueue: StateFlow<Boolean> = _isProcessingQueue.asStateFlow()
 
@@ -399,9 +407,20 @@ class CekiukasViewModel(
     init {
         viewModelScope.launch {
             repository.ensureCategoriesSeeded(securePreferences.settingsFlow.value.categoryLimits)
+            // Esamiems vartotojams, kurie jau turi čekių, automatiškai pažymime onboarding kaip baigtą
+            if (!securePreferences.settingsFlow.value.hasCompletedOnboarding) {
+                val existingCount = repository.getAllReceiptsOnce().size
+                if (existingCount > 0) {
+                    securePreferences.setHasCompletedOnboarding(true)
+                }
+            }
         }
         // Check GitHub releases in background on startup without blocking UI
         checkForAppUpdate(silent = true)
+    }
+
+    fun completeOnboarding() {
+        securePreferences.setHasCompletedOnboarding(true)
     }
 
     // ---------- Dinaminių kategorijų ir subkategorijų valdymas ----------
@@ -588,6 +607,7 @@ class CekiukasViewModel(
             _backupState.update { it.copy(isBusy = true, errorMessage = null) }
             backupExportService.writeBackupToUri(uri).fold(
                 onSuccess = {
+                    securePreferences.recordBackupCompleted()
                     _backupState.update { it.copy(isBusy = false) }
                     onMessage("Atsarginė kopija (.json) sėkmingai išsaugota!")
                 },
@@ -603,6 +623,7 @@ class CekiukasViewModel(
             _backupState.update { it.copy(isBusy = true, errorMessage = null) }
             backupExportService.createShareableBackupFile().fold(
                 onSuccess = { file ->
+                    securePreferences.recordBackupCompleted()
                     _backupState.update { it.copy(isBusy = false) }
                     backupExportService.launchShareFile(
                         file = file,
@@ -971,10 +992,83 @@ class CekiukasViewModel(
         }
     }
 
+    fun learnCategoryRule(itemName: String, category: String, subcategory: String, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            repository.learnCategoryRule(itemName, category, subcategory)
+            onDone()
+        }
+    }
+
+    fun deleteCategoryRule(normalizedName: String, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            repository.deleteCategoryRule(normalizedName)
+            onDone()
+        }
+    }
+
     fun clearAllLearnedRules(onDone: () -> Unit = {}) {
         viewModelScope.launch {
             repository.clearAllCategoryRules()
             onDone()
+        }
+    }
+
+    // ---------- Pirkinių sąrašas su išankstine kaina ----------
+
+    fun addShoppingListItem(name: String, quantity: Double = 1.0) {
+        val cleaned = name.trim()
+        if (cleaned.isBlank()) return
+        val qty = quantity.coerceAtLeast(0.1)
+        val qLower = cleaned.lowercase()
+        val receipts = allReceipts.value
+
+        // Pagal paskutinius čekius randame orientacinę kainą ir pigiausią parduotuvę
+        val matchedPurchases = receipts.flatMap { r ->
+            r.items.mapNotNull { item ->
+                val spec = item.specificName?.takeIf { it.isNotBlank() }
+                    ?: ProductPriceNormalizer.inferSpecificName(item.name)
+                val gen = item.genericName?.takeIf { it.isNotBlank() }
+                    ?: ProductPriceNormalizer.inferGenericName(item.name)
+                val hits = item.name.lowercase().contains(qLower) ||
+                    spec.lowercase().contains(qLower) ||
+                    gen.lowercase() == qLower
+                if (!hits || item.price <= 0.0) return@mapNotNull null
+                val unit = if (item.quantity > 0.0) item.price / item.quantity else item.price
+                Triple(r.receipt.storeName, round2(unit), r.receipt.dateIso)
+            }
+        }
+
+        val latestPrice = matchedPurchases.maxByOrNull { it.third }?.second
+        val cheapest = matchedPurchases.minByOrNull { it.second }
+        val estimatedUnit = latestPrice ?: cheapest?.second
+
+        viewModelScope.launch {
+            repository.addShoppingListItem(
+                ShoppingListItemEntity(
+                    name = cleaned,
+                    quantity = qty,
+                    estimatedPrice = estimatedUnit?.let { round2(it * qty) },
+                    cheapestStore = cheapest?.first
+                )
+            )
+        }
+    }
+
+    fun toggleShoppingItemChecked(id: Long, checked: Boolean) {
+        viewModelScope.launch {
+            repository.setShoppingItemChecked(id, checked)
+        }
+    }
+
+    fun deleteShoppingListItem(id: Long) {
+        viewModelScope.launch {
+            repository.deleteShoppingListItem(id)
+        }
+    }
+
+    fun clearCheckedShoppingItems() {
+        viewModelScope.launch {
+            repository.clearCheckedShoppingItems()
         }
     }
 
@@ -1392,20 +1486,24 @@ class CekiukasViewModel(
         }
     }
 
+    fun findDuplicateReceipt(currentDraft: ReceiptDraft? = _draft.value): ReceiptWithItems? {
+        val draft = currentDraft ?: return null
+        if (draft.existingReceiptId != 0L) return null
+        val storeClean = draft.storeName.trim()
+        if (storeClean.isBlank() || draft.totalAmount <= 0.0) return null
+        val draftDate = runCatching { LocalDate.parse(draft.dateIso) }.getOrElse { LocalDate.now() }
+
+        return allReceipts.value.firstOrNull { existing ->
+            val sameStore = existing.receipt.storeName.trim().equals(storeClean, ignoreCase = true)
+            val closeTotal = abs(existing.receipt.totalAmount - draft.totalAmount) <= 0.021
+            val existingDate = existing.localDate()
+            val closeDate = abs(ChronoUnit.DAYS.between(existingDate, draftDate)) <= 1L
+            sameStore && closeTotal && closeDate
+        }
+    }
+
     fun upsertDraftItem(item: ReceiptItemDraft) {
         val normalizedItem = item.copy(category = CategoryCatalog.normalizeCategory(item.category))
-        val previousItem = _draft.value?.items?.firstOrNull { it.localId == normalizedItem.localId }
-
-        // Remember user manual category correction in Category Learning
-        if (previousItem != null && previousItem.category != normalizedItem.category && normalizedItem.name.isNotBlank()) {
-            viewModelScope.launch {
-                repository.learnCategoryRule(
-                    itemName = normalizedItem.name,
-                    category = normalizedItem.category,
-                    subcategory = normalizedItem.subcategory
-                )
-            }
-        }
 
         _draft.update { current ->
             if (current == null) return@update null

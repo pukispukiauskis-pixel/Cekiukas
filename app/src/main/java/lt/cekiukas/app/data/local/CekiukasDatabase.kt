@@ -17,9 +17,10 @@ import lt.cekiukas.app.data.model.CategoryCatalog
         CategoryRuleEntity::class,
         CategoryEntity::class,
         InflationItemEntity::class,
-        PendingReceiptEntity::class
+        PendingReceiptEntity::class,
+        ShoppingListItemEntity::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = false
 )
 abstract class CekiukasDatabase : RoomDatabase() {
@@ -30,6 +31,7 @@ abstract class CekiukasDatabase : RoomDatabase() {
     abstract fun categoryDao(): CategoryDao
     abstract fun inflationItemDao(): InflationItemDao
     abstract fun pendingReceiptDao(): PendingReceiptDao
+    abstract fun shoppingListDao(): ShoppingListDao
 
     companion object {
         @Volatile
@@ -177,6 +179,25 @@ abstract class CekiukasDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v8 -> v9: sukuria `shopping_list_items` lentelę pirkinių sąrašui su orientacine kaina
+         * ir pigiausia parduotuve (neliečiant jokių esamų čekių duomenų).
+         */
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `shopping_list_items` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`name` TEXT NOT NULL, " +
+                        "`quantity` REAL NOT NULL, " +
+                        "`estimatedPrice` REAL, " +
+                        "`cheapestStore` TEXT, " +
+                        "`isChecked` INTEGER NOT NULL, " +
+                        "`createdAt` INTEGER NOT NULL)"
+                )
+            }
+        }
+
         fun getInstance(context: Context): CekiukasDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -191,7 +212,8 @@ abstract class CekiukasDatabase : RoomDatabase() {
                         MIGRATION_4_5,
                         MIGRATION_5_6,
                         MIGRATION_6_7,
-                        MIGRATION_7_8
+                        MIGRATION_7_8,
+                        MIGRATION_8_9
                     )
                     .build()
                     .also { INSTANCE = it }

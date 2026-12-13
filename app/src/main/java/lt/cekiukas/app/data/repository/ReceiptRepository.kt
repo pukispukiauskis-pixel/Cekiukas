@@ -24,6 +24,8 @@ import lt.cekiukas.app.data.local.ReceiptItemEntity
 import lt.cekiukas.app.data.local.ReceiptWithItems
 import lt.cekiukas.app.data.local.RecurringEntryDao
 import lt.cekiukas.app.data.local.RecurringEntryEntity
+import lt.cekiukas.app.data.local.ShoppingListDao
+import lt.cekiukas.app.data.local.ShoppingListItemEntity
 import lt.cekiukas.app.data.model.CategoryCatalog
 import lt.cekiukas.app.data.model.ProductDictionary
 import java.io.File
@@ -38,6 +40,7 @@ class ReceiptRepository(
     private val categoryDao: CategoryDao,
     private val inflationItemDao: InflationItemDao,
     private val pendingReceiptDao: PendingReceiptDao,
+    private val shoppingListDao: ShoppingListDao,
     private val context: Context
 ) {
 
@@ -248,7 +251,21 @@ class ReceiptRepository(
         )
     }
 
+    suspend fun deleteCategoryRule(normalizedName: String) = categoryRuleDao.deleteByKey(normalizedName)
+
     suspend fun clearAllCategoryRules() = categoryRuleDao.deleteAll()
+
+    // ---------- Pirkinių sąrašas ----------
+
+    fun observeShoppingList(): Flow<List<ShoppingListItemEntity>> = shoppingListDao.observeAll()
+
+    suspend fun addShoppingListItem(item: ShoppingListItemEntity): Long = shoppingListDao.insert(item)
+
+    suspend fun setShoppingItemChecked(id: Long, checked: Boolean) = shoppingListDao.setChecked(id, checked)
+
+    suspend fun deleteShoppingListItem(id: Long) = shoppingListDao.deleteById(id)
+
+    suspend fun clearCheckedShoppingItems() = shoppingListDao.deleteChecked()
 
     suspend fun updateSingleItemAndLearn(itemId: Long, itemName: String, newCategory: String) {
         val normalized = CategoryCatalog.normalizeCategory(newCategory)
@@ -323,6 +340,9 @@ class ReceiptRepository(
 
     suspend fun getReceipt(receiptId: Long): ReceiptWithItems? =
         receiptDao.getReceiptWithItems(receiptId)
+
+    suspend fun getAllReceiptsOnce(): List<ReceiptWithItems> =
+        receiptDao.getAllReceiptsWithItems()
 
     suspend fun saveReceipt(receipt: ReceiptEntity, items: List<ReceiptItemEntity>): Long =
         receiptDao.saveReceiptWithItems(receipt, items)

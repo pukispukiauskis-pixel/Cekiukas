@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Image
@@ -91,6 +92,8 @@ fun HomeScreen(
     allReceipts: List<ReceiptWithItems>,
     pendingReceipts: List<PendingReceiptEntity>,
     isProcessingQueue: Boolean,
+    showBackupReminder: Boolean = false,
+    onOpenBackupSettings: () -> Unit = {},
     onProcessPendingQueue: () -> Unit,
     onPreviousPeriod: () -> Unit,
     onNextPeriod: () -> Unit,
@@ -106,6 +109,7 @@ fun HomeScreen(
     var fabExpanded by rememberSaveable { mutableStateOf(false) }
     var searchActive by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    var backupBannerDismissed by rememberSaveable { mutableStateOf(false) }
     var showIncomeDialog by remember { mutableStateOf(false) }
     var showPriceCheck by remember { mutableStateOf(false) }
     var showPeriodDatePicker by remember { mutableStateOf(false) }
@@ -122,8 +126,12 @@ fun HomeScreen(
     BackHandler(enabled = fabExpanded) { fabExpanded = false }
 
     val today = LocalDate.now()
-    val filteredGroups = remember(state.dayGroups, searchQuery) {
-        filterDayGroups(state.dayGroups, searchQuery)
+    val filteredGroups = remember(state.dayGroups, allReceipts, searchQuery) {
+        if (searchQuery.isBlank()) {
+            state.dayGroups
+        } else {
+            searchAcrossAllReceipts(allReceipts, state.dayGroups, searchQuery)
+        }
     }
 
     val speedDialActions = listOf(
@@ -169,33 +177,21 @@ fun HomeScreen(
                 )
             }
 
-            if (searchActive) {
-                item(key = "search") {
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        placeholder = { Text(strings.searchPlaceholder) },
-                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                        trailingIcon = {
-                            if (searchQuery.isNotEmpty()) {
-                                IconButton(onClick = { searchQuery = "" }) {
-                                    Icon(Icons.Default.Close, contentDescription = "Išvalyti")
-                                }
-                            }
-                        },
-                        singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            }
-
             if (pendingReceipts.isNotEmpty()) {
                 item(key = "pending_queue") {
                     PendingQueueBanner(
                         count = pendingReceipts.size,
                         isProcessing = isProcessingQueue,
                         onAnalyzeAll = onProcessPendingQueue
+                    )
+                }
+            }
+
+            if (showBackupReminder && !backupBannerDismissed) {
+                item(key = "backup_reminder") {
+                    BackupReminderBanner(
+                        onBackupClick = onOpenBackupSettings,
+                        onDismiss = { backupBannerDismissed = true }
                     )
                 }
             }
@@ -207,6 +203,41 @@ fun HomeScreen(
             if (state.limitAlerts.isNotEmpty()) {
                 item(key = "limit_alerts") {
                     LimitAlertBanner(alerts = state.limitAlerts)
+                }
+            }
+
+            // Kompaktiškas greitosios paieškos laukelis virš čekių sąrašo
+            if (allReceipts.isNotEmpty() || searchQuery.isNotEmpty()) {
+                item(key = "quick_search_bar") {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = {
+                            Text(
+                                text = "Ieškoti parduotuvės, prekės ar sumos…",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Default.Search,
+                                contentDescription = null,
+                                tint = ForestColors.TextSecondary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        },
+                        trailingIcon = {
+                            if (searchQuery.isNotEmpty()) {
+                                IconButton(onClick = { searchQuery = "" }) {
+                                    Icon(Icons.Default.Close, contentDescription = "Išvalyti")
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
 
@@ -313,30 +344,62 @@ fun HomeScreen(
     }
 }
 
-private fun filterDayGroups(groups: List<DayGroup>, query: String): List<DayGroup> {
+private fun matchesAmount(amount: Double, rawQuery: String): Boolean {
+    val cleanQuery = rawQuery.replace("€", "").replace(" ", "").trim()
+    if (cleanQuery.isEmpty() || !cleanQuery.any { it.isDigit() }) return false
+    val qDot = cleanQuery.replace(',', '.')
+    val qComma = cleanQuery.replace('.', ',')
+    val formattedComma = Formatters.formatPriceInput(amount)
+    val formattedDot = formattedComma.replace(',', '.')
+    val eurString = Formatters.formatEur(amount).lowercase()
+    return formattedComma.contains(qComma) ||
+        formattedDot.contains(qDot) ||
+        eurString.contains(rawQuery)
+}
+
+private fun searchAcrossAllReceipts(
+    allReceipts: List<ReceiptWithItems>,
+    currentGroups: List<DayGroup>,
+    query: String
+): List<DayGroup> {
     val q = query.trim().lowercase()
-    if (q.isEmpty()) return groups
-    return groups.mapNotNull { group ->
-        val entries = group.entries.filter { entry ->
-            when (entry) {
-                is TimelineEntry.Receipt ->
-                    entry.data.receipt.storeName.lowercase().contains(q) ||
-                        entry.data.items.any { it.name.lowercase().contains(q) }
-                is TimelineEntry.Income -> entry.data.title.lowercase().contains(q)
-            }
+    if (q.isEmpty()) return currentGroups
+
+    val matchingReceipts = allReceipts.filter { rwi ->
+        rwi.receipt.storeName.lowercase().contains(q) ||
+            rwi.items.any { it.name.lowercase().contains(q) } ||
+            matchesAmount(rwi.receipt.totalAmount, q)
+    }
+
+    val matchingIncomes = currentGroups.flatMap { it.entries }
+        .filterIsInstance<TimelineEntry.Income>()
+        .filter { inc ->
+            inc.data.title.lowercase().contains(q) || matchesAmount(inc.data.amount, q)
         }
-        if (entries.isEmpty()) {
-            null
-        } else {
-            group.copy(
-                entries = entries,
-                expenseTotal = entries.filterIsInstance<TimelineEntry.Receipt>()
+
+    val entries = buildList<TimelineEntry> {
+        matchingReceipts.forEach { rwi ->
+            val date = runCatching { LocalDate.parse(rwi.receipt.dateIso) }.getOrElse { LocalDate.now() }
+            add(TimelineEntry.Receipt(rwi, date))
+        }
+        addAll(matchingIncomes)
+    }
+
+    return entries
+        .groupBy { it.date }
+        .entries
+        .sortedByDescending { it.key }
+        .map { (date, dayEntries) ->
+            val sorted = dayEntries.sortedByDescending { it.sortKey }
+            DayGroup(
+                date = date,
+                expenseTotal = sorted.filterIsInstance<TimelineEntry.Receipt>()
                     .sumOf { it.data.receipt.totalAmount },
-                incomeTotal = entries.filterIsInstance<TimelineEntry.Income>()
-                    .sumOf { it.data.amount }
+                incomeTotal = sorted.filterIsInstance<TimelineEntry.Income>()
+                    .sumOf { it.data.amount },
+                entries = sorted
             )
         }
-    }
 }
 
 // ---------- Biudžeto kortelė ----------
@@ -709,6 +772,54 @@ private fun PendingQueueBanner(
                     text = if (isProcessing) "Analizuojama…" else "Analizuoti visus",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BackupReminderBanner(
+    onBackupClick: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    ForestCard(contentPadding = PaddingValues(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Default.CloudUpload,
+                contentDescription = null,
+                tint = ForestColors.Amber,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Paskutinė atsarginė kopija daryta prieš 30+ d.",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium,
+                    color = ForestColors.TextPrimary
+                )
+            }
+            TextButton(
+                onClick = onBackupClick,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = "Padaryti kopiją",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = ForestColors.Mint
+                )
+            }
+            IconButton(onClick = onDismiss, modifier = Modifier.size(30.dp)) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = "Uždaryti priminimą",
+                    tint = ForestColors.TextSecondary,
+                    modifier = Modifier.size(16.dp)
                 )
             }
         }

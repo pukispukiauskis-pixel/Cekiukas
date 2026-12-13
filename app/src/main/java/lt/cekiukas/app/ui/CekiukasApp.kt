@@ -37,6 +37,7 @@ import lt.cekiukas.app.ui.components.ForestBottomBar
 import lt.cekiukas.app.ui.components.ScanErrorDialog
 import lt.cekiukas.app.ui.screens.HomeScreen
 import lt.cekiukas.app.ui.screens.MoneyScreen
+import lt.cekiukas.app.ui.screens.OnboardingScreen
 import lt.cekiukas.app.ui.screens.ReceiptDetailScreen
 import lt.cekiukas.app.ui.screens.ReviewReceiptScreen
 import lt.cekiukas.app.ui.screens.ScanScreen
@@ -91,9 +92,26 @@ fun CekiukasApp(viewModel: CekiukasViewModel) {
     val learnedRules by viewModel.categoryRules.collectAsStateWithLifecycle()
     val categoryTree by viewModel.categoryTree.collectAsStateWithLifecycle()
     val pendingReceipts by viewModel.pendingReceipts.collectAsStateWithLifecycle()
+    val shoppingList by viewModel.shoppingList.collectAsStateWithLifecycle()
     val isProcessingQueue by viewModel.isProcessingQueue.collectAsStateWithLifecycle()
     val updateState by viewModel.updateState.collectAsStateWithLifecycle()
     val backupState by viewModel.backupState.collectAsStateWithLifecycle()
+
+    val showBackupReminder = remember(allReceipts.size, settings.lastBackupTimestamp) {
+        val thirtyDaysMs = 30L * 24L * 60L * 60L * 1000L
+        allReceipts.size >= 5 && (System.currentTimeMillis() - settings.lastBackupTimestamp) > thirtyDaysMs
+    }
+
+    if (!settings.hasCompletedOnboarding && allReceipts.isEmpty()) {
+        OnboardingScreen(
+            selectedProvider = settings.aiProvider,
+            apiKeysByProvider = apiKeysByProvider,
+            onSelectProvider = viewModel::setAiProvider,
+            onSaveApiKey = viewModel::saveApiKey,
+            onFinish = viewModel::completeOnboarding
+        )
+        return
+    }
 
     fun navigateTopLevel(route: String) {
         navController.navigate(route) {
@@ -148,6 +166,8 @@ fun CekiukasApp(viewModel: CekiukasViewModel) {
                         allReceipts = allReceipts,
                         pendingReceipts = pendingReceipts,
                         isProcessingQueue = isProcessingQueue,
+                        showBackupReminder = showBackupReminder,
+                        onOpenBackupSettings = { navigateTopLevel(Routes.MORE) },
                         onProcessPendingQueue = {
                             viewModel.processPendingQueue { msg -> showToast(msg) }
                         },
@@ -178,6 +198,17 @@ fun CekiukasApp(viewModel: CekiukasViewModel) {
                         receipts = allReceipts,
                         pinnedProducts = settings.pinnedShelfProducts,
                         accumulatedDeposit = settings.accumulatedDeposit,
+                        shoppingList = shoppingList,
+                        onAddShoppingItem = { name, qty ->
+                            viewModel.addShoppingListItem(name, qty)
+                            showToast("Pridėta į pirkinių sąrašą: $name")
+                        },
+                        onToggleShoppingChecked = viewModel::toggleShoppingItemChecked,
+                        onDeleteShoppingItem = viewModel::deleteShoppingListItem,
+                        onClearCheckedShopping = {
+                            viewModel.clearCheckedShoppingItems()
+                            showToast("Pažymėtos prekės išvalytos")
+                        },
                         onReturnDeposit = { returned ->
                             viewModel.returnDepositAmount(returned)
                             showToast("Grąžinta taros: ${lt.cekiukas.app.util.Formatters.formatEur(returned)}")
@@ -280,6 +311,11 @@ fun CekiukasApp(viewModel: CekiukasViewModel) {
                                 showToast("Mėnesio limitai išsaugoti (${limitsByName.size} kat.)")
                             }
                         },
+                        onDeleteCategoryRule = { normalizedName ->
+                            viewModel.deleteCategoryRule(normalizedName) {
+                                showToast("Kategorijos taisyklė pašalinta")
+                            }
+                        },
                         onForgetAllRules = {
                             viewModel.clearAllLearnedRules {
                                 showToast("Visi kategorijų pataisymai pamiršti")
@@ -359,8 +395,18 @@ fun CekiukasApp(viewModel: CekiukasViewModel) {
                 composable(Routes.REVIEW) {
                     val activeDraft = draft
                     if (activeDraft != null) {
+                        val duplicateCandidate = remember(
+                            activeDraft.existingReceiptId,
+                            activeDraft.storeName,
+                            activeDraft.dateIso,
+                            activeDraft.totalAmount,
+                            allReceipts
+                        ) {
+                            viewModel.findDuplicateReceipt(activeDraft)
+                        }
                         ReviewReceiptScreen(
                             draft = activeDraft,
+                            duplicateCandidate = duplicateCandidate,
                             onStoreNameChange = viewModel::updateDraftStoreName,
                             onDateChange = viewModel::updateDraftDate,
                             onTotalChange = viewModel::updateDraftTotal,
@@ -372,6 +418,11 @@ fun CekiukasApp(viewModel: CekiukasViewModel) {
                             onPrimaryCategoryChange = viewModel::updateDraftPrimaryCategory,
                             onRecalculateTotal = viewModel::recalculateDraftTotalFromItems,
                             onUpsertItem = viewModel::upsertDraftItem,
+                            onLearnCategoryRule = { itemName, category, subcategory ->
+                                viewModel.learnCategoryRule(itemName, category, subcategory) {
+                                    showToast("Įsiminta taisyklė: „$itemName“ → $category")
+                                }
+                            },
                             onDeleteItem = viewModel::removeDraftItem,
                             onSave = {
                                 viewModel.saveDraft {
