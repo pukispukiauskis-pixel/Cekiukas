@@ -1,8 +1,13 @@
 package lt.cekiukas.app.ui.screens
 
+import android.Manifest
 import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import android.content.pm.PackageManager
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -155,6 +160,7 @@ fun SettingsScreen(
     onThemeModeChange: (AppThemeMode) -> Unit,
     onPeriodStartDayChange: (Int) -> Unit,
     onReserveRecurringChange: (Boolean) -> Unit,
+    onNotificationsEnabledChange: (Boolean) -> Unit = {},
     onNotifyMonthlyChange: (Boolean) -> Unit,
     onNotifyLimitChange: (Boolean) -> Unit,
     onNotifyWeeklyChange: (Boolean) -> Unit,
@@ -193,6 +199,33 @@ fun SettingsScreen(
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
+    val context = LocalContext.current
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        onNotificationsEnabledChange(granted)
+    }
+
+    fun toggleMasterNotifications(enable: Boolean) {
+        if (!enable) {
+            onNotificationsEnabledChange(false)
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (granted) {
+                onNotificationsEnabledChange(true)
+            } else {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        } else {
+            onNotificationsEnabledChange(true)
+        }
+    }
+
     // Akordeono būsena: pradžioje visos kortelės suskleistos (null)
     var expandedSection by rememberSaveable { mutableStateOf<SettingsSection?>(null) }
 
@@ -829,10 +862,26 @@ fun SettingsScreen(
             CollapsibleSettingsCard(
                 icon = Icons.Default.Notifications,
                 title = strings.secNotificationsTitle,
-                summary = "${strings.notifEnabledPrefix} $enabledNotificationsCount ${strings.limitsOfWord} 3",
+                summary = if (settings.notificationsEnabled) {
+                    "Įjungta (garantijos ir 85 % biudžetas)"
+                } else {
+                    "Išjungta"
+                },
                 expanded = expandedSection == SettingsSection.NOTIFICATIONS,
                 onToggle = { toggleSection(SettingsSection.NOTIFICATIONS) }
             ) {
+                SettingsSwitchRow(
+                    title = "Pranešimai (garantijos ir biudžetas)",
+                    checked = settings.notificationsEnabled,
+                    onCheckedChange = ::toggleMasterNotifications,
+                    switchColors = mintSwitchColors
+                )
+                Text(
+                    text = "Lokalūs priminimai likus 14 d. iki garantijos pabaigos ir pirmą kartą pasiekus 85 % mėnesio biudžeto (be jokių serverių).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ForestColors.TextSecondary
+                )
+                HorizontalDivider(color = ForestColors.CardBorder, modifier = Modifier.padding(vertical = 8.dp))
                 SettingsSwitchRow(
                     title = strings.notifMonthly,
                     checked = settings.notifyMonthlyOverview,

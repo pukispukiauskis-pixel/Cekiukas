@@ -110,6 +110,9 @@ interface ReceiptDao {
     @Query("DELETE FROM receipts WHERE id = :receiptId")
     suspend fun deleteReceiptById(receiptId: Long)
 
+    @Query("UPDATE receipts SET warrantyNotified = 1 WHERE id = :receiptId")
+    suspend fun markWarrantyNotified(receiptId: Long)
+
     @Transaction
     suspend fun saveReceiptWithItems(receipt: ReceiptEntity, items: List<ReceiptItemEntity>): Long {
         val receiptId = if (receipt.id == 0L) {

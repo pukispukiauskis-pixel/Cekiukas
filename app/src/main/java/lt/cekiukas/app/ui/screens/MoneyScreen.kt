@@ -4,6 +4,10 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.graphics.PathEffect
+import lt.cekiukas.app.ui.YearlyMonthBar
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -155,7 +159,14 @@ fun MoneyScreen(
             }
         }
 
-        // 1) Mano infliacija
+        // 1) Jei pasirinkta „Metai“ – rodome 6–12 mėn. interaktyvią stulpelinę diagramą su kategorijų filtru
+        if (state.range == StatsRange.YEAR && state.yearlyBars.isNotEmpty()) {
+            item(key = "card_yearly_chart") {
+                YearlyBarChartCard(bars = state.yearlyBars)
+            }
+        }
+
+        // 1b) Mano infliacija
         item(key = "card_inflation") {
             InflationCard(
                 stats = state.inflation,
@@ -285,7 +296,7 @@ fun MoneyScreen(
     }
 }
 
-// ---------- 4 segmentų piliulės filtras ----------
+// ---------- Perjungiklis „Mėnuo / Metai“ ----------
 
 @Composable
 private fun RangeSegmentedPill(
@@ -294,6 +305,10 @@ private fun RangeSegmentedPill(
 ) {
     val strings = LocalAppStrings.current
     val pillShape = RoundedCornerShape(22.dp)
+    val options = listOf(
+        StatsRange.MONTH to strings.rangeMonth,
+        StatsRange.YEAR to strings.rangeYear
+    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -303,21 +318,16 @@ private fun RangeSegmentedPill(
             .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        StatsRange.entries.forEach { range ->
-            val isActive = range == selected
-            val rangeLabel = when (range) {
-                StatsRange.MONTH -> strings.rangeMonth
-                StatsRange.THREE_MONTHS -> strings.range3Months
-                StatsRange.YEAR -> strings.rangeYear
-                StatsRange.ALL -> strings.rangeAll
-            }
+        options.forEach { (range, rangeLabel) ->
+            val isActive = selected == range ||
+                (range == StatsRange.MONTH && selected != StatsRange.YEAR)
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(18.dp))
                     .background(if (isActive) ForestColors.Mint else Color.Transparent)
                     .clickable { onSelect(range) }
-                    .padding(vertical = 9.dp),
+                    .padding(vertical = 10.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -326,6 +336,212 @@ private fun RangeSegmentedPill(
                     fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
                     color = if (isActive) ForestColors.OnAccent else ForestColors.TextSecondary,
                     maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+private const val FILTER_ALL_CATEGORIES = "Visos"
+private const val FILTER_HEATING_FUEL = "Šildymas / Kuras"
+
+// ---------- Metų (6–12 mėn.) interaktyvi stulpelinė diagrama ----------
+
+@Composable
+private fun YearlyBarChartCard(
+    bars: List<YearlyMonthBar>
+) {
+    var selectedCategory by remember { mutableStateOf(FILTER_ALL_CATEGORIES) }
+    var selectedBarIndex by remember(bars.size) { mutableStateOf(bars.lastIndex.coerceAtLeast(0)) }
+
+    val availableCategories = remember(bars) {
+        val dynamicCats = bars.flatMap { it.byCategory.keys }.distinct().sorted()
+        val hasHeating = bars.any { it.heatingFuelAmount > 0.0 }
+        buildList {
+            add(FILTER_ALL_CATEGORIES)
+            if (CategoryCatalog.MAISTAS in dynamicCats) add(CategoryCatalog.MAISTAS)
+            if (CategoryCatalog.BUSTAS_IR_KOMUNALINES in dynamicCats) add(CategoryCatalog.BUSTAS_IR_KOMUNALINES)
+            if (hasHeating) add(FILTER_HEATING_FUEL)
+            dynamicCats.forEach { cat ->
+                if (cat !in this) add(cat)
+            }
+        }
+    }
+
+    val barValues = remember(bars, selectedCategory) {
+        bars.map { bar ->
+            when (selectedCategory) {
+                FILTER_ALL_CATEGORIES -> bar.totalAmount
+                FILTER_HEATING_FUEL -> bar.heatingFuelAmount
+                else -> bar.byCategory[selectedCategory] ?: 0.0
+            }
+        }
+    }
+
+    val totalSum = barValues.sum()
+    val nonZeroMonths = barValues.count { it > 0.0 }.coerceAtLeast(1)
+    val avgMonthly = totalSum / nonZeroMonths
+    val maxVal = (barValues.maxOrNull() ?: 0.0).coerceAtLeast(1.0)
+    val safeSelectedIdx = selectedBarIndex.coerceIn(0, (bars.size - 1).coerceAtLeast(0))
+    val avgLineColor = ForestColors.Amber
+
+    ForestCard(contentPadding = PaddingValues(18.dp)) {
+        Text(
+            text = "Metų išlaidos (${bars.size} mėn.)",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = ForestColors.TextPrimary
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = "Vid. per mėn.: ${Formatters.formatEur(avgMonthly)} · Iš viso: ${Formatters.formatEur(totalSum)}",
+            style = MaterialTheme.typography.bodySmall,
+            color = ForestColors.TextSecondary
+        )
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // Kategorijų filtras
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            availableCategories.forEach { cat ->
+                val active = selectedCategory == cat
+                val shape = RoundedCornerShape(14.dp)
+                Box(
+                    modifier = Modifier
+                        .clip(shape)
+                        .background(if (active) ForestColors.Mint else ForestColors.Background)
+                        .border(1.dp, if (active) ForestColors.Mint else ForestColors.CardBorder, shape)
+                        .clickable { selectedCategory = cat }
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = cat,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                        color = if (active) ForestColors.OnAccent else ForestColors.TextSecondary,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // Pasirinkto stulpelio tiksli suma
+        if (bars.isNotEmpty()) {
+            val chosenBar = bars[safeSelectedIdx]
+            val chosenAmt = barValues[safeSelectedIdx]
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = ForestColors.Background,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = chosenBar.fullLabel,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = ForestColors.TextPrimary
+                    )
+                    Text(
+                        text = Formatters.formatEur(chosenAmt),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = ForestColors.Mint
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // Paspaudžiama stulpelinė diagrama su vidurkio punktyrine linija
+        val chartHeight = 148.dp
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(chartHeight)
+        ) {
+            // Punktyrinė vidurkio linija
+            if (avgMonthly > 0.0) {
+                val avgFraction = (avgMonthly / maxVal).toFloat().coerceIn(0.05f, 0.95f)
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val y = size.height * (1f - avgFraction)
+                    drawLine(
+                        color = avgLineColor.copy(alpha = 0.7f),
+                        start = Offset(0f, y),
+                        end = Offset(size.width, y),
+                        strokeWidth = 1.4.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.Bottom
+            ) {
+                bars.forEachIndexed { idx, _ ->
+                    val amount = barValues[idx]
+                    val fraction = (amount / maxVal).toFloat().coerceIn(0f, 1f)
+                    val isSelected = idx == safeSelectedIdx
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
+                            .clickable { selectedBarIndex = idx },
+                        contentAlignment = Alignment.BottomCenter
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(0.76f)
+                                .fillMaxHeight(fraction.coerceAtLeast(if (amount > 0.0) 0.06f else 0.02f))
+                                .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
+                                .background(
+                                    when {
+                                        isSelected -> ForestColors.Mint
+                                        amount > 0.0 -> ForestColors.Mint.copy(alpha = 0.36f)
+                                        else -> ForestColors.CardBorder
+                                    }
+                                )
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            bars.forEachIndexed { idx, bar ->
+                val isSelected = idx == safeSelectedIdx
+                Text(
+                    text = bar.shortLabel,
+                    fontSize = 10.sp,
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                    color = if (isSelected) ForestColors.Mint else ForestColors.TextSecondary,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Clip,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable { selectedBarIndex = idx }
                 )
             }
         }
@@ -570,6 +786,32 @@ private fun MonthlySpendingCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = ForestColors.TextSecondary
             )
+        }
+
+        // Pajamų ir išlaidų balansas (Taupymo norma), kai įvesta pajamų
+        if (stats.incomeInPeriod > 0.0) {
+            Spacer(modifier = Modifier.height(10.dp))
+            val isPositive = stats.netBalance >= 0.0
+            val balanceColor = if (isPositive) ForestColors.Mint else ForestColors.Coral
+            val balanceText = if (isPositive) {
+                val pct = (stats.savingsPercent ?: 0).coerceAtLeast(0)
+                "Likutis: +${Formatters.formatEur(stats.netBalance)} (sutaupyta $pct %)"
+            } else {
+                "Deficitas: -${Formatters.formatEur(-stats.netBalance)}"
+            }
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = balanceColor.copy(alpha = 0.14f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = balanceText,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = balanceColor,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                )
+            }
         }
     }
 }

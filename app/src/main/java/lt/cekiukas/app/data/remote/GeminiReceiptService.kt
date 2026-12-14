@@ -75,7 +75,15 @@ class GeminiReceiptService(
     suspend fun analyzeReceiptImage(
         imageUri: Uri,
         onProgress: (String) -> Unit = {}
+    ): GeminiReceiptResult = analyzeReceiptImages(listOf(imageUri), onProgress)
+
+    suspend fun analyzeReceiptImages(
+        imageUris: List<Uri>,
+        onProgress: (String) -> Unit = {}
     ): GeminiReceiptResult = withContext(Dispatchers.IO) {
+        if (imageUris.isEmpty()) {
+            return@withContext GeminiReceiptResult.Error(message = "Nepasirinkta nė viena čekio nuotrauka.")
+        }
         if (!securePreferences.isAiEnabled()) {
             return@withContext GeminiReceiptResult.Error(
                 message = "DI čekių atpažinimas išjungtas. Įjunkite „Naudoti AI“ skiltyje „Daugiau“ → „Dirbtinis intelektas“.",
@@ -92,9 +100,28 @@ class GeminiReceiptService(
             )
         }
 
-        onProgress("Analizuojamas čekis…")
+        onProgress("Nuskaitomas čekis…")
         val prepared = try {
-            prepareInput(imageUri, activeProviderType)
+            if (imageUris.size == 1) {
+                prepareInput(imageUris.first(), activeProviderType)
+            } else {
+                val allMediaParts = mutableListOf<PreparedMediaPart>()
+                var firstSavedPath: String? = null
+                var totalKb = 0
+                imageUris.take(4).forEach { uri ->
+                    val single = prepareInput(uri, activeProviderType)
+                    allMediaParts.addAll(single.mediaParts)
+                    if (firstSavedPath == null && single.savedImagePath != null) {
+                        firstSavedPath = single.savedImagePath
+                    }
+                    totalKb += single.totalSizeKb
+                }
+                PreparedReceiptInput(
+                    mediaParts = allMediaParts,
+                    savedImagePath = firstSavedPath,
+                    totalSizeKb = totalKb.coerceAtLeast(1)
+                )
+            }
         } catch (t: Throwable) {
             return@withContext GeminiReceiptResult.Error(
                 message = "Nepavyko paruošti čekio failo: ${t.localizedMessage ?: t.javaClass.simpleName}"
@@ -102,7 +129,11 @@ class GeminiReceiptService(
         }
 
         val liveCategoryTree = runCatching { categoriesProvider() }.getOrDefault(emptyList())
-        val prompt = buildSharedPrompt(liveCategoryTree, sliceCount = prepared.mediaParts.size)
+        val prompt = buildSharedPrompt(
+            categoryTree = liveCategoryTree,
+            sliceCount = prepared.mediaParts.size,
+            isMultiPhotoCapture = imageUris.size > 1
+        )
         val providerImpl = providers[activeProviderType] ?: providers.getValue(AiProvider.GEMINI)
 
         val startTimeMs = System.currentTimeMillis()
@@ -161,13 +192,20 @@ class GeminiReceiptService(
 
     private fun buildSharedPrompt(
         categoryTree: List<CategoryNode>,
-        sliceCount: Int
+        sliceCount: Int,
+        isMultiPhotoCapture: Boolean = false
     ): ReceiptPromptBundle {
         val today = LocalDate.now().toString()
         val taxonomy = CategoryCatalog.buildPromptTaxonomy(categoryTree)
 
+        val multiPhotoSystemInstruction = if (isMultiPhotoCapture || sliceCount > 1) {
+            "\nTai yra vieno ilgo čekio nuoseklios nuotraukos. Sujunk jas į vieną čekį ir neįtrauk dubliuotų eilučių, jei dalys šiek tiek persidengia."
+        } else {
+            ""
+        }
+
         val systemPrompt = """
-            Esi „Čekiukas“ OCR. Grąžink TIK kompaktišką (minified) JSON vienoje eilutėje be tarpų, be naujų eilučių ir be markdown. Visi tekstai lietuviškai.
+            Esi „Čekiukas“ OCR. Grąžink TIK kompaktišką (minified) JSON vienoje eilutėje be tarpų, be naujų eilučių ir be markdown. Visi tekstai lietuviškai.$multiPhotoSystemInstruction
             Kategorijos ir subkategorijos (tik šios):
             $taxonomy
         """.trimIndent()

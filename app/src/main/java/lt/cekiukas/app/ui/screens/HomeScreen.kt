@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.LocalOffer
 import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.ScheduleSend
 import androidx.compose.material.icons.filled.Search
@@ -46,7 +47,13 @@ import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.text.input.KeyboardType
+import lt.cekiukas.app.data.local.RecurringEntryEntity
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -116,15 +123,23 @@ import lt.cekiukas.app.ui.theme.LocalAppStrings
 import lt.cekiukas.app.util.Formatters
 import java.time.LocalDate
 
+data class RecurringConfirmItem(
+    val entry: RecurringEntryEntity,
+    val dueDateIso: String,
+    val amount: Double
+)
+
 @Composable
 fun HomeScreen(
     state: HomeUiState,
     allReceipts: List<ReceiptWithItems>,
+    recurringEntries: List<RecurringEntryEntity> = emptyList(),
     pendingReceipts: List<PendingReceiptEntity>,
     isProcessingQueue: Boolean,
     showBackupReminder: Boolean = false,
     onOpenBackupSettings: () -> Unit = {},
     onProcessPendingQueue: () -> Unit,
+    onConfirmRecurringExpenses: (List<RecurringConfirmItem>) -> Unit = {},
     onPreviousPeriod: () -> Unit,
     onNextPeriod: () -> Unit,
     onJumpToDate: (LocalDate) -> Unit,
@@ -153,6 +168,8 @@ fun HomeScreen(
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var selectedFilterDateIso by rememberSaveable { mutableStateOf<String?>(null) }
     var backupBannerDismissed by rememberSaveable { mutableStateOf(false) }
+    var recurringBannerDismissed by rememberSaveable { mutableStateOf(false) }
+    var showRecurringConfirmDialog by remember { mutableStateOf(false) }
     var showIncomeDialog by remember { mutableStateOf(false) }
     var showExpenseWithoutReceiptDialog by remember { mutableStateOf(false) }
     var showPriceCheck by remember { mutableStateOf(false) }
@@ -188,6 +205,16 @@ fun HomeScreen(
     BackHandler(enabled = fabExpanded) { fabExpanded = false }
 
     val today = LocalDate.now()
+
+    val dueRecurringExpenses = remember(recurringEntries, allReceipts, state.periodStart, state.periodEnd, today) {
+        computeDueRecurringExpenses(
+            recurringEntries = recurringEntries,
+            allReceipts = allReceipts,
+            periodStart = state.periodStart,
+            periodEnd = state.periodEnd,
+            today = today
+        )
+    }
     val filteredGroups = remember(
         state.dayGroups,
         allReceipts,
@@ -318,6 +345,16 @@ fun HomeScreen(
             if (state.limitAlerts.isNotEmpty()) {
                 item(key = "limit_alerts") {
                     LimitAlertBanner(alerts = state.limitAlerts)
+                }
+            }
+
+            if (dueRecurringExpenses.isNotEmpty() && !recurringBannerDismissed) {
+                item(key = "due_recurring_banner") {
+                    DueRecurringBanner(
+                        count = dueRecurringExpenses.size,
+                        onOpen = { showRecurringConfirmDialog = true },
+                        onDismiss = { recurringBannerDismissed = true }
+                    )
                 }
             }
 
@@ -497,6 +534,17 @@ fun HomeScreen(
                 onAddExpenseWithoutReceipt(title, amount, category, subcategory, dateIso, attachmentPath)
                 showExpenseWithoutReceiptDialog = false
             }
+        )
+    }
+
+    if (showRecurringConfirmDialog && dueRecurringExpenses.isNotEmpty()) {
+        RecurringExpensesConfirmDialog(
+            items = dueRecurringExpenses,
+            onConfirm = { chosen ->
+                showRecurringConfirmDialog = false
+                onConfirmRecurringExpenses(chosen)
+            },
+            onDismiss = { showRecurringConfirmDialog = false }
         )
     }
 
@@ -1105,6 +1153,217 @@ private fun PendingQueueBanner(
             }
         }
     }
+}
+
+@Composable
+private fun DueRecurringBanner(
+    count: Int,
+    onOpen: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    ForestCard(
+        onClick = onOpen,
+        contentPadding = PaddingValues(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Default.Repeat,
+                contentDescription = null,
+                tint = ForestColors.Mint,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                text = "Patvirtinti šio mėnesio pastovias išlaidas ($count)",
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.SemiBold,
+                color = ForestColors.TextPrimary,
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(
+                onClick = onOpen,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = "Atidaryti",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = ForestColors.Mint
+                )
+            }
+            IconButton(onClick = onDismiss, modifier = Modifier.size(30.dp)) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = "Uždaryti",
+                    tint = ForestColors.TextSecondary,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecurringExpensesConfirmDialog(
+    items: List<RecurringConfirmItem>,
+    onConfirm: (List<RecurringConfirmItem>) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val selectedMap = remember(items) {
+        androidx.compose.runtime.mutableStateMapOf<Long, Boolean>().apply {
+            items.forEach { put(it.entry.id, true) }
+        }
+    }
+    val amountTextMap = remember(items) {
+        androidx.compose.runtime.mutableStateMapOf<Long, String>().apply {
+            items.forEach { put(it.entry.id, Formatters.formatPriceInput(it.amount)) }
+        }
+    }
+    val selectedCount = items.count { selectedMap[it.entry.id] == true }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = ForestColors.Card,
+        title = {
+            Text(
+                text = "Šio mėnesio pastovios išlaidos",
+                color = ForestColors.TextPrimary,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Pažymėkite ir, jei reikia, patikslinkite sumas. Patvirtintos išlaidos bus įrašytos kaip „Išlaidos be čekio“.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ForestColors.TextSecondary
+                )
+                items.forEach { item ->
+                    val checked = selectedMap[item.entry.id] ?: true
+                    val amtText = amountTextMap[item.entry.id] ?: Formatters.formatPriceInput(item.amount)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Checkbox(
+                            checked = checked,
+                            onCheckedChange = { selectedMap[item.entry.id] = it }
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = item.entry.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = ForestColors.TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${item.entry.category} · ${item.entry.dayOfMonth} d.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ForestColors.TextSecondary
+                            )
+                        }
+                        OutlinedTextField(
+                            value = amtText,
+                            onValueChange = { amountTextMap[item.entry.id] = it },
+                            singleLine = true,
+                            suffix = { Text("€") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.width(104.dp)
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val confirmed = items.mapNotNull { item ->
+                        if (selectedMap[item.entry.id] != true) return@mapNotNull null
+                        val parsed = Formatters.parseDecimalInput(amountTextMap[item.entry.id].orEmpty())
+                            ?.takeIf { it > 0.0 }
+                            ?: item.amount
+                        item.copy(amount = parsed)
+                    }
+                    if (confirmed.isNotEmpty()) {
+                        onConfirm(confirmed)
+                    } else {
+                        onDismiss()
+                    }
+                },
+                enabled = selectedCount > 0,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = ForestColors.Mint,
+                    contentColor = ForestColors.OnAccent
+                ),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text("Įtraukti pasirinktas ($selectedCount)", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Atšaukti")
+            }
+        }
+    )
+}
+
+private fun computeDueRecurringExpenses(
+    recurringEntries: List<RecurringEntryEntity>,
+    allReceipts: List<ReceiptWithItems>,
+    periodStart: LocalDate,
+    periodEnd: LocalDate,
+    today: LocalDate
+): List<RecurringConfirmItem> {
+    if (recurringEntries.isEmpty() || periodStart.isAfter(today)) return emptyList()
+
+    val existingTitlesInPeriod = allReceipts
+        .filter { rwi ->
+            val d = runCatching { LocalDate.parse(rwi.receipt.dateIso) }.getOrNull()
+            d != null && !d.isBefore(periodStart) && !d.isAfter(periodEnd)
+        }
+        .map { it.receipt.storeName.trim().lowercase() }
+        .toSet()
+
+    return recurringEntries
+        .filter { !it.isIncome && it.amount > 0.0 }
+        .mapNotNull { entry ->
+            if (entry.title.trim().lowercase() in existingTitlesInPeriod) return@mapNotNull null
+            val dueDate = findDueDateInPeriod(periodStart, periodEnd, entry.dayOfMonth) ?: return@mapNotNull null
+            if (dueDate.isAfter(today)) return@mapNotNull null
+            RecurringConfirmItem(
+                entry = entry,
+                dueDateIso = dueDate.toString(),
+                amount = entry.amount
+            )
+        }
+}
+
+private fun findDueDateInPeriod(
+    periodStart: LocalDate,
+    periodEnd: LocalDate,
+    dayOfMonth: Int
+): LocalDate? {
+    val startYm = YearMonth.of(periodStart.year, periodStart.month)
+    val endYm = YearMonth.of(periodEnd.year, periodEnd.month)
+    val candidate1 = startYm.atDay(dayOfMonth.coerceIn(1, startYm.lengthOfMonth()))
+    if (!candidate1.isBefore(periodStart) && !candidate1.isAfter(periodEnd)) return candidate1
+    if (endYm != startYm) {
+        val candidate2 = endYm.atDay(dayOfMonth.coerceIn(1, endYm.lengthOfMonth()))
+        if (!candidate2.isBefore(periodStart) && !candidate2.isAfter(periodEnd)) return candidate2
+    }
+    return periodStart
 }
 
 @Composable

@@ -1269,6 +1269,21 @@ class BackupExportService(
         lt.cekiukas.app.widget.CekiukasAppWidgetProvider.requestUpdate(context)
     }
 
+    fun syncLocalNotifications(enabled: Boolean) {
+        if (enabled) {
+            lt.cekiukas.app.notifications.CekiukasNotifications.schedulePeriodic(context)
+            lt.cekiukas.app.notifications.CekiukasNotifications.triggerImmediateCheck(context)
+        } else {
+            lt.cekiukas.app.notifications.CekiukasNotifications.cancelAll(context)
+        }
+    }
+
+    fun triggerNotificationCheckIfEnabled() {
+        if (securePreferences.settingsFlow.value.notificationsEnabled) {
+            lt.cekiukas.app.notifications.CekiukasNotifications.triggerImmediateCheck(context)
+        }
+    }
+
     // ---------- Pagalbinės funkcijos ----------
 
     fun readTextFromUri(uri: Uri): String {

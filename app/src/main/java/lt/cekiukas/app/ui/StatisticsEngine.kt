@@ -70,7 +70,25 @@ data class MonthlySpendingStats(
     val previousTotal: Double = 0.0,
     val percentChange: Double? = null,
     val calculationModeLabel: String = "Tik sumokėti pinigai",
-    val receiptCount: Int = 0
+    val receiptCount: Int = 0,
+    val incomeInPeriod: Double = 0.0
+) {
+    val netBalance: Double get() = round2(incomeInPeriod - currentTotal)
+    val savingsPercent: Int?
+        get() = if (incomeInPeriod > 0.0) {
+            (((incomeInPeriod - currentTotal) / incomeInPeriod) * 100.0).roundToInt()
+        } else {
+            null
+        }
+}
+
+data class YearlyMonthBar(
+    val yearMonth: YearMonth,
+    val shortLabel: String,
+    val fullLabel: String,
+    val totalAmount: Double,
+    val byCategory: Map<String, Double>,
+    val heatingFuelAmount: Double
 )
 
 data class BasketCategoryRow(
@@ -146,6 +164,7 @@ data class StatisticsUiState(
     val basket: BasketCompositionStats = BasketCompositionStats(),
     val stores: StoreSpendingStats = StoreSpendingStats(),
     val cashflow6m: SixMonthCashflowStats = SixMonthCashflowStats(),
+    val yearlyBars: List<YearlyMonthBar> = emptyList(),
     val discountsLoyalty: DiscountsLoyaltyStats = DiscountsLoyaltyStats(),
     val expandedCategory: String? = null,
     val selectedStore: String? = null
@@ -284,12 +303,30 @@ object StatisticsEngine {
             else -> null
         }
 
+        val incomeInPeriod = if (range == StatsRange.ALL) {
+            round2(datedIncomes.sumOf { it.first.amount })
+        } else {
+            round2(
+                datedIncomes
+                    .filter { (_, d) -> !d.isBefore(currentStart) && !d.isAfter(currentEnd) }
+                    .sumOf { it.first.amount }
+            )
+        }
+
         val spending = MonthlySpendingStats(
             currentTotal = currentTotal,
             previousTotal = previousTotal,
             percentChange = percentChange,
             calculationModeLabel = if (includeLoyalty) "Įskaitant lojalumo pinigus" else "Tik sumokėti pinigai",
-            receiptCount = currentReceipts.size
+            receiptCount = currentReceipts.size,
+            incomeInPeriod = incomeInPeriod
+        )
+
+        val yearlyBars = computeYearlyBars(
+            anchorMonth = anchorMonth,
+            startDay = startDay,
+            includeLoyalty = includeLoyalty,
+            datedReceipts = datedReceipts
         )
 
         val basket = computeBasket(
@@ -328,6 +365,7 @@ object StatisticsEngine {
             basket = basket,
             stores = stores,
             cashflow6m = cashflow6m,
+            yearlyBars = yearlyBars,
             discountsLoyalty = discountsLoyalty,
             expandedCategory = expandedCategory,
             selectedStore = selectedStore
@@ -637,6 +675,75 @@ object StatisticsEngine {
             totalTrips = receipts.size,
             stores = grouped
         )
+    }
+
+    private fun computeYearlyBars(
+        anchorMonth: YearMonth,
+        startDay: Int,
+        includeLoyalty: Boolean,
+        datedReceipts: List<Pair<ReceiptWithItems, LocalDate>>
+    ): List<YearlyMonthBar> {
+        val fullMonthsLt = listOf(
+            "sausis", "vasaris", "kovas", "balandis", "gegužė", "birželis",
+            "liepa", "rugpjūtis", "rugsėjis", "spalis", "lapkritis", "gruodis"
+        )
+        // Kiek mėnesių rodyti (6–12, pagal tai kiek yra duomenų)
+        val earliestReceiptMonth = datedReceipts.minOfOrNull { BudgetPeriods.anchorMonthFor(it.second, startDay) }
+        val monthsSpan = if (earliestReceiptMonth != null && !earliestReceiptMonth.isAfter(anchorMonth)) {
+            val diff = ((anchorMonth.year - earliestReceiptMonth.year) * 12) +
+                (anchorMonth.monthValue - earliestReceiptMonth.monthValue) + 1
+            diff.coerceIn(6, 12)
+        } else {
+            6
+        }
+
+        return ((monthsSpan - 1) downTo 0).map { offset ->
+            val ym = anchorMonth.minusMonths(offset.toLong())
+            val start = BudgetPeriods.dateFor(ym, startDay)
+            val end = BudgetPeriods.endFor(ym, startDay)
+            val monthReceipts = datedReceipts.filter { (_, d) -> !d.isBefore(start) && !d.isAfter(end) }
+
+            val total = round2(monthReceipts.sumOf { (r, _) -> effectiveReceiptCost(r.receipt, includeLoyalty) })
+            val catTotals = LinkedHashMap<String, Double>()
+            var heatingFuelTotal = 0.0
+
+            for ((rwi, _) in monthReceipts) {
+                val cost = effectiveReceiptCost(rwi.receipt, includeLoyalty)
+                if (rwi.items.isEmpty()) {
+                    val cat = rwi.resolvePrimaryCategory()
+                    catTotals[cat] = round2((catTotals[cat] ?: 0.0) + cost)
+                } else {
+                    val itemsSum = rwi.items.sumOf { it.price }
+                    val scale = if (itemsSum > 0.0) cost / itemsSum else 1.0
+                    for (item in rwi.items) {
+                        val cat = CategoryCatalog.normalizeCategory(item.category)
+                        val adjusted = item.price * scale
+                        catTotals[cat] = round2((catTotals[cat] ?: 0.0) + adjusted)
+
+                        val subLower = item.subcategory.lowercase()
+                        val nameLower = item.name.lowercase()
+                        val isHeatingFuel = subLower.contains("šild") || subLower.contains("sild") ||
+                            subLower.contains("malk") || subLower.contains("durp") ||
+                            subLower.contains("angli") || subLower.contains("duj") ||
+                            nameLower.contains("malk") || nameLower.contains("durp") ||
+                            nameLower.contains("angli") || nameLower.contains("briket") ||
+                            nameLower.contains("granul")
+                        if (isHeatingFuel) {
+                            heatingFuelTotal += adjusted
+                        }
+                    }
+                }
+            }
+
+            YearlyMonthBar(
+                yearMonth = ym,
+                shortLabel = shortMonthsLt[(ym.monthValue - 1).coerceIn(0, 11)],
+                fullLabel = "${ym.year} m. ${fullMonthsLt[(ym.monthValue - 1).coerceIn(0, 11)]}",
+                totalAmount = total,
+                byCategory = catTotals,
+                heatingFuelAmount = round2(heatingFuelTotal)
+            )
+        }
     }
 
     private fun computeSixMonthCashflow(

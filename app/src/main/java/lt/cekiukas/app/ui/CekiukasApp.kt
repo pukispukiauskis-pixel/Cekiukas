@@ -140,6 +140,14 @@ fun CekiukasApp(
         }
     }
 
+    fun handleReceiptUris(uris: List<Uri>) {
+        viewModel.analyzeReceipts(uris) {
+            navController.navigate(Routes.REVIEW) {
+                launchSingleTop = true
+            }
+        }
+    }
+
     fun showToast(message: String) {
         coroutineScope.launch { snackbarHostState.showSnackbar(message) }
     }
@@ -189,12 +197,18 @@ fun CekiukasApp(
                     HomeScreen(
                         state = homeState,
                         allReceipts = allReceipts,
+                        recurringEntries = recurringEntries,
                         pendingReceipts = pendingReceipts,
                         isProcessingQueue = isProcessingQueue,
                         showBackupReminder = showBackupReminder,
                         onOpenBackupSettings = { navigateTopLevel(Routes.MORE) },
                         onProcessPendingQueue = {
                             viewModel.processPendingQueue { msg -> showToast(msg) }
+                        },
+                        onConfirmRecurringExpenses = { chosen ->
+                            viewModel.confirmRecurringExpenses(chosen) { count ->
+                                showToast("Įtraukta pastovių išlaidų: $count")
+                            }
                         },
                         onPreviousPeriod = viewModel::previousHomePeriod,
                         onNextPeriod = viewModel::nextHomePeriod,
@@ -322,6 +336,13 @@ fun CekiukasApp(
                         onThemeModeChange = viewModel::setThemeMode,
                         onPeriodStartDayChange = viewModel::setPeriodStartDay,
                         onReserveRecurringChange = viewModel::setReserveRecurringBills,
+                        onNotificationsEnabledChange = { enabled ->
+                            viewModel.setNotificationsEnabled(enabled)
+                            showToast(
+                                if (enabled) "Pranešimai (garantijos ir biudžetas) įjungti"
+                                else "Pranešimai išjungti"
+                            )
+                        },
                         onNotifyMonthlyChange = viewModel::setNotifyMonthlyOverview,
                         onNotifyLimitChange = viewModel::setNotifyLimitThreshold,
                         onNotifyWeeklyChange = viewModel::setNotifyWeeklyReminder,
@@ -419,6 +440,7 @@ fun CekiukasApp(
                         isAnalyzing = scanState.isAnalyzing,
                         hasApiKey = hasActiveApiKey,
                         onImageSelected = ::handleReceiptUri,
+                        onImagesSelected = ::handleReceiptUris,
                         onEnqueueForLater = { uri ->
                             viewModel.enqueueReceiptForLater(uri) { msg ->
                                 showToast(msg)

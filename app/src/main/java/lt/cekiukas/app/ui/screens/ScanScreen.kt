@@ -13,9 +13,11 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,16 +28,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ScheduleSend
+import androidx.compose.material.icons.filled.AddAPhoto
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.FlashOff
 import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.PhotoLibrary
-import androidx.compose.material.icons.filled.ScheduleSend
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -48,6 +54,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -59,22 +66,30 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import coil.compose.AsyncImage
+import lt.cekiukas.app.ui.components.ForestCard
 import lt.cekiukas.app.ui.theme.ForestColors
 import lt.cekiukas.app.ui.theme.LocalAppStrings
 import java.io.File
+
+private const val MAX_RECEIPT_PARTS = 4
 
 @Composable
 fun ScanScreen(
     isAnalyzing: Boolean,
     hasApiKey: Boolean,
     onImageSelected: (Uri) -> Unit,
+    onImagesSelected: (List<Uri>) -> Unit = { uris -> uris.firstOrNull()?.let(onImageSelected) },
     onEnqueueForLater: (Uri) -> Unit,
     onManualEntry: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -85,6 +100,8 @@ fun ScanScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val strings = LocalAppStrings.current
     var queueNextPick by remember { mutableStateOf(false) }
+    var capturedParts by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    var showMultiPhotoPrompt by remember { mutableStateOf(false) }
 
     var hasCameraPermission by remember {
         mutableStateOf(
@@ -223,7 +240,11 @@ fun ScanScreen(
                         shape = RoundedCornerShape(14.dp)
                     ) {
                         Text(
-                            text = strings.pointCameraHint,
+                            text = if (capturedParts.isNotEmpty()) {
+                                "Dalis ${capturedParts.size + 1}/$MAX_RECEIPT_PARTS · fotografuokite tęsinį"
+                            } else {
+                                strings.pointCameraHint
+                            },
                             style = MaterialTheme.typography.labelLarge,
                             color = Color.White,
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
@@ -351,7 +372,7 @@ fun ScanScreen(
                         ),
                         modifier = Modifier.size(48.dp)
                     ) {
-                        Icon(Icons.Default.ScheduleSend, contentDescription = "Įdėti į eilę vėliau")
+                        Icon(Icons.AutoMirrored.Filled.ScheduleSend, contentDescription = "Įdėti į eilę vėliau")
                     }
                     Spacer(modifier = Modifier.height(4.dp))
                     Text("Į eilę", style = MaterialTheme.typography.labelSmall, color = ForestColors.Amber)
@@ -372,7 +393,9 @@ fun ScanScreen(
                                 ContextCompat.getMainExecutor(context),
                                 object : ImageCapture.OnImageSavedCallback {
                                     override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
-                                        onImageSelected(Uri.fromFile(photoFile))
+                                        val nextParts = (capturedParts + Uri.fromFile(photoFile)).take(MAX_RECEIPT_PARTS)
+                                        capturedParts = nextParts
+                                        showMultiPhotoPrompt = true
                                     }
 
                                     override fun onError(exception: ImageCaptureException) {
@@ -384,7 +407,7 @@ fun ScanScreen(
                             cameraError = "Nepavyko nufotografuoti: ${t.localizedMessage ?: t.javaClass.simpleName}"
                         }
                     },
-                    enabled = !isAnalyzing,
+                    enabled = !isAnalyzing && capturedParts.size < MAX_RECEIPT_PARTS,
                     shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = ForestColors.Mint,
@@ -402,19 +425,183 @@ fun ScanScreen(
                 }
 
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    FilledTonalIconButton(
-                        onClick = onManualEntry,
-                        enabled = !isAnalyzing,
-                        colors = IconButtonDefaults.filledTonalIconButtonColors(
-                            containerColor = ForestColors.Card,
-                            contentColor = ForestColors.TextPrimary
-                        ),
-                        modifier = Modifier.size(52.dp)
-                    ) {
-                        Icon(Icons.Default.EditNote, contentDescription = strings.manualBtn)
+                    if (capturedParts.isNotEmpty() && !showMultiPhotoPrompt) {
+                        FilledTonalIconButton(
+                            onClick = {
+                                val toSend = capturedParts
+                                capturedParts = emptyList()
+                                onImagesSelected(toSend)
+                            },
+                            enabled = !isAnalyzing,
+                            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor = ForestColors.Mint,
+                                contentColor = ForestColors.OnAccent
+                            ),
+                            modifier = Modifier.size(52.dp)
+                        ) {
+                            Icon(Icons.Default.Check, contentDescription = "Analizuoti")
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Analizuoti (${capturedParts.size})",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ForestColors.Mint
+                        )
+                    } else {
+                        FilledTonalIconButton(
+                            onClick = onManualEntry,
+                            enabled = !isAnalyzing,
+                            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor = ForestColors.Card,
+                                contentColor = ForestColors.TextPrimary
+                            ),
+                            modifier = Modifier.size(52.dp)
+                        ) {
+                            Icon(Icons.Default.EditNote, contentDescription = strings.manualBtn)
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(strings.manualBtn, style = MaterialTheme.typography.labelSmall, color = ForestColors.TextPrimary)
                     }
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(strings.manualBtn, style = MaterialTheme.typography.labelSmall, color = ForestColors.TextPrimary)
+                }
+            }
+
+            // Kelių nuotraukų pasirinkimo kortelė po fotografavimo („Analizuoti“ arba „+ Pridėti dar dalį“)
+            if (showMultiPhotoPrompt && capturedParts.isNotEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.72f))
+                        .navigationBarsPadding()
+                        .padding(20.dp),
+                    contentAlignment = Alignment.BottomCenter
+                ) {
+                    ForestCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(18.dp)
+                    ) {
+                        Text(
+                            text = if (capturedParts.size == 1) {
+                                "Nuotrauka paruošta (1/$MAX_RECEIPT_PARTS)"
+                            } else {
+                                "Surinktos ${capturedParts.size} čekio dalys (maks. $MAX_RECEIPT_PARTS)"
+                            },
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = ForestColors.TextPrimary
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Jei čekis ilgas, galite nufotografuoti jo tęsinį – DI sujungs visas dalis į vieną čekį be dublikatų.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ForestColors.TextSecondary
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            itemsIndexed(capturedParts) { idx, partUri ->
+                                Box(
+                                    modifier = Modifier
+                                        .size(width = 72.dp, height = 94.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .border(1.dp, ForestColors.Mint.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+                                ) {
+                                    AsyncImage(
+                                        model = partUri,
+                                        contentDescription = "Čekio dalis ${idx + 1}",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(bottomEnd = 8.dp),
+                                        color = ForestColors.Mint,
+                                        modifier = Modifier.align(Alignment.TopStart)
+                                    ) {
+                                        Text(
+                                            text = "${idx + 1}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = ForestColors.OnAccent,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(3.dp)
+                                            .size(20.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.Black.copy(alpha = 0.65f))
+                                            .clickable {
+                                                val updated = capturedParts.toMutableList().also { it.removeAt(idx) }
+                                                capturedParts = updated
+                                                if (updated.isEmpty()) showMultiPhotoPrompt = false
+                                            },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Close,
+                                            contentDescription = "Pašalinti dalį",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            if (capturedParts.size < MAX_RECEIPT_PARTS) {
+                                OutlinedButton(
+                                    onClick = { showMultiPhotoPrompt = false },
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.AddAPhoto,
+                                        contentDescription = null,
+                                        tint = ForestColors.Amber,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "+ Pridėti dar dalį",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = ForestColors.TextPrimary
+                                    )
+                                }
+                            }
+                            Button(
+                                onClick = {
+                                    val toAnalyze = capturedParts
+                                    showMultiPhotoPrompt = false
+                                    capturedParts = emptyList()
+                                    onImagesSelected(toAnalyze)
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = ForestColors.Mint,
+                                    contentColor = ForestColors.OnAccent
+                                ),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                            ) {
+                                Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Analizuoti", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
                 }
             }
         } else {

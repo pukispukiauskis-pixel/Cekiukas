@@ -32,7 +32,9 @@ data class ReceiptEntity(
     val depositAmount: Double = 0.0,
     @ColumnInfo(defaultValue = "0")
     val isWithoutReceipt: Boolean = false,
-    val attachmentImagePath: String? = null
+    val attachmentImagePath: String? = null,
+    @ColumnInfo(defaultValue = "0")
+    val warrantyNotified: Boolean = false
 )
 
 @Entity(

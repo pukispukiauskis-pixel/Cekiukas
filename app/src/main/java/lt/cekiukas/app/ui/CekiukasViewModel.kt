@@ -423,7 +423,11 @@ class CekiukasViewModel(
             combine(allReceipts, allIncomes, settingsFlow) { _, _, _ -> Unit }
                 .collect {
                     backupExportService.refreshHomeWidget()
+                    backupExportService.triggerNotificationCheckIfEnabled()
                 }
+        }
+        if (securePreferences.settingsFlow.value.notificationsEnabled) {
+            backupExportService.syncLocalNotifications(true)
         }
         // Check GitHub releases in background on startup without blocking UI
         checkForAppUpdate(silent = true)
@@ -1017,6 +1021,11 @@ class CekiukasViewModel(
         _anchorMonth.value = BudgetPeriods.anchorMonthFor(LocalDate.now(), securePreferences.getPeriodStartDay())
     }
 
+    fun setNotificationsEnabled(enabled: Boolean) {
+        securePreferences.setNotificationsEnabled(enabled)
+        backupExportService.syncLocalNotifications(enabled)
+    }
+
     fun setNotifyMonthlyOverview(enabled: Boolean) = securePreferences.setNotifyMonthlyOverview(enabled)
     fun setNotifyLimitThreshold(enabled: Boolean) = securePreferences.setNotifyLimitThreshold(enabled)
     fun setNotifyWeeklyReminder(enabled: Boolean) = securePreferences.setNotifyWeeklyReminder(enabled)
@@ -1270,21 +1279,59 @@ class CekiukasViewModel(
         }
     }
 
+    fun confirmRecurringExpenses(
+        items: List<lt.cekiukas.app.ui.screens.RecurringConfirmItem>,
+        onDone: (Int) -> Unit = {}
+    ) {
+        if (items.isEmpty()) return
+        viewModelScope.launch {
+            var count = 0
+            for (item in items) {
+                val amt = round2(item.amount)
+                if (amt <= 0.0) continue
+                val title = item.entry.title.trim().ifBlank { item.entry.category }
+                val cat = CategoryCatalog.normalizeCategory(item.entry.category)
+                val sub = CategoryCatalog.defaultSubcategoryFor(cat)
+                val receiptEntity = ReceiptEntity(
+                    storeName = title,
+                    dateIso = item.dueDateIso,
+                    totalAmount = amt,
+                    imagePath = null,
+                    isWithoutReceipt = true
+                )
+                val itemEntity = ReceiptItemEntity(
+                    name = title,
+                    price = amt,
+                    quantity = 1.0,
+                    category = cat,
+                    subcategory = sub
+                )
+                repository.saveReceipt(receiptEntity, listOf(itemEntity))
+                count++
+            }
+            onDone(count)
+        }
+    }
+
     // ---------- Čekiai ----------
 
     fun observeReceipt(receiptId: Long): Flow<ReceiptWithItems?> =
         repository.observeReceipt(receiptId)
 
-    fun analyzeReceipt(imageUri: Uri, onReadyForReview: () -> Unit) {
+    fun analyzeReceipt(imageUri: Uri, onReadyForReview: () -> Unit) =
+        analyzeReceipts(listOf(imageUri), onReadyForReview)
+
+    fun analyzeReceipts(imageUris: List<Uri>, onReadyForReview: () -> Unit) {
+        val firstUri = imageUris.firstOrNull() ?: return
         if (_scanState.value.isAnalyzing) return
         viewModelScope.launch {
-            val isPdf = backupExportService.isPdfUri(imageUri)
+            val isPdf = imageUris.size == 1 && backupExportService.isPdfUri(firstUri)
             _scanState.value = ScanUiState(
                 isAnalyzing = true,
                 stageMessage = "Nuskaitomas čekis…",
                 elapsedSeconds = 0,
-                lastImageUri = imageUri,
-                previewUri = imageUri,
+                lastImageUri = firstUri,
+                previewUri = firstUri,
                 isPdf = isPdf
             )
             val tickerJob = launch {
@@ -1297,8 +1344,8 @@ class CekiukasViewModel(
                 }
             }
             try {
-                val result = geminiReceiptService.analyzeReceiptImage(
-                    imageUri = imageUri,
+                val result = geminiReceiptService.analyzeReceiptImages(
+                    imageUris = imageUris,
                     onProgress = { stage ->
                         _scanState.update { it.copy(stageMessage = stage) }
                     }
@@ -1343,7 +1390,7 @@ class CekiukasViewModel(
                             errorMessage = result.message,
                             isMissingApiKey = result.isMissingApiKey,
                             isNetworkError = result.isNetworkError,
-                            lastImageUri = imageUri
+                            lastImageUri = firstUri
                         )
                     }
                 }
@@ -1351,7 +1398,7 @@ class CekiukasViewModel(
                 _scanState.value = ScanUiState(
                     isAnalyzing = false,
                     errorMessage = "Nepavyko išanalizuoti čekio: ${t.localizedMessage ?: "bandykite dar kartą"}",
-                    lastImageUri = imageUri
+                    lastImageUri = firstUri
                 )
             } finally {
                 tickerJob.cancel()

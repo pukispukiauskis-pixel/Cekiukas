@@ -76,7 +76,8 @@ data class AppSettings(
     val aiMonthlyScanCount: Int = 0,
     val aiAverageScanSeconds: Double = 0.0,
     val hasCompletedOnboarding: Boolean = false,
-    val lastBackupTimestamp: Long = 0L
+    val lastBackupTimestamp: Long = 0L,
+    val notificationsEnabled: Boolean = false
 )
 
 class SecurePreferences(context: Context) {
@@ -313,6 +314,18 @@ class SecurePreferences(context: Context) {
         _settingsFlow.value = _settingsFlow.value.copy(lastBackupTimestamp = timestampMs)
     }
 
+    fun setNotificationsEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_LOCAL_NOTIFICATIONS_ENABLED, enabled).apply()
+        _settingsFlow.value = _settingsFlow.value.copy(notificationsEnabled = enabled)
+    }
+
+    fun getLastBudget85NotifiedPeriod(): String =
+        prefs.getString(KEY_LAST_BUDGET_85_NOTIFIED_PERIOD, "").orEmpty()
+
+    fun setLastBudget85NotifiedPeriod(periodKey: String) {
+        prefs.edit().putString(KEY_LAST_BUDGET_85_NOTIFIED_PERIOD, periodKey).apply()
+    }
+
     private fun readSettings(): AppSettings {
         val limitsJson = prefs.getString(KEY_CATEGORY_LIMITS, "{}").orEmpty()
         val parsedLimits = runCatching {
@@ -357,7 +370,8 @@ class SecurePreferences(context: Context) {
             aiMonthlyScanCount = scanCount,
             aiAverageScanSeconds = avgSec,
             hasCompletedOnboarding = onboardingDone,
-            lastBackupTimestamp = lastBackupTs
+            lastBackupTimestamp = lastBackupTs,
+            notificationsEnabled = prefs.getBoolean(KEY_LOCAL_NOTIFICATIONS_ENABLED, false)
         )
     }
 
@@ -376,6 +390,8 @@ class SecurePreferences(context: Context) {
         private const val KEY_AI_STATS_TOTAL_MS = "ai_stats_total_ms"
         private const val KEY_ONBOARDING_DONE = "has_completed_onboarding"
         private const val KEY_LAST_BACKUP_TS = "last_backup_timestamp"
+        private const val KEY_LOCAL_NOTIFICATIONS_ENABLED = "local_notifications_enabled"
+        private const val KEY_LAST_BUDGET_85_NOTIFIED_PERIOD = "last_budget_85_notified_period"
         private const val KEY_PERIOD_START_DAY = "budget_period_start_day"
         private const val KEY_SHOW_BASKET = "show_basket_composition"
         private const val KEY_INCLUDE_LOYALTY = "include_loyalty_in_spending"
