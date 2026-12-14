@@ -6,6 +6,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -65,9 +67,12 @@ import java.time.temporal.ChronoUnit
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import lt.cekiukas.app.ui.ShelfInsightsEngine
+import lt.cekiukas.app.ui.ShelfInsightsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -97,7 +102,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private enum class ShelfSection {
-    PRICES, SHOPPING_LIST, WARRANTIES
+    PRICES, SHOPPING_LIST, WARRANTIES, DEPOSIT
 }
 
 private enum class ShelfFilter {
@@ -170,6 +175,15 @@ fun ShelfScreen(
 
     val warrantyReceipts = remember(receipts) {
         receipts.filter { it.receipt.isWarranty }.sortedByDescending { it.receipt.dateIso }
+    }
+
+    val depositReceipts = remember(receipts) {
+        receipts.filter { it.receipt.depositAmount > 0.0 }.sortedByDescending { it.receipt.dateIso }
+    }
+
+    // Fone (Dispatchers.Default) skaičiuojamos 3 „Lentynos“ apžvalgos kortelės
+    val insights by produceState(initialValue = ShelfInsightsState(), key1 = receipts) {
+        value = ShelfInsightsEngine.compute(receipts)
     }
 
     val allGroups = remember(receipts, pinnedProducts) {
@@ -247,7 +261,7 @@ fun ShelfScreen(
             )
         }
 
-        // Pagrindiniai „Lentyna“ skirtukai: Kainų kreivės | Pirkinių sąrašas | Garantijos
+        // 4 „Lentynos“ skirtukai: Kainos | Pirkinių sąrašas | Garantijos | Tara
         item(key = "section_tabs") {
             val tabShape = RoundedCornerShape(20.dp)
             Row(
@@ -256,22 +270,28 @@ fun ShelfScreen(
                     .clip(tabShape)
                     .background(ForestColors.Card)
                     .border(1.dp, ForestColors.CardBorder, tabShape)
+                    .horizontalScroll(rememberScrollState())
                     .padding(4.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
+                val depositLabel = if (accumulatedDeposit > 0.0) {
+                    "Tara (${Formatters.formatEur(accumulatedDeposit)})"
+                } else {
+                    "Tara"
+                }
                 listOf(
                     ShelfSection.PRICES to "Kainos",
                     ShelfSection.SHOPPING_LIST to if (uncheckedShoppingCount > 0) "Pirkinių sąrašas ($uncheckedShoppingCount)" else "Pirkinių sąrašas",
-                    ShelfSection.WARRANTIES to if (warrantyReceipts.isNotEmpty()) "Garantijos (${warrantyReceipts.size})" else "Garantijos"
+                    ShelfSection.WARRANTIES to if (warrantyReceipts.isNotEmpty()) "Garantijos (${warrantyReceipts.size})" else "Garantijos",
+                    ShelfSection.DEPOSIT to depositLabel
                 ).forEach { (section, label) ->
                     val isActive = activeSection == section
                     Box(
                         modifier = Modifier
-                            .weight(if (section == ShelfSection.SHOPPING_LIST) 1.35f else 1f)
                             .clip(RoundedCornerShape(16.dp))
                             .background(if (isActive) ForestColors.Mint else Color.Transparent)
                             .clickable { activeSection = section }
-                            .padding(vertical = 9.dp, horizontal = 4.dp),
+                            .padding(vertical = 9.dp, horizontal = 12.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
@@ -279,8 +299,7 @@ fun ShelfScreen(
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
                             color = if (isActive) ForestColors.OnAccent else ForestColors.TextSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            maxLines = 1
                         )
                     }
                 }
@@ -473,10 +492,10 @@ fun ShelfScreen(
                     )
                 }
             }
-        } else {
-            // Taromato sukauptos taros kortelė
-            item(key = "deposit_card") {
-                ForestCard(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)) {
+        } else if (activeSection == ShelfSection.DEPOSIT) {
+            item(key = "deposit_tab_card") {
+                val estUnits = (accumulatedDeposit / 0.10).roundToInt().coerceAtLeast(0)
+                ForestCard(contentPadding = PaddingValues(18.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
@@ -485,43 +504,102 @@ fun ShelfScreen(
                             imageVector = Icons.Default.Recycling,
                             contentDescription = null,
                             tint = if (accumulatedDeposit > 0.0) ForestColors.Mint else ForestColors.TextSecondary,
-                            modifier = Modifier.size(26.dp)
+                            modifier = Modifier.size(34.dp)
                         )
-                        Spacer(modifier = Modifier.width(12.dp))
+                        Spacer(modifier = Modifier.width(14.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Sukaupta taros: ${Formatters.formatEur(accumulatedDeposit)}",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = ForestColors.TextPrimary
+                                text = "Sukaupta taros",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ForestColors.TextSecondary
                             )
                             Text(
-                                text = if (accumulatedDeposit > 0.0) {
-                                    "Taros užstatas atskirtas nuo maisto kainų"
-                                } else {
-                                    "Nuskenuoto užstato (0,10 €) suma kaupsis čia"
-                                },
+                                text = "${Formatters.formatEur(accumulatedDeposit)} ($estUnits vnt.)",
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = if (accumulatedDeposit > 0.0) ForestColors.Mint else ForestColors.TextPrimary
+                            )
+                            Text(
+                                text = "Taros užstatas (0,10 €) atskiriamas nuo maisto kainų ir neiškreipia infliacijos.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = ForestColors.TextSecondary
                             )
                         }
-                        if (accumulatedDeposit > 0.0) {
-                            Spacer(modifier = Modifier.width(8.dp))
-                            OutlinedButton(
-                                onClick = { showDepositReturnDialog = true },
-                                shape = RoundedCornerShape(12.dp),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                            ) {
-                                Text(
-                                    text = "Pristačiau į taromatą",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = ForestColors.Mint,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
+                    }
+                    if (accumulatedDeposit > 0.0) {
+                        Spacer(modifier = Modifier.height(14.dp))
+                        Button(
+                            onClick = { showDepositReturnDialog = true },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ForestColors.Mint,
+                                contentColor = ForestColors.OnAccent
+                            ),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Pristačiau į taromatą", fontWeight = FontWeight.Bold)
                         }
                     }
                 }
+            }
+
+            if (depositReceipts.isNotEmpty()) {
+                item(key = "deposit_history_title") {
+                    Text(
+                        text = "Naujausi čekiai su užstatu",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = ForestColors.TextSecondary,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
+                }
+                items(depositReceipts.take(20), key = { "dep-${it.receipt.id}" }) { entry ->
+                    ForestCard(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = entry.receipt.storeName,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = ForestColors.TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = Formatters.formatDateLt(entry.receipt.dateIso),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ForestColors.TextSecondary
+                                )
+                            }
+                            Text(
+                                text = "+${Formatters.formatEur(entry.receipt.depositAmount)}",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = ForestColors.Mint
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
+            // 3 naujos modernios „Lentynos“ apžvalgos kortelės
+            item(key = "insight_inflation") {
+                ShelfInflationCard(insight = insights.inflation)
+            }
+
+            item(key = "insight_cheapest_store") {
+                ShelfCheapestStoreCard(duels = insights.storeDuels)
+            }
+
+            item(key = "insight_purchase_rhythm") {
+                ShelfPurchaseRhythmCard(
+                    rhythms = insights.purchaseRhythms,
+                    onAddToShoppingList = { productName ->
+                        onAddShoppingItem(productName, 1.0)
+                    }
+                )
             }
 
             // Paieškos laukas
