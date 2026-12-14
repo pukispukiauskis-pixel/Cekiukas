@@ -247,11 +247,14 @@ fun HomeScreen(
     }
 
     val speedDialActions = listOf(
-        SpeedDialAction("Kamera", Icons.Default.PhotoCamera) { onOpenCamera() },
+        SpeedDialAction("Galerija", Icons.Default.Image) {
+            runCatching { galleryLauncher.launch("image/*") }
+        },
         SpeedDialAction("PDF / Failas", Icons.Default.AttachFile) {
             runCatching { fileLauncher.launch(arrayOf("image/*", "application/pdf")) }
         },
-        SpeedDialAction("Be čekio", Icons.Default.Edit) { showExpenseWithoutReceiptDialog = true }
+        SpeedDialAction("Be čekio", Icons.Default.Edit) { showExpenseWithoutReceiptDialog = true },
+        SpeedDialAction(strings.speedDialIncome, Icons.Default.Savings) { showIncomeDialog = true }
     )
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -632,27 +635,11 @@ private fun BudgetCard(
             )
             Spacer(modifier = Modifier.width(18.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "${strings.leftUntilPrefix} ${Formatters.formatDayMonthLt(budget.periodEnd)}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = ForestColors.TextSecondary
-                    )
-                    Text(
-                        text = "+ Pajamos",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = ForestColors.Mint,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable(onClick = onAddIncomeClick)
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                }
+                Text(
+                    text = "${strings.leftUntilPrefix} ${Formatters.formatDayMonthLt(budget.periodEnd)}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = ForestColors.TextSecondary
+                )
                 Text(
                     text = remainingText,
                     style = if (remainingText.length > 11) {
