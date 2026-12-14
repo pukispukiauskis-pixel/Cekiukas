@@ -1,5 +1,6 @@
 package lt.cekiukas.app
 
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -9,16 +10,22 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import lt.cekiukas.app.data.local.AppThemeMode
 import lt.cekiukas.app.ui.CekiukasApp
 import lt.cekiukas.app.ui.CekiukasViewModel
 import lt.cekiukas.app.ui.theme.CekiukasTheme
+import lt.cekiukas.app.widget.CekiukasAppWidgetProvider
 
 class MainActivity : ComponentActivity() {
+
+    private val pendingWidgetAction = mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        extractWidgetAction(intent)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
@@ -63,8 +70,26 @@ class MainActivity : ComponentActivity() {
                 themeMode = settings.themeMode,
                 language = settings.language
             ) {
-                CekiukasApp(viewModel = viewModel)
+                CekiukasApp(
+                    viewModel = viewModel,
+                    pendingWidgetAction = pendingWidgetAction.value,
+                    onWidgetActionConsumed = { pendingWidgetAction.value = null }
+                )
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        extractWidgetAction(intent)
+    }
+
+    private fun extractWidgetAction(intent: Intent?) {
+        val action = intent?.getStringExtra(CekiukasAppWidgetProvider.EXTRA_LAUNCH_ACTION)
+        if (!action.isNullOrBlank()) {
+            pendingWidgetAction.value = action
+            intent.removeExtra(CekiukasAppWidgetProvider.EXTRA_LAUNCH_ACTION)
         }
     }
 }

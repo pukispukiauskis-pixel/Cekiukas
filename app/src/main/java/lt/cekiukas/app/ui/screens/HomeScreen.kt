@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -36,6 +37,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.LocalOffer
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.ScheduleSend
 import androidx.compose.material.icons.filled.Search
@@ -74,13 +76,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import lt.cekiukas.app.ui.components.InteractiveReceiptCalendarDialog
+import lt.cekiukas.app.ui.components.ReceiptStoreAvatar
 import java.time.YearMonth
+import java.time.temporal.ChronoUnit
+import kotlin.math.roundToInt
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -120,6 +130,8 @@ fun HomeScreen(
     onJumpToDate: (LocalDate) -> Unit,
     onReceiptClick: (Long) -> Unit,
     onDeleteReceipt: (Long) -> Unit = {},
+    onOpenCamera: () -> Unit = {},
+    openExpenseWithoutReceiptSignal: Int = 0,
     onImageSelected: (Uri) -> Unit,
     onManualExpense: () -> Unit,
     onAddExpenseWithoutReceipt: (
@@ -166,6 +178,12 @@ fun HomeScreen(
     val fileLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri -> uri?.let(onImageSelected) }
+
+    LaunchedEffect(openExpenseWithoutReceiptSignal) {
+        if (openExpenseWithoutReceiptSignal > 0) {
+            showExpenseWithoutReceiptDialog = true
+        }
+    }
 
     BackHandler(enabled = fabExpanded) { fabExpanded = false }
 
@@ -229,15 +247,11 @@ fun HomeScreen(
     }
 
     val speedDialActions = listOf(
-        SpeedDialAction(strings.speedDialCheckPrice, Icons.Default.LocalOffer) { showPriceCheck = true },
-        SpeedDialAction(strings.speedDialUploadFile, Icons.Default.AttachFile) {
+        SpeedDialAction("Kamera", Icons.Default.PhotoCamera) { onOpenCamera() },
+        SpeedDialAction("PDF / Failas", Icons.Default.AttachFile) {
             runCatching { fileLauncher.launch(arrayOf("image/*", "application/pdf")) }
         },
-        SpeedDialAction(strings.speedDialFromGallery, Icons.Default.Image) {
-            runCatching { galleryLauncher.launch("image/*") }
-        },
-        SpeedDialAction(strings.speedDialIncome, Icons.Default.Savings) { showIncomeDialog = true },
-        SpeedDialAction(strings.speedDialExpense, Icons.Default.Edit) { showExpenseWithoutReceiptDialog = true }
+        SpeedDialAction("Be čekio", Icons.Default.Edit) { showExpenseWithoutReceiptDialog = true }
     )
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -292,7 +306,10 @@ fun HomeScreen(
             }
 
             item(key = "budget") {
-                BudgetCard(budget = state.budget)
+                BudgetCard(
+                    budget = state.budget,
+                    onAddIncomeClick = { showIncomeDialog = true }
+                )
             }
 
             if (state.limitAlerts.isNotEmpty()) {
@@ -579,10 +596,33 @@ private fun searchAcrossAllReceipts(
 // ---------- Biudžeto kortelė ----------
 
 @Composable
-private fun BudgetCard(budget: BudgetSummary) {
+private fun BudgetCard(
+    budget: BudgetSummary,
+    onAddIncomeClick: () -> Unit = {}
+) {
     val strings = LocalAppStrings.current
     val isNegative = budget.remaining < 0.0
     val remainingText = Formatters.formatEur(budget.remaining)
+
+    val today = remember { LocalDate.now() }
+    val totalDays = remember(budget.periodStart, budget.periodEnd) {
+        (ChronoUnit.DAYS.between(budget.periodStart, budget.periodEnd).toInt() + 1).coerceAtLeast(1)
+    }
+    val elapsedDays = remember(budget.periodStart, budget.periodEnd, today, totalDays) {
+        when {
+            today.isBefore(budget.periodStart) -> 0
+            today.isAfter(budget.periodEnd) -> totalDays
+            else -> (ChronoUnit.DAYS.between(budget.periodStart, today).toInt() + 1).coerceIn(1, totalDays)
+        }
+    }
+    val elapsedFraction = (elapsedDays.toFloat() / totalDays.toFloat()).coerceIn(0f, 1f)
+    val barColor = when {
+        isNegative || budget.spentFraction > elapsedFraction + 0.12f -> ForestColors.Coral
+        budget.spentFraction > elapsedFraction -> ForestColors.Amber
+        else -> ForestColors.Mint
+    }
+    val trackColor = ForestColors.CardBorder
+    val markerColor = ForestColors.TextPrimary
 
     ForestCard(contentPadding = PaddingValues(18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -592,11 +632,27 @@ private fun BudgetCard(budget: BudgetSummary) {
             )
             Spacer(modifier = Modifier.width(18.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "${strings.leftUntilPrefix} ${Formatters.formatDayMonthLt(budget.periodEnd)}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = ForestColors.TextSecondary
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "${strings.leftUntilPrefix} ${Formatters.formatDayMonthLt(budget.periodEnd)}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = ForestColors.TextSecondary
+                    )
+                    Text(
+                        text = "+ Pajamos",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = ForestColors.Mint,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = onAddIncomeClick)
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
                 Text(
                     text = remainingText,
                     style = if (remainingText.length > 11) {
@@ -650,26 +706,75 @@ private fun BudgetCard(budget: BudgetSummary) {
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
-        LinearProgressIndicator(
-            progress = { budget.spentFraction },
+        // Biudžeto juosta su vertikaliu dienos žymekliu (marker)
+        Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(5.dp)
-                .clip(RoundedCornerShape(3.dp)),
-            color = if (isNegative) ForestColors.Coral else ForestColors.Mint,
-            trackColor = ForestColors.CardBorder,
-            gapSize = 0.dp,
-            drawStopIndicator = {}
-        )
+                .height(16.dp)
+        ) {
+            val barH = 6.dp.toPx()
+            val barTop = (size.height - barH) / 2f
+            val corner = CornerRadius(barH / 2f, barH / 2f)
+
+            // Fono juosta
+            drawRoundRect(
+                color = trackColor,
+                topLeft = Offset(0f, barTop),
+                size = Size(size.width, barH),
+                cornerRadius = corner
+            )
+
+            // Išlaidų užpildas
+            val fillW = (size.width * budget.spentFraction.coerceIn(0f, 1f))
+            if (fillW > 0f) {
+                drawRoundRect(
+                    color = barColor,
+                    topLeft = Offset(0f, barTop),
+                    size = Size(fillW.coerceAtLeast(barH), barH),
+                    cornerRadius = corner
+                )
+            }
+
+            // Vertikali punktyrinė / balta dienos žyma
+            val markerX = (size.width * elapsedFraction).coerceIn(2.dp.toPx(), size.width - 2.dp.toPx())
+            drawLine(
+                color = markerColor.copy(alpha = 0.92f),
+                start = Offset(markerX, 0f),
+                end = Offset(markerX, size.height),
+                strokeWidth = 2.dp.toPx(),
+                cap = StrokeCap.Round,
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 4f), 0f)
+            )
+        }
+
+        Spacer(modifier = Modifier.height(4.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Šiandien ($elapsedDays d. / $totalDays d.)",
+                style = MaterialTheme.typography.labelSmall,
+                color = ForestColors.TextSecondary
+            )
+            Text(
+                text = "Išleista ${(budget.spentFraction * 100f).roundToInt()} %",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = barColor
+            )
+        }
 
         if (!budget.hasAnyIncome) {
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = strings.addIncomeHint,
                 style = MaterialTheme.typography.bodySmall,
-                color = ForestColors.Amber
+                color = ForestColors.Amber,
+                modifier = Modifier.clickable(onClick = onAddIncomeClick)
             )
         }
     }
@@ -819,7 +924,11 @@ private fun ReceiptRow(entry: TimelineEntry.Receipt, onClick: () -> Unit) {
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        StoreBadge(name = receipt.storeName)
+        ReceiptStoreAvatar(
+            storeName = receipt.storeName,
+            primaryCategory = entry.data.resolvePrimaryCategory(),
+            isWithoutReceipt = receipt.isWithoutReceipt
+        )
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(

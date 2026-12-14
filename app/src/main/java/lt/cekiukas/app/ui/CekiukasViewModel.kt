@@ -210,7 +210,9 @@ data class ScanUiState(
     val errorMessage: String? = null,
     val isMissingApiKey: Boolean = false,
     val isNetworkError: Boolean = false,
-    val lastImageUri: Uri? = null
+    val lastImageUri: Uri? = null,
+    val previewUri: Uri? = null,
+    val isPdf: Boolean = false
 )
 
 data class AppUpdateUiState(
@@ -415,6 +417,13 @@ class CekiukasViewModel(
                     securePreferences.setHasCompletedOnboarding(true)
                 }
             }
+        }
+        // Automatiškai atnaujiname Android darbalaukio valdiklį pasikeitus čekiams, pajamoms ar ciklo nustatymams
+        viewModelScope.launch {
+            combine(allReceipts, allIncomes, settingsFlow) { _, _, _ -> Unit }
+                .collect {
+                    backupExportService.refreshHomeWidget()
+                }
         }
         // Check GitHub releases in background on startup without blocking UI
         checkForAppUpdate(silent = true)
@@ -1269,11 +1278,14 @@ class CekiukasViewModel(
     fun analyzeReceipt(imageUri: Uri, onReadyForReview: () -> Unit) {
         if (_scanState.value.isAnalyzing) return
         viewModelScope.launch {
+            val isPdf = backupExportService.isPdfUri(imageUri)
             _scanState.value = ScanUiState(
                 isAnalyzing = true,
-                stageMessage = "Analizuojamas čekis…",
+                stageMessage = "Nuskaitomas čekis…",
                 elapsedSeconds = 0,
-                lastImageUri = imageUri
+                lastImageUri = imageUri,
+                previewUri = imageUri,
+                isPdf = isPdf
             )
             val tickerJob = launch {
                 while (isActive) {

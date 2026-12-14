@@ -33,8 +33,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Fireplace
+import androidx.compose.material.icons.filled.LocalCafe
+import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.WaterDrop
+import lt.cekiukas.app.data.model.CategoryCatalog
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
@@ -109,6 +116,103 @@ fun ScreenHeader(title: String, subtitle: String? = null, modifier: Modifier = M
 }
 
 // ---------- Parduotuvės ženkliukas ----------
+
+/**
+ * Apvalus parduotuvės arba išlaidos be čekio avataras (38 dp) čekių sąrašui:
+ * - Atpažinti tinklai (Norfa, Lidl, Iki, Maxima, Rimi, Aibė/Šilas/Express) gauna savo spalvą ir raidę.
+ * - Kiti čekiai – pirmoji raidė neutraliame temos fone.
+ * - Išlaidos be čekio – Material piktograma pagal pavadinimą arba kategoriją.
+ */
+@Composable
+fun ReceiptStoreAvatar(
+    storeName: String,
+    primaryCategory: String,
+    isWithoutReceipt: Boolean,
+    modifier: Modifier = Modifier,
+    size: Dp = 38.dp
+) {
+    val lower = storeName.trim().lowercase()
+    if (isWithoutReceipt) {
+        val (icon, tint) = when {
+            lower.contains("elektr") || lower.contains("ignit") || lower.contains("eso") ->
+                Icons.Default.Bolt to Color(0xFFEBB44B)
+            lower.contains("vand") ->
+                Icons.Default.WaterDrop to Color(0xFF42A5F5)
+            lower.contains("duj") ->
+                Icons.Default.LocalFireDepartment to Color(0xFFFF7043)
+            lower.contains("malk") || lower.contains("durp") || lower.contains("angli") || lower.contains("šild") || lower.contains("sild") ->
+                Icons.Default.Fireplace to Color(0xFFE67E22)
+            lower.contains("telefon") || lower.contains("telia") || lower.contains("tele2") || lower.contains("bitė") || lower.contains("bite") || lower.contains("internet") ->
+                Icons.Default.Phone to Color(0xFF26A69A)
+            lower.contains("kavin") || lower.contains("restoran") || lower.contains("kava") ->
+                Icons.Default.LocalCafe to Color(0xFFAB47BC)
+            else -> {
+                val def = CategoryCatalog.definitionFor(primaryCategory)
+                def.icon to def.color
+            }
+        }
+        Box(
+            modifier = modifier
+                .size(size)
+                .clip(CircleShape)
+                .background(tint.copy(alpha = 0.20f))
+                .border(1.dp, tint.copy(alpha = 0.42f), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = storeName,
+                tint = tint,
+                modifier = Modifier.size(size * 0.52f)
+            )
+        }
+        return
+    }
+
+    data class StoreStyle(
+        val letter: String,
+        val bg: Color,
+        val fg: Color,
+        val border: Color? = null
+    )
+
+    val style = when {
+        lower.contains("norfa") -> StoreStyle("N", Color(0xFF2E9E5B), Color.White)
+        lower.contains("lidl") -> StoreStyle("L", Color(0xFFFFD600), Color(0xFF0050AA), Color(0xFF0050AA))
+        lower == "iki" || lower.startsWith("iki ") || lower.contains(" iki") || lower.contains("iki express") ->
+            StoreStyle("I", Color(0xFF7CB342), Color.White)
+        lower.contains("maxima") -> StoreStyle("M", Color(0xFFD32F2F), Color.White)
+        lower.contains("rimi") -> StoreStyle("R", Color(0xFF9B1B30), Color.White)
+        lower.contains("aibė") || lower.contains("aibe") ->
+            StoreStyle("A", ForestColors.Mint.copy(alpha = 0.22f), ForestColors.Mint, ForestColors.Mint.copy(alpha = 0.45f))
+        lower.contains("šilas") || lower.contains("silas") ->
+            StoreStyle("Š", ForestColors.Mint.copy(alpha = 0.22f), ForestColors.Mint, ForestColors.Mint.copy(alpha = 0.45f))
+        lower.contains("express") ->
+            StoreStyle("E", ForestColors.Mint.copy(alpha = 0.22f), ForestColors.Mint, ForestColors.Mint.copy(alpha = 0.45f))
+        else -> {
+            val ch = storeName.trim().firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString() ?: "?"
+            StoreStyle(ch, ForestColors.CardBorder, ForestColors.TextPrimary, ForestColors.TextSecondary.copy(alpha = 0.25f))
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(style.bg)
+            .then(
+                if (style.border != null) Modifier.border(1.5.dp, style.border, CircleShape) else Modifier
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = style.letter,
+            color = style.fg,
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = (size.value * 0.44f).sp
+        )
+    }
+}
 
 /** Užapvalintas spalvotas kvadratas su pirmąja pavadinimo raide. */
 @Composable

@@ -1259,6 +1259,16 @@ class BackupExportService(
         }
     }
 
+    fun isPdfUri(uri: Uri): Boolean {
+        val mime = runCatching { context.contentResolver.getType(uri) }.getOrNull().orEmpty()
+        if (mime.contains("pdf", ignoreCase = true)) return true
+        return uri.toString().lowercase(Locale.ROOT).endsWith(".pdf")
+    }
+
+    fun refreshHomeWidget() {
+        lt.cekiukas.app.widget.CekiukasAppWidgetProvider.requestUpdate(context)
+    }
+
     // ---------- Pagalbinės funkcijos ----------
 
     fun readTextFromUri(uri: Uri): String {

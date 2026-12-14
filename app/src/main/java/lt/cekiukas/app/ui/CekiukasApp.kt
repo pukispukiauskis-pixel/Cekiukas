@@ -17,9 +17,13 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import lt.cekiukas.app.widget.CekiukasAppWidgetProvider
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -61,8 +65,13 @@ private object Routes {
 private val topLevelRoutes = setOf(Routes.HOME, Routes.SHELF, Routes.MONEY, Routes.MORE)
 
 @Composable
-fun CekiukasApp(viewModel: CekiukasViewModel) {
+fun CekiukasApp(
+    viewModel: CekiukasViewModel,
+    pendingWidgetAction: String? = null,
+    onWidgetActionConsumed: () -> Unit = {}
+) {
     val strings = LocalAppStrings.current
+    var openExpenseWithoutReceiptSignal by remember { mutableIntStateOf(0) }
     val bottomTabs = remember(strings) {
         listOf(
             BottomTab(Routes.HOME, strings.tabHome, Icons.Outlined.Home, Icons.Filled.Home),
@@ -135,6 +144,22 @@ fun CekiukasApp(viewModel: CekiukasViewModel) {
         coroutineScope.launch { snackbarHostState.showSnackbar(message) }
     }
 
+    LaunchedEffect(pendingWidgetAction) {
+        when (pendingWidgetAction) {
+            CekiukasAppWidgetProvider.ACTION_SCAN -> {
+                navController.navigate(Routes.SCAN) {
+                    launchSingleTop = true
+                }
+                onWidgetActionConsumed()
+            }
+            CekiukasAppWidgetProvider.ACTION_EXPENSE_NO_RECEIPT -> {
+                navigateTopLevel(Routes.HOME)
+                openExpenseWithoutReceiptSignal++
+                onWidgetActionConsumed()
+            }
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
             containerColor = ForestColors.Background,
@@ -176,6 +201,12 @@ fun CekiukasApp(viewModel: CekiukasViewModel) {
                         onJumpToDate = { picked -> viewModel.jumpToDate(picked, switchOutOfAllRange = false) },
                         onReceiptClick = { id -> navController.navigate(Routes.detail(id)) },
                         onDeleteReceipt = { id -> viewModel.deleteReceipt(id) },
+                        onOpenCamera = {
+                            navController.navigate(Routes.SCAN) {
+                                launchSingleTop = true
+                            }
+                        },
+                        openExpenseWithoutReceiptSignal = openExpenseWithoutReceiptSignal,
                         onImageSelected = ::handleReceiptUri,
                         onManualExpense = {
                             viewModel.startManualDraft()
@@ -488,7 +519,9 @@ fun CekiukasApp(viewModel: CekiukasViewModel) {
         if (scanState.isAnalyzing) {
             AnalyzingOverlay(
                 stageMessage = scanState.stageMessage,
-                elapsedSeconds = scanState.elapsedSeconds
+                elapsedSeconds = scanState.elapsedSeconds,
+                previewUri = scanState.previewUri,
+                isPdf = scanState.isPdf
             )
         }
 

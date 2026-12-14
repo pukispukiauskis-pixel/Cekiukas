@@ -3,6 +3,9 @@ package lt.cekiukas.app.ui.screens
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -53,7 +56,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -445,6 +451,13 @@ fun ReceiptDetailScreen(
                 }
             }
 
+            // Skaitmeninio čekio apatinė suvestinė su punktyrinėmis linijomis ir subtiliu dantytu krašteliu
+            item(key = "digital_receipt_footer") {
+                DigitalReceiptFooterCard(
+                    receiptWithItems = receiptWithItems
+                )
+            }
+
             item { Spacer(modifier = Modifier.height(16.dp)) }
         }
 
@@ -516,6 +529,182 @@ fun ReceiptDetailScreen(
                     Text("Atšaukti")
                 }
             }
+        )
+    }
+}
+
+/**
+ * Skaitmeninio čekio apatinė suvestinės kortelė su punktyrinėmis linijomis,
+ * tarpinės sumos, nuolaidų (mėtine spalva su „-“), taros ir galutinės sumos eilutėmis
+ * bei subtiliu dantytu popierinio čekio užbaigimu apačioje.
+ */
+@Composable
+private fun DigitalReceiptFooterCard(receiptWithItems: ReceiptWithItems) {
+    val receipt = receiptWithItems.receipt
+    val itemsSubtotal = receiptWithItems.items.sumOf { it.price }
+    val totalDiscounts = receipt.discountSaved + receipt.loyaltyUsed
+    val hasDeposit = receipt.depositAmount > 0.0
+    val dashColor = ForestColors.TextSecondary.copy(alpha = 0.45f)
+    val cardColor = ForestColors.Card
+    val bgColor = ForestColors.Background
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 6.dp, bottomEnd = 6.dp))
+            .background(cardColor)
+            .border(
+                width = 1.dp,
+                color = ForestColors.CardBorder,
+                shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 6.dp, bottomEnd = 6.dp)
+            )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            // Viršutinė punktyrinė linija
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(2.dp)
+            ) {
+                drawLine(
+                    color = dashColor,
+                    start = Offset(0f, size.height / 2f),
+                    end = Offset(size.width, size.height / 2f),
+                    strokeWidth = 1.5.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 10f), 0f)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(2.dp))
+
+            // Tarpinė prekių suma
+            ReceiptSummaryLine(
+                label = "Tarpinė prekių suma",
+                value = Formatters.formatEur(if (itemsSubtotal > 0.0) itemsSubtotal else receipt.totalAmount),
+                valueColor = ForestColors.TextPrimary
+            )
+
+            // Nuolaidos (mėtine spalva su „-“)
+            if (totalDiscounts > 0.0) {
+                ReceiptSummaryLine(
+                    label = if (receipt.loyaltyUsed > 0.0 && receipt.discountSaved > 0.0) {
+                        "Nuolaidos ir lojalumas"
+                    } else if (receipt.loyaltyUsed > 0.0) {
+                        "Lojalumo nuolaida"
+                    } else {
+                        "Nuolaidos"
+                    },
+                    value = "-${Formatters.formatEur(totalDiscounts)}",
+                    valueColor = ForestColors.Mint,
+                    boldValue = true
+                )
+            }
+
+            // Tara (jei yra)
+            if (hasDeposit) {
+                ReceiptSummaryLine(
+                    label = "Tara (užstatas)",
+                    value = "+${Formatters.formatEur(receipt.depositAmount)}",
+                    valueColor = ForestColors.Amber,
+                    boldValue = true
+                )
+            }
+
+            if (receipt.loyaltyEarned > 0.0) {
+                ReceiptSummaryLine(
+                    label = "Sukaupta lojalumo",
+                    value = "+${Formatters.formatEur(receipt.loyaltyEarned)}",
+                    valueColor = ForestColors.Mint
+                )
+            }
+
+            // Punktyrinė linija prieš galutinę sumą
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp)
+                    .height(2.dp)
+            ) {
+                drawLine(
+                    color = dashColor,
+                    start = Offset(0f, size.height / 2f),
+                    end = Offset(size.width, size.height / 2f),
+                    strokeWidth = 1.5.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
+                )
+            }
+
+            // Paryškinta galutinė suma
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "GALUTINĖ SUMA",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = ForestColors.TextPrimary
+                )
+                Text(
+                    text = Formatters.formatEur(receipt.totalAmount),
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = ForestColors.Mint
+                )
+            }
+        }
+
+        // Subtilus dantytas popierinio čekio užbaigimas apačioje
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(10.dp)
+        ) {
+            val toothWidth = 14.dp.toPx()
+            val count = (size.width / toothWidth).toInt().coerceAtLeast(8)
+            val actualW = size.width / count
+            val cutoutPath = Path().apply {
+                moveTo(0f, size.height)
+                for (i in 0 until count) {
+                    val startX = i * actualW
+                    lineTo(startX + actualW / 2f, 0f)
+                    lineTo(startX + actualW, size.height)
+                }
+                close()
+            }
+            drawPath(path = cutoutPath, color = bgColor)
+        }
+    }
+}
+
+@Composable
+private fun ReceiptSummaryLine(
+    label: String,
+    value: String,
+    valueColor: Color,
+    boldValue: Boolean = false
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = ForestColors.TextSecondary
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = if (boldValue) FontWeight.Bold else FontWeight.Medium,
+            color = valueColor
         )
     }
 }
