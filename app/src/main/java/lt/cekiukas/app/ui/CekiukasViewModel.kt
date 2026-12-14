@@ -842,6 +842,26 @@ class CekiukasViewModel(
         }
     }
 
+    fun resetFinancialData(onMessage: (String) -> Unit) {
+        viewModelScope.launch {
+            _backupState.update { it.copy(isBusy = true, errorMessage = null) }
+            backupExportService.resetFinancialData().fold(
+                onSuccess = {
+                    _backupState.update { it.copy(isBusy = false) }
+                    onMessage("Visi čekiai, išlaidos ir pajamos ištrinti. Nustatymai išsaugoti.")
+                },
+                onFailure = { err ->
+                    _backupState.update {
+                        it.copy(
+                            isBusy = false,
+                            errorMessage = "Nepavyko išvalyti duomenų: ${err.localizedMessage ?: "nežinoma klaida"}"
+                        )
+                    }
+                }
+            )
+        }
+    }
+
     // ---------- Laikotarpis ir Statistika ----------
 
     fun previousPeriod() {

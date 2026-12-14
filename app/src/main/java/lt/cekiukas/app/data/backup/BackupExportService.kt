@@ -1109,6 +1109,42 @@ class BackupExportService(
         }
     }
 
+    // ---------- Finansinių duomenų išvalymas (Reset) – neliečiant nustatymų ----------
+
+    suspend fun resetFinancialData(): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val pendingFiles = database.pendingReceiptDao().getAll().map { it.filePath }
+            val receiptImagePaths = database.receiptDao().getAllReceiptsWithItems().flatMap { entry ->
+                listOfNotNull(
+                    entry.receipt.imagePath,
+                    entry.receipt.warrantyImagePath,
+                    entry.receipt.attachmentImagePath
+                )
+            }
+
+            // Viena saugi Room DB transakcija – ištrinamos tik finansinės operacijos ir offline eilė
+            database.withTransaction {
+                database.receiptDao().deleteAllReceipts() // CASCADE ištrina ir receipt_items
+                database.incomeDao().deleteAll()
+                database.pendingReceiptDao().deleteAll()
+            }
+
+            // Išvalome susijusius nuotraukų aplankus vidinėje atmintyje
+            listOf("warranties", "expense_attachments", "receipt_images", "pending_receipts").forEach { dirName ->
+                runCatching { File(context.filesDir, dirName).deleteRecursively() }
+            }
+            (pendingFiles + receiptImagePaths).forEach { path ->
+                runCatching {
+                    val f = File(path)
+                    if (f.exists() && f.isFile) f.delete()
+                }
+            }
+
+            // Nunuliname tik sukauptos taros likutį – visi kiti nustatymai, API raktai, kategorijos ir taisyklės lieka nepaliesti
+            securePreferences.resetAccumulatedDeposit()
+        }
+    }
+
     // ---------- MS Excel CSV eksportas (UTF-8 BOM + kabliataškis `;`) ----------
 
     suspend fun buildCsvString(type: CsvExportType): String = withContext(Dispatchers.IO) {

@@ -359,6 +359,7 @@ fun CekiukasApp(viewModel: CekiukasViewModel) {
                         onExecuteCsvImport = { mapping -> viewModel.executeCsvImport(mapping, ::showToast) },
                         onExecuteForeignJsonImport = { viewModel.executeForeignJsonImport(::showToast) },
                         onDismissBackupDialogs = viewModel::clearBackupDialogs,
+                        onResetFinancialData = { viewModel.resetFinancialData(::showToast) },
                         onSaveOfficialInflation = { parsed ->
                             viewModel.saveOfficialAnnualInflationPercent(parsed) {
                                 showToast(

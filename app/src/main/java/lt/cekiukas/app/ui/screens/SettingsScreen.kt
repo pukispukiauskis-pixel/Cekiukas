@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ErrorOutline
@@ -180,6 +181,7 @@ fun SettingsScreen(
     onExecuteCsvImport: (CsvColumnMapping) -> Unit,
     onExecuteForeignJsonImport: () -> Unit,
     onDismissBackupDialogs: () -> Unit,
+    onResetFinancialData: () -> Unit = {},
     onSaveOfficialInflation: (BigDecimal?) -> Unit,
     onAiEnabledChange: (Boolean) -> Unit,
     onAiProviderChange: (AiProvider) -> Unit,
@@ -260,6 +262,7 @@ fun SettingsScreen(
 
     var showBackupCreateDialog by remember { mutableStateOf(false) }
     var showCsvExportDialog by remember { mutableStateOf(false) }
+    var showResetFinancialConfirm by remember { mutableStateOf(false) }
     var pendingCsvTypeForSaf by remember { mutableStateOf(CsvExportType.EXPENSES_AND_INCOMES) }
 
     val createBackupLauncher = rememberLauncherForActivityResult(
@@ -1124,6 +1127,33 @@ fun SettingsScreen(
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(strings.importExternalBtn, color = ForestColors.TextPrimary)
                     }
+
+                    HorizontalDivider(
+                        color = ForestColors.CardBorder,
+                        modifier = Modifier.padding(vertical = 6.dp)
+                    )
+
+                    OutlinedButton(
+                        onClick = { showResetFinancialConfirm = true },
+                        enabled = !backupState.isBusy,
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = ForestColors.Coral),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, ForestColors.Coral.copy(alpha = 0.6f)),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(
+                            Icons.Default.DeleteForever,
+                            contentDescription = null,
+                            tint = ForestColors.Coral,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Išvalyti visus čekius ir pajamas (Reset)",
+                            color = ForestColors.Coral,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
             }
         }
@@ -1397,6 +1427,71 @@ fun SettingsScreen(
             dismissButton = {
                 TextButton(onClick = { showForgetConfirm = false }) {
                     Text("Atšaukti")
+                }
+            }
+        )
+    }
+
+    if (showResetFinancialConfirm) {
+        AlertDialog(
+            onDismissRequest = { showResetFinancialConfirm = false },
+            containerColor = ForestColors.Card,
+            title = {
+                Text(
+                    text = "Išvalyti finansinius duomenis?",
+                    color = ForestColors.Coral,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Bus ištrinta:",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = ForestColors.Coral
+                    )
+                    Text(
+                        text = "• Visi čekiai, prekės ir išlaidos be čekio\n" +
+                            "• Visi pajamų įrašai ir offline čekių eilė\n" +
+                            "• Prisegtos čekių, garantijų ir išlaidų nuotraukos\n" +
+                            "• Sukauptos taros likutis (nustatomas į 0,00 €)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ForestColors.TextPrimary
+                    )
+                    Text(
+                        text = "Liks nepaliesta:",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = ForestColors.Mint
+                    )
+                    Text(
+                        text = "• Visi API raktai (Gemini, ChatGPT, Claude) ir DI tiekėjas\n" +
+                            "• Tema, kalba, biudžeto ir ciklo nustatymai\n" +
+                            "• Kategorijos, subkategorijos ir „Prisiminti visada“ taisyklės",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ForestColors.TextSecondary
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showResetFinancialConfirm = false
+                        onResetFinancialData()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ForestColors.Coral,
+                        contentColor = Color.White
+                    ),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("Taip, ištrinti viską", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetFinancialConfirm = false }) {
+                    Text(strings.cancel)
                 }
             }
         )
