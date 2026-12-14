@@ -207,7 +207,19 @@ object CategoryCatalog {
             name = BUSTAS_IR_KOMUNALINES,
             iconKey = "home",
             colorHex = 0xFFA1887F,
-            subcategories = listOf("Elektra", "Vanduo", "Šildymas ir dujos", "Nuoma ir administravimas", "Internetas ir ryšys", "Kita (būstas)")
+            subcategories = listOf(
+                "Elektra",
+                "Šildymas",
+                "Vanduo",
+                "Dujos",
+                "Malkos",
+                "Durpės",
+                "Anglis",
+                "Telefonas",
+                "Internetas ir ryšys",
+                "Nuoma ir administravimas",
+                "Kita (būstas)"
+            )
         ),
         CategorySeed(
             name = PRENUMERATOS,

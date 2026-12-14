@@ -1759,6 +1759,8 @@ private fun buildShelfGroups(
 
     receipts.forEach { receiptWithItems ->
         val receipt = receiptWithItems.receipt
+        // Išlaidos be čekio (komunalinės, šildymo kuras ir kt.) neįtraukiamos į prekių kainų kreives
+        if (receipt.isWithoutReceipt) return@forEach
         val parsedDate = runCatching { LocalDate.parse(receipt.dateIso) }.getOrElse { LocalDate.now() }
         receiptWithItems.items.forEach { item ->
             if (item.name.isBlank() || item.price <= 0.0) return@forEach

@@ -181,6 +181,18 @@ fun CekiukasApp(viewModel: CekiukasViewModel) {
                             viewModel.startManualDraft()
                             navController.navigate(Routes.REVIEW)
                         },
+                        onAddExpenseWithoutReceipt = { title, amount, category, subcategory, dateIso, attachmentPath ->
+                            viewModel.addExpenseWithoutReceipt(
+                                title = title,
+                                amount = amount,
+                                category = category,
+                                subcategory = subcategory,
+                                dateIso = dateIso,
+                                attachmentImagePath = attachmentPath
+                            ) {
+                                showToast("Išlaida be čekio išsaugota")
+                            }
+                        },
                         onAddIncome = { title, amount, dateIso ->
                             viewModel.addIncome(title, amount, dateIso) {
                                 showToast("Pajamos išsaugotos")

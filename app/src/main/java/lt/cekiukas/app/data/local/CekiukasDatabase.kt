@@ -20,7 +20,7 @@ import lt.cekiukas.app.data.model.CategoryCatalog
         PendingReceiptEntity::class,
         ShoppingListItemEntity::class
     ],
-    version = 9,
+    version = 10,
     exportSchema = false
 )
 abstract class CekiukasDatabase : RoomDatabase() {
@@ -198,6 +198,17 @@ abstract class CekiukasDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v9 -> v10: prideda `isWithoutReceipt` ir `attachmentImagePath` laukus `receipts` lentelėje
+         * funkcijai „Išlaida be čekio“ su pasirenkama JPEG nuotrauka (be duomenų praradimo).
+         */
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `receipts` ADD COLUMN `isWithoutReceipt` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `receipts` ADD COLUMN `attachmentImagePath` TEXT")
+            }
+        }
+
         fun getInstance(context: Context): CekiukasDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -213,7 +224,8 @@ abstract class CekiukasDatabase : RoomDatabase() {
                         MIGRATION_5_6,
                         MIGRATION_6_7,
                         MIGRATION_7_8,
-                        MIGRATION_8_9
+                        MIGRATION_8_9,
+                        MIGRATION_9_10
                     )
                     .build()
                     .also { INSTANCE = it }

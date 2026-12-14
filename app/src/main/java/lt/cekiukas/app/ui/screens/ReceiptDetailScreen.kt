@@ -197,7 +197,9 @@ fun ReceiptDetailScreen(
         val receipt = receiptWithItems.receipt
         val primaryCategory = receiptWithItems.resolvePrimaryCategory()
         val catDef = CategoryCatalog.definitionFor(primaryCategory)
-        val imageFile = receipt.imagePath?.let { File(it) }?.takeIf { it.exists() }
+        val imageFile = (receipt.imagePath ?: receipt.attachmentImagePath ?: receipt.warrantyImagePath)
+            ?.let { File(it) }
+            ?.takeIf { it.exists() }
 
         LazyColumn(
             modifier = Modifier
@@ -225,7 +227,11 @@ fun ReceiptDetailScreen(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = Formatters.formatDateLt(receipt.dateIso),
+                            text = if (receipt.isWithoutReceipt) {
+                                "${Formatters.formatDateLt(receipt.dateIso)} · Išlaida be čekio"
+                            } else {
+                                Formatters.formatDateLt(receipt.dateIso)
+                            },
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
                         )

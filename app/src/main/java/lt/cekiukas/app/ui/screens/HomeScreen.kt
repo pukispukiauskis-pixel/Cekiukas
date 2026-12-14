@@ -122,6 +122,14 @@ fun HomeScreen(
     onDeleteReceipt: (Long) -> Unit = {},
     onImageSelected: (Uri) -> Unit,
     onManualExpense: () -> Unit,
+    onAddExpenseWithoutReceipt: (
+        title: String,
+        amount: Double,
+        category: String,
+        subcategory: String,
+        dateIso: String,
+        attachmentImagePath: String?
+    ) -> Unit = { _, _, _, _, _, _ -> },
     onAddIncome: (title: String, amount: Double, dateIso: String) -> Unit,
     onDeleteIncome: (Long) -> Unit,
     modifier: Modifier = Modifier
@@ -134,6 +142,7 @@ fun HomeScreen(
     var selectedFilterDateIso by rememberSaveable { mutableStateOf<String?>(null) }
     var backupBannerDismissed by rememberSaveable { mutableStateOf(false) }
     var showIncomeDialog by remember { mutableStateOf(false) }
+    var showExpenseWithoutReceiptDialog by remember { mutableStateOf(false) }
     var showPriceCheck by remember { mutableStateOf(false) }
     var showReceiptCalendar by remember { mutableStateOf(false) }
     var incomePendingDelete by remember { mutableStateOf<IncomeEntity?>(null) }
@@ -228,7 +237,7 @@ fun HomeScreen(
             runCatching { galleryLauncher.launch("image/*") }
         },
         SpeedDialAction(strings.speedDialIncome, Icons.Default.Savings) { showIncomeDialog = true },
-        SpeedDialAction(strings.speedDialExpense, Icons.Default.Edit) { onManualExpense() }
+        SpeedDialAction(strings.speedDialExpense, Icons.Default.Edit) { showExpenseWithoutReceiptDialog = true }
     )
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -457,6 +466,16 @@ fun HomeScreen(
             onSave = { title, amount, dateIso ->
                 onAddIncome(title, amount, dateIso)
                 showIncomeDialog = false
+            }
+        )
+    }
+
+    if (showExpenseWithoutReceiptDialog) {
+        ExpenseWithoutReceiptDialog(
+            onDismiss = { showExpenseWithoutReceiptDialog = false },
+            onSave = { title, amount, category, subcategory, dateIso, attachmentPath ->
+                onAddExpenseWithoutReceipt(title, amount, category, subcategory, dateIso, attachmentPath)
+                showExpenseWithoutReceiptDialog = false
             }
         )
     }

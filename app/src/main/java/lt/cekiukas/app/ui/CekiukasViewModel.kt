@@ -1194,6 +1194,53 @@ class CekiukasViewModel(
         }
     }
 
+    // ---------- Išlaida be čekio (komunalinės, kuras ir kt.) ----------
+
+    fun addExpenseWithoutReceipt(
+        title: String,
+        amount: Double,
+        category: String,
+        subcategory: String,
+        dateIso: String,
+        attachmentImagePath: String?,
+        onDone: () -> Unit = {}
+    ) {
+        if (amount <= 0.0) return
+        viewModelScope.launch {
+            val cleanedTitle = title.trim().ifBlank { subcategory.ifBlank { category } }
+            val cleanedDateIso = dateIso.ifBlank { LocalDate.now().toString() }
+            val normalizedCat = CategoryCatalog.normalizeCategory(category)
+            val normalizedSub = subcategory.trim().ifBlank { CategoryCatalog.defaultSubcategoryFor(normalizedCat) }
+            val roundedAmount = round2(amount)
+
+            val receiptEntity = ReceiptEntity(
+                storeName = cleanedTitle,
+                dateIso = cleanedDateIso,
+                totalAmount = roundedAmount,
+                imagePath = null,
+                isWithoutReceipt = true,
+                attachmentImagePath = attachmentImagePath
+            )
+            val itemEntity = ReceiptItemEntity(
+                name = cleanedTitle,
+                price = roundedAmount,
+                quantity = 1.0,
+                category = normalizedCat,
+                subcategory = normalizedSub
+            )
+            repository.saveReceipt(receiptEntity, listOf(itemEntity))
+
+            val parsedDate = runCatching { LocalDate.parse(cleanedDateIso) }.getOrElse { LocalDate.now() }
+            val startDay = securePreferences.getPeriodStartDay()
+            val start = BudgetPeriods.dateFor(_anchorMonth.value, startDay)
+            val end = BudgetPeriods.endFor(_anchorMonth.value, startDay)
+            if (!parsedDate.isWithin(start, end)) {
+                showPeriodContaining(parsedDate)
+            }
+            onDone()
+        }
+    }
+
     // ---------- Čekiai ----------
 
     fun observeReceipt(receiptId: Long): Flow<ReceiptWithItems?> =

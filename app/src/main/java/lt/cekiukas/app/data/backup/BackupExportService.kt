@@ -110,8 +110,10 @@ data class BackupReceipt(
     val depositAmount: Double = 0.0,
     val isWarranty: Boolean = false,
     val warrantyMonths: Int? = null,
+    val isWithoutReceipt: Boolean = false,
     val imageArchivePath: String? = null,
     val warrantyImageArchivePath: String? = null,
+    val attachmentImageArchivePath: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
     val items: List<BackupReceiptItem> = emptyList()
 )
@@ -286,6 +288,7 @@ class BackupExportService(
             val r = entry.receipt
             val imgArchive = registerImage(r.imagePath, "receipt", r.id)
             val warrantyImgArchive = registerImage(r.warrantyImagePath, "warranty", r.id)
+            val attachmentImgArchive = registerImage(r.attachmentImagePath, "attachment", r.id)
             BackupReceipt(
                 storeName = r.storeName,
                 dateIso = r.dateIso,
@@ -296,8 +299,10 @@ class BackupExportService(
                 depositAmount = r.depositAmount,
                 isWarranty = r.isWarranty,
                 warrantyMonths = r.warrantyMonths,
+                isWithoutReceipt = r.isWithoutReceipt,
                 imageArchivePath = imgArchive,
                 warrantyImageArchivePath = warrantyImgArchive,
+                attachmentImageArchivePath = attachmentImgArchive,
                 createdAt = r.createdAt,
                 items = entry.items.map { item ->
                     BackupReceiptItem(
@@ -634,7 +639,7 @@ class BackupExportService(
             var shoppingItemsAdded = 0
             val restoredImageCache = HashMap<String, String>()
 
-            fun restoreReceiptPhotos(rec: BackupReceipt): Pair<String?, String?> {
+            fun restoreReceiptPhotos(rec: BackupReceipt): Triple<String?, String?, String?> {
                 val localImage = restoreStagedImageToInternal(
                     stagedDir = pkg.stagedImagesDir,
                     archivePath = rec.imageArchivePath,
@@ -645,7 +650,6 @@ class BackupExportService(
                     rec.warrantyImageArchivePath == rec.imageArchivePath &&
                     localImage != null
                 ) {
-                    // Kopijuojame ir į warranties/ arba dalinamės tuo pačiu nauju keliu
                     restoreStagedImageToInternal(
                         stagedDir = pkg.stagedImagesDir,
                         archivePath = rec.warrantyImageArchivePath,
@@ -660,7 +664,13 @@ class BackupExportService(
                         restoredCache = restoredImageCache
                     )
                 }
-                return localImage to localWarranty
+                val localAttachment = restoreStagedImageToInternal(
+                    stagedDir = pkg.stagedImagesDir,
+                    archivePath = rec.attachmentImageArchivePath,
+                    targetSubdir = "expense_attachments",
+                    restoredCache = restoredImageCache
+                )
+                return Triple(localImage, localWarranty, localAttachment)
             }
 
             fun mapReceiptItems(rec: BackupReceipt): List<ReceiptItemEntity> = rec.items.map { item ->
@@ -753,7 +763,7 @@ class BackupExportService(
 
                     // Receipts + items + restored local images
                     for (rec in backup.receipts) {
-                        val (localImg, localWarrantyImg) = restoreReceiptPhotos(rec)
+                        val (localImg, localWarrantyImg, localAttachmentImg) = restoreReceiptPhotos(rec)
                         val entity = ReceiptEntity(
                             storeName = rec.storeName.trim().ifBlank { "Parduotuvė" },
                             dateIso = rec.dateIso.ifBlank { LocalDate.now().toString() },
@@ -766,7 +776,9 @@ class BackupExportService(
                             isWarranty = rec.isWarranty,
                             warrantyMonths = rec.warrantyMonths,
                             warrantyImagePath = localWarrantyImg,
-                            depositAmount = round2(rec.depositAmount)
+                            depositAmount = round2(rec.depositAmount),
+                            isWithoutReceipt = rec.isWithoutReceipt,
+                            attachmentImagePath = localAttachmentImg
                         )
                         val items = mapReceiptItems(rec)
                         receiptDao.saveReceiptWithItems(entity, items)
@@ -907,7 +919,7 @@ class BackupExportService(
                         if (key in existingReceiptKeys) {
                             receiptsSkipped++
                         } else {
-                            val (localImg, localWarrantyImg) = restoreReceiptPhotos(rec)
+                            val (localImg, localWarrantyImg, localAttachmentImg) = restoreReceiptPhotos(rec)
                             val entity = ReceiptEntity(
                                 storeName = rec.storeName.trim().ifBlank { "Parduotuvė" },
                                 dateIso = rec.dateIso.ifBlank { LocalDate.now().toString() },
@@ -920,7 +932,9 @@ class BackupExportService(
                                 isWarranty = rec.isWarranty,
                                 warrantyMonths = rec.warrantyMonths,
                                 warrantyImagePath = localWarrantyImg,
-                                depositAmount = round2(rec.depositAmount)
+                                depositAmount = round2(rec.depositAmount),
+                                isWithoutReceipt = rec.isWithoutReceipt,
+                                attachmentImagePath = localAttachmentImg
                             )
                             val items = mapReceiptItems(rec)
                             receiptDao.saveReceiptWithItems(entity, items)
