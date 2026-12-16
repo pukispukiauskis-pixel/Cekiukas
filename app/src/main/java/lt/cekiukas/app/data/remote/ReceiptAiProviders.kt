@@ -122,17 +122,10 @@ class GeminiAiProvider(
             attempt = callModelWith400Guard(PRIMARY_MODEL, prepared, prompt, apiKey)
         }
 
-        // Jei vis dar perkrautas arba 404 -> pereiname prie atsarginio gemini-2.5-flash-lite
+        // Jei vis dar perkrautas arba 404 -> automatiškai randame aktyvų Flash modelį per ListModels
         if (attempt.isRetryableLoadIssue() || (attempt is RawAiResponse.HttpError && attempt.code == 404)) {
-            onProgress(RETRY_PROGRESS_MSG)
-            usedModel = FALLBACK_MODEL
-            attempt = callModelWith400Guard(FALLBACK_MODEL, prepared, prompt, apiKey)
-        }
-
-        // Jei abu numatytieji modeliai grąžino 404 -> automatiškai randame aktyvų Flash modelį per ListModels
-        if (attempt is RawAiResponse.HttpError && attempt.code == 404) {
             val discovered = discoverWorkingFlashModel(apiKey)
-            if (discovered != null && discovered != PRIMARY_MODEL && discovered != FALLBACK_MODEL) {
+            if (discovered != null && discovered != PRIMARY_MODEL) {
                 onProgress(RETRY_PROGRESS_MSG)
                 usedModel = discovered
                 attempt = callModelWith400Guard(discovered, prepared, prompt, apiKey)
@@ -194,9 +187,8 @@ class GeminiAiProvider(
                     }
                 }
                 candidates.firstOrNull { it == PRIMARY_MODEL }
-                    ?: candidates.firstOrNull { it == FALLBACK_MODEL }
-                    ?: candidates.firstOrNull { it.startsWith("gemini-2.5-flash") }
-                    ?: candidates.firstOrNull { it.startsWith("gemini-2.0-flash") }
+                    ?: candidates.firstOrNull { it.startsWith("gemini-3.5-flash") }
+                    ?: candidates.firstOrNull { it.startsWith("gemini-3") && it.contains("flash", ignoreCase = true) }
                     ?: candidates.firstOrNull()
             }
         }.getOrNull()
@@ -271,8 +263,8 @@ class GeminiAiProvider(
     }
 
     companion object {
-        private const val PRIMARY_MODEL = "gemini-2.5-flash"
-        private const val FALLBACK_MODEL = "gemini-2.5-flash-lite"
+        private const val PRIMARY_MODEL = "gemini-3.5-flash-lite"
+        private const val FALLBACK_MODEL = "gemini-3.5-flash-lite"
     }
 }
 

@@ -404,11 +404,10 @@ class SecurePreferences(context: Context) {
         private const val KEY_EXPECTED_INFLATION = "expected_inflation_percent"
         private const val KEY_OFFICIAL_INFLATION = "official_annual_inflation_percent"
         private const val KEY_PINNED_SHELF = "pinned_shelf_products_json"
-        const val DEFAULT_MODEL = "gemini-2.5-flash"
+        const val DEFAULT_MODEL = "gemini-3.5-flash-lite"
 
         val FALLBACK_MODELS = listOf(
-            GeminiModelOption("gemini-2.5-flash", "Gemini 2.5 Flash (Numatytasis)"),
-            GeminiModelOption("gemini-2.5-flash-lite", "Gemini 2.5 Flash-Lite"),
+            GeminiModelOption("gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite (Numatytasis)"),
             GeminiModelOption("gemini-2.0-flash", "Gemini 2.0 Flash")
         )
 
