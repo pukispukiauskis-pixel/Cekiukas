@@ -91,7 +91,7 @@ class GeminiReceiptService(
             )
         }
 
-        val activeProviderType = securePreferences.getAiProvider()
+        val activeProviderType = securePreferences.settingsFlow.value.aiProvider
         val apiKey = securePreferences.getApiKey(activeProviderType)
         if (apiKey.isBlank()) {
             return@withContext GeminiReceiptResult.Error(

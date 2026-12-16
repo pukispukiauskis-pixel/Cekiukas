@@ -112,43 +112,94 @@ class GeminiAiProvider(
         apiKey: String,
         onProgress: (String) -> Unit
     ): RawAiResponse {
-        var attempt = callModel(PRIMARY_MODEL, prepared, prompt, apiKey, includeThinkingZero = true, includeJsonMime = true)
+        var usedModel = PRIMARY_MODEL
+        var attempt = callModelWith400Guard(PRIMARY_MODEL, prepared, prompt, apiKey)
 
-        // HTTP 400 saugiklis: jei atmestų thinkingConfig, iškart tyliai pakartojame be jo
-        if (attempt is RawAiResponse.HttpError && attempt.code == 400) {
-            attempt = callModel(PRIMARY_MODEL, prepared, prompt, apiKey, includeThinkingZero = false, includeJsonMime = true)
-            if (attempt is RawAiResponse.HttpError && attempt.code == 400) {
-                attempt = callModel(PRIMARY_MODEL, prepared, prompt, apiKey, includeThinkingZero = false, includeJsonMime = false)
-            }
-        }
-
-        // 503 / 429 / timeout -> palaukiame 1,5 s ir pakartojame kartą; jei vis tiek nepavyksta -> gemini-2.5-flash-lite
+        // 503 / 429 / timeout -> palaukiame 1,5 s ir pakartojame kartą su pagrindiniu modeliu
         if (attempt.isRetryableLoadIssue()) {
             onProgress(RETRY_PROGRESS_MSG)
             delay(RETRY_DELAY_MS)
-            attempt = callModel(PRIMARY_MODEL, prepared, prompt, apiKey, includeThinkingZero = true, includeJsonMime = true)
-            if (attempt is RawAiResponse.HttpError && attempt.code == 400) {
-                attempt = callModel(PRIMARY_MODEL, prepared, prompt, apiKey, includeThinkingZero = false, includeJsonMime = true)
-            }
+            attempt = callModelWith400Guard(PRIMARY_MODEL, prepared, prompt, apiKey)
         }
 
+        // Jei vis dar perkrautas arba 404 -> pereiname prie atsarginio gemini-2.5-flash-lite
         if (attempt.isRetryableLoadIssue() || (attempt is RawAiResponse.HttpError && attempt.code == 404)) {
             onProgress(RETRY_PROGRESS_MSG)
-            var fallback = callModel(FALLBACK_MODEL, prepared, prompt, apiKey, includeThinkingZero = true, includeJsonMime = true)
-            if (fallback is RawAiResponse.HttpError && fallback.code == 400) {
-                fallback = callModel(FALLBACK_MODEL, prepared, prompt, apiKey, includeThinkingZero = false, includeJsonMime = true)
+            usedModel = FALLBACK_MODEL
+            attempt = callModelWith400Guard(FALLBACK_MODEL, prepared, prompt, apiKey)
+        }
+
+        // Jei abu numatytieji modeliai grąžino 404 -> automatiškai randame aktyvų Flash modelį per ListModels
+        if (attempt is RawAiResponse.HttpError && attempt.code == 404) {
+            val discovered = discoverWorkingFlashModel(apiKey)
+            if (discovered != null && discovered != PRIMARY_MODEL && discovered != FALLBACK_MODEL) {
+                onProgress(RETRY_PROGRESS_MSG)
+                usedModel = discovered
+                attempt = callModelWith400Guard(discovered, prepared, prompt, apiKey)
             }
-            attempt = fallback
         }
 
         return when (attempt) {
             is RawAiResponse.Success -> {
                 val text = extractGeminiText(attempt.text)
                 if (text != null) RawAiResponse.Success(text)
-                else RawAiResponse.HttpError(500, "Modelis negrąžino čekio duomenų.")
+                else RawAiResponse.HttpError(500, "Gemini ($usedModel) negrąžino čekio duomenų.")
             }
+            is RawAiResponse.HttpError -> attempt.copy(
+                apiMessage = "[Gemini · $usedModel] ${attempt.apiMessage}".trim()
+            )
             else -> attempt
         }
+    }
+
+    private fun callModelWith400Guard(
+        modelId: String,
+        prepared: PreparedReceiptInput,
+        prompt: ReceiptPromptBundle,
+        apiKey: String
+    ): RawAiResponse {
+        var res = callModel(modelId, prepared, prompt, apiKey, includeThinkingZero = true, includeJsonMime = true)
+        if (res is RawAiResponse.HttpError && res.code == 400) {
+            res = callModel(modelId, prepared, prompt, apiKey, includeThinkingZero = false, includeJsonMime = true)
+            if (res is RawAiResponse.HttpError && res.code == 400) {
+                res = callModel(modelId, prepared, prompt, apiKey, includeThinkingZero = false, includeJsonMime = false)
+            }
+        }
+        return res
+    }
+
+    private fun discoverWorkingFlashModel(apiKey: String): String? {
+        return runCatching {
+            val request = Request.Builder()
+                .url("https://generativelanguage.googleapis.com/v1beta/models")
+                .header("x-goog-api-key", apiKey)
+                .get()
+                .build()
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return@runCatching null
+                val body = response.body?.string().orEmpty()
+                val root = json.parseToJsonElement(body).jsonObject
+                val models = root["models"]?.jsonArray ?: return@runCatching null
+                val candidates = models.mapNotNull { elem ->
+                    val obj = elem.jsonObject
+                    val rawName = obj["name"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                    val id = rawName.removePrefix("models/").trim()
+                    val methods = obj["supportedGenerationMethods"]?.jsonArray
+                        ?.mapNotNull { it.jsonPrimitive.contentOrNull }
+                        .orEmpty()
+                    if ("generateContent" in methods && id.contains("flash", ignoreCase = true) && !id.contains("tts", ignoreCase = true)) {
+                        id
+                    } else {
+                        null
+                    }
+                }
+                candidates.firstOrNull { it == PRIMARY_MODEL }
+                    ?: candidates.firstOrNull { it == FALLBACK_MODEL }
+                    ?: candidates.firstOrNull { it.startsWith("gemini-2.5-flash") }
+                    ?: candidates.firstOrNull { it.startsWith("gemini-2.0-flash") }
+                    ?: candidates.firstOrNull()
+            }
+        }.getOrNull()
     }
 
     private fun callModel(

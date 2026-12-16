@@ -107,17 +107,17 @@ class SecurePreferences(context: Context) {
     }
 
     private fun readAllApiKeys(): Map<AiProvider, String> = mapOf(
-        AiProvider.GEMINI to prefs.getString(KEY_GEMINI_API_KEY, "")?.trim().orEmpty(),
-        AiProvider.CHATGPT to prefs.getString(KEY_OPENAI_API_KEY, "")?.trim().orEmpty(),
-        AiProvider.CLAUDE to prefs.getString(KEY_CLAUDE_API_KEY, "")?.trim().orEmpty()
+        AiProvider.GEMINI to prefs.getString(KEY_GEMINI_API_KEY, "")?.replace("\\s+".toRegex(), "").orEmpty(),
+        AiProvider.CHATGPT to prefs.getString(KEY_OPENAI_API_KEY, "")?.replace("\\s+".toRegex(), "").orEmpty(),
+        AiProvider.CLAUDE to prefs.getString(KEY_CLAUDE_API_KEY, "")?.replace("\\s+".toRegex(), "").orEmpty()
     )
 
     fun getApiKey(provider: AiProvider = getAiProvider()): String =
-        prefs.getString(prefKeyFor(provider), "")?.trim().orEmpty()
+        prefs.getString(prefKeyFor(provider), "")?.replace("\\s+".toRegex(), "").orEmpty()
 
     fun saveApiKey(provider: AiProvider, apiKey: String) {
-        val cleaned = apiKey.trim()
-        prefs.edit().putString(prefKeyFor(provider), cleaned).apply()
+        val cleaned = apiKey.replace("\\s+".toRegex(), "")
+        prefs.edit().putString(prefKeyFor(provider), cleaned).commit()
         _apiKeysFlow.value = readAllApiKeys()
         if (provider == AiProvider.GEMINI) {
             _apiKeyFlow.value = cleaned
@@ -125,7 +125,7 @@ class SecurePreferences(context: Context) {
     }
 
     fun clearApiKey(provider: AiProvider) {
-        prefs.edit().remove(prefKeyFor(provider)).apply()
+        prefs.edit().remove(prefKeyFor(provider)).commit()
         _apiKeysFlow.value = readAllApiKeys()
         if (provider == AiProvider.GEMINI) {
             _apiKeyFlow.value = ""
@@ -139,14 +139,14 @@ class SecurePreferences(context: Context) {
     fun isAiEnabled(): Boolean = prefs.getBoolean(KEY_AI_ENABLED, true)
 
     fun setAiEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_AI_ENABLED, enabled).apply()
+        prefs.edit().putBoolean(KEY_AI_ENABLED, enabled).commit()
         _settingsFlow.value = _settingsFlow.value.copy(aiEnabled = enabled)
     }
 
     fun getAiProvider(): AiProvider = AiProvider.fromId(prefs.getString(KEY_AI_PROVIDER, AiProvider.GEMINI.id))
 
     fun setAiProvider(provider: AiProvider) {
-        prefs.edit().putString(KEY_AI_PROVIDER, provider.id).apply()
+        prefs.edit().putString(KEY_AI_PROVIDER, provider.id).commit()
         _settingsFlow.value = _settingsFlow.value.copy(aiProvider = provider)
     }
 
