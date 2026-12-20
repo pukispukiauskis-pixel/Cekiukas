@@ -472,7 +472,7 @@ fun ScanScreen(
                         .fillMaxSize()
                         .background(Color.Black.copy(alpha = 0.72f))
                         .navigationBarsPadding()
-                        .padding(20.dp),
+                        .padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 24.dp),
                     contentAlignment = Alignment.BottomCenter
                 ) {
                     ForestCard(
