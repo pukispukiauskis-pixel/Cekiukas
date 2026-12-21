@@ -109,14 +109,48 @@ class ReceiptRepository(
                     )
                 }
             }
-        } else if (legacyLimits.isNotEmpty()) {
-            // Migrate any previously stored limits into Room rows that still have null monthlyLimit
-            val mains = categoryDao.getAll().filter { it.parentId == null }
-            for (main in mains) {
-                if (main.monthlyLimit == null) {
-                    val legacy = legacyLimits[main.name]?.takeIf { it > 0.0 }
-                    if (legacy != null) {
-                        categoryDao.updateMonthlyLimit(main.id, legacy)
+        } else {
+            val allExisting = categoryDao.getAll()
+            val mains = allExisting.filter { it.parentId == null }
+
+            if (legacyLimits.isNotEmpty()) {
+                // Migrate any previously stored limits into Room rows that still have null monthlyLimit
+                for (main in mains) {
+                    if (main.monthlyLimit == null) {
+                        val legacy = legacyLimits[main.name]?.takeIf { it > 0.0 }
+                        if (legacy != null) {
+                            categoryDao.updateMonthlyLimit(main.id, legacy)
+                        }
+                    }
+                }
+            }
+
+            // Užtikriname, kad esamiems vartotojams po atnaujinimo būtų pridėta „Kuras / Šildymas“ kategorija
+            val hasFuelHeating = mains.any { it.name.equals(CategoryCatalog.KURAS_IR_SILDYMAS, ignoreCase = true) }
+            if (!hasFuelHeating) {
+                val seed = CategoryCatalog.defaultSeeds.firstOrNull { it.name == CategoryCatalog.KURAS_IR_SILDYMAS }
+                if (seed != null) {
+                    val parentId = categoryDao.insert(
+                        CategoryEntity(
+                            name = seed.name,
+                            iconKey = seed.iconKey,
+                            colorHex = seed.colorHex,
+                            parentId = null,
+                            monthlyLimit = null,
+                            isSystem = true
+                        )
+                    )
+                    for (sub in seed.subcategories) {
+                        categoryDao.insert(
+                            CategoryEntity(
+                                name = sub,
+                                iconKey = seed.iconKey,
+                                colorHex = seed.colorHex,
+                                parentId = parentId,
+                                monthlyLimit = null,
+                                isSystem = true
+                            )
+                        )
                     }
                 }
             }

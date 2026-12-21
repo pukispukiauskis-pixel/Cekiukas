@@ -1279,6 +1279,88 @@ class CekiukasViewModel(
         }
     }
 
+    fun addUtilityBill(
+        providerName: String,
+        amount: Double,
+        category: String,
+        subcategory: String,
+        dateIso: String,
+        quantity: Double?,
+        unit: String?,
+        notes: String?,
+        addToRecurring: Boolean,
+        onDone: (addedRecurring: Boolean) -> Unit = {}
+    ) {
+        if (amount <= 0.0) return
+        viewModelScope.launch {
+            val normalizedCat = CategoryCatalog.normalizeCategory(category)
+            val normalizedSub = subcategory.trim().ifBlank { CategoryCatalog.defaultSubcategoryFor(normalizedCat) }
+            val cleanedProvider = providerName.trim().ifBlank { normalizedSub.ifBlank { normalizedCat } }
+            val cleanedDateIso = dateIso.ifBlank { LocalDate.now().toString() }
+            val roundedAmount = round2(amount)
+
+            val validQty = quantity?.takeIf { it > 0.0 }
+            val cleanedUnit = unit?.trim()?.takeIf { it.isNotBlank() }
+            val qtyUnitLabel = validQty?.let { q ->
+                val formattedQ = lt.cekiukas.app.util.Formatters.formatQuantity(q)
+                if (cleanedUnit != null) "$formattedQ $cleanedUnit" else formattedQ
+            }
+            val cleanedNotes = notes?.trim()?.takeIf { it.isNotBlank() }
+            val itemDescription = listOfNotNull(qtyUnitLabel, cleanedNotes)
+                .joinToString(" · ")
+                .ifBlank { normalizedSub.ifBlank { normalizedCat } }
+            val unitPrice = if (validQty != null && validQty > 0.0) round2(roundedAmount / validQty) else null
+
+            val receiptEntity = ReceiptEntity(
+                storeName = cleanedProvider,
+                dateIso = cleanedDateIso,
+                totalAmount = roundedAmount,
+                imagePath = null,
+                isWithoutReceipt = true,
+                attachmentImagePath = null
+            )
+            val itemEntity = ReceiptItemEntity(
+                name = itemDescription,
+                price = roundedAmount,
+                quantity = 1.0,
+                category = normalizedCat,
+                subcategory = normalizedSub,
+                packageSize = validQty,
+                baseUnit = cleanedUnit,
+                normalizedPrice = unitPrice
+            )
+            repository.saveReceipt(receiptEntity, listOf(itemEntity))
+
+            val parsedDate = runCatching { LocalDate.parse(cleanedDateIso) }.getOrElse { LocalDate.now() }
+            var recurringAdded = false
+            if (addToRecurring) {
+                val alreadyExists = recurringEntries.value.any { existing ->
+                    !existing.isIncome && existing.title.trim().equals(cleanedProvider, ignoreCase = true)
+                }
+                if (!alreadyExists) {
+                    repository.addRecurringEntry(
+                        RecurringEntryEntity(
+                            title = cleanedProvider,
+                            amount = roundedAmount,
+                            isIncome = false,
+                            dayOfMonth = parsedDate.dayOfMonth.coerceIn(1, 31),
+                            category = normalizedCat
+                        )
+                    )
+                    recurringAdded = true
+                }
+            }
+
+            val startDay = securePreferences.getPeriodStartDay()
+            val start = BudgetPeriods.dateFor(_anchorMonth.value, startDay)
+            val end = BudgetPeriods.endFor(_anchorMonth.value, startDay)
+            if (!parsedDate.isWithin(start, end)) {
+                showPeriodContaining(parsedDate)
+            }
+            onDone(recurringAdded)
+        }
+    }
+
     fun confirmRecurringExpenses(
         items: List<lt.cekiukas.app.ui.screens.RecurringConfirmItem>,
         onDone: (Int) -> Unit = {}

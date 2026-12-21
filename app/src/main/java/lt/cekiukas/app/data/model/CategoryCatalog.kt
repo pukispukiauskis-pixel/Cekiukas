@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.Flight
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Kitchen
 import androidx.compose.material.icons.filled.LocalCafe
+import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.LocalFlorist
 import androidx.compose.material.icons.filled.LocalGasStation
 import androidx.compose.material.icons.filled.LocalHospital
@@ -70,6 +71,7 @@ object CategoryCatalog {
     const val DEGALAI = "Degalai"
     const val AUTOMOBILIS = "Automobilis"
     const val BUSTAS_IR_KOMUNALINES = "Būstas ir komunalinės"
+    const val KURAS_IR_SILDYMAS = "Kuras / Šildymas"
     const val PRENUMERATOS = "Prenumeratos"
     const val SVEIKATA = "Sveikata"
     const val TRANSPORTAS = "Transportas"
@@ -102,6 +104,7 @@ object CategoryCatalog {
         IconChoice("local_florist", Icons.Default.LocalFlorist, "Sodas"),
         IconChoice("music_note", Icons.Default.MusicNote, "Muzika"),
         IconChoice("bolt", Icons.Default.Bolt, "Elektra"),
+        IconChoice("local_fire_department", Icons.Default.LocalFireDepartment, "Šildymas"),
         IconChoice("savings", Icons.Default.Savings, "Taupymas"),
         IconChoice("star", Icons.Default.Star, "Žvaigždė"),
         IconChoice("more_horiz", Icons.Default.MoreHoriz, "Kita")
@@ -217,8 +220,22 @@ object CategoryCatalog {
                 "Anglis",
                 "Telefonas",
                 "Internetas ir ryšys",
+                "Atliekos",
                 "Nuoma ir administravimas",
                 "Kita (būstas)"
+            )
+        ),
+        CategorySeed(
+            name = KURAS_IR_SILDYMAS,
+            iconKey = "local_fire_department",
+            colorHex = 0xFFE67E22,
+            subcategories = listOf(
+                "Malkos",
+                "Briketai / Durpės",
+                "Anglis",
+                "Granulės",
+                "Šildymas",
+                "Kita (šildymas)"
             )
         ),
         CategorySeed(
@@ -372,9 +389,10 @@ object CategoryCatalog {
             lower.contains("vaik") || lower.contains("kūdik") || lower.contains("kudik") -> VAIKAMS
             lower.contains("gyvūn") || lower.contains("gyvun") -> GYVUNAMS
             lower.contains("drabuž") || lower.contains("drabuz") || lower.contains("avalyn") || lower.contains("aprang") -> DRABUZIAI_IR_AVALYNE
+            lower.contains("šild") || lower.contains("sild") || lower.contains("malk") || lower.contains("briket") || lower.contains("durp") -> KURAS_IR_SILDYMAS
             lower.contains("degal") || lower.contains("kur") -> DEGALAI
             lower.contains("automobil") -> AUTOMOBILIS
-            lower.contains("būst") || lower.contains("bust") || lower.contains("komunal") || lower.contains("elektr") -> BUSTAS_IR_KOMUNALINES
+            lower.contains("būst") || lower.contains("bust") || lower.contains("komunal") || lower.contains("elektr") || lower.contains("atliek") || lower.contains("bendrij") -> BUSTAS_IR_KOMUNALINES
             lower.contains("prenumer") -> PRENUMERATOS
             lower.contains("sveik") || lower.contains("vaist") || lower.contains("medic") -> SVEIKATA
             lower.contains("transport") -> TRANSPORTAS

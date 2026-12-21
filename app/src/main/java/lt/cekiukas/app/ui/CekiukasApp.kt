@@ -47,6 +47,7 @@ import lt.cekiukas.app.ui.screens.ReviewReceiptScreen
 import lt.cekiukas.app.ui.screens.ScanScreen
 import lt.cekiukas.app.ui.screens.SettingsScreen
 import lt.cekiukas.app.ui.screens.ShelfScreen
+import lt.cekiukas.app.ui.screens.UtilityBillScreen
 import lt.cekiukas.app.ui.theme.ForestColors
 import lt.cekiukas.app.ui.theme.LocalAppStrings
 
@@ -57,6 +58,7 @@ private object Routes {
     const val MORE = "more"
     const val SCAN = "scan"
     const val REVIEW = "review"
+    const val UTILITY_BILL = "utility_bill"
     const val DETAIL = "detail/{receiptId}"
 
     fun detail(receiptId: Long) = "detail/$receiptId"
@@ -161,8 +163,9 @@ fun CekiukasApp(
                 onWidgetActionConsumed()
             }
             CekiukasAppWidgetProvider.ACTION_EXPENSE_NO_RECEIPT -> {
-                navigateTopLevel(Routes.HOME)
-                openExpenseWithoutReceiptSignal++
+                navController.navigate(Routes.UTILITY_BILL) {
+                    launchSingleTop = true
+                }
                 onWidgetActionConsumed()
             }
         }
@@ -217,6 +220,11 @@ fun CekiukasApp(
                         onDeleteReceipt = { id -> viewModel.deleteReceipt(id) },
                         onOpenCamera = {
                             navController.navigate(Routes.SCAN) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onOpenUtilityBill = {
+                            navController.navigate(Routes.UTILITY_BILL) {
                                 launchSingleTop = true
                             }
                         },
@@ -504,6 +512,34 @@ fun CekiukasApp(
                             }
                         )
                     }
+                }
+
+                composable(Routes.UTILITY_BILL) {
+                    UtilityBillScreen(
+                        onBack = { navController.popBackStack() },
+                        onSave = { providerName, amount, category, subcategory, dateIso, quantity, unit, notes, addToRecurring ->
+                            viewModel.addUtilityBill(
+                                providerName = providerName,
+                                amount = amount,
+                                category = category,
+                                subcategory = subcategory,
+                                dateIso = dateIso,
+                                quantity = quantity,
+                                unit = unit,
+                                notes = notes,
+                                addToRecurring = addToRecurring
+                            ) { addedRecurring ->
+                                navController.popBackStack()
+                                showToast(
+                                    if (addedRecurring) {
+                                        "Sąskaita išsaugota ir pridėta prie nuolatinių išlaidų"
+                                    } else {
+                                        "Sąskaita išsaugota"
+                                    }
+                                )
+                            }
+                        }
+                    )
                 }
 
                 composable(

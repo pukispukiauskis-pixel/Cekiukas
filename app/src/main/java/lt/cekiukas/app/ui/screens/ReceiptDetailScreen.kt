@@ -432,7 +432,18 @@ fun ReceiptDetailScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            if (item.quantity != 1.0) {
+                            if (receipt.isWithoutReceipt && item.packageSize != null && item.packageSize > 0.0 && !item.baseUnit.isNullOrBlank()) {
+                                Spacer(modifier = Modifier.height(2.dp))
+                                val unitPart = "${Formatters.formatQuantity(item.packageSize)} ${item.baseUnit}"
+                                val unitPricePart = item.normalizedPrice?.takeIf { it > 0.0 }?.let {
+                                    " · ${Formatters.formatEur(it)} / ${item.baseUnit}"
+                                }.orEmpty()
+                                Text(
+                                    text = "Kiekis: $unitPart$unitPricePart",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ForestColors.Mint
+                                )
+                            } else if (item.quantity != 1.0) {
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
                                     text = "Kiekis: ${Formatters.formatQuantity(item.quantity)}",

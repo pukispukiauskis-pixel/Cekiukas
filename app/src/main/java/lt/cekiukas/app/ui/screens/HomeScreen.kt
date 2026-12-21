@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Close
@@ -146,6 +147,7 @@ fun HomeScreen(
     onReceiptClick: (Long) -> Unit,
     onDeleteReceipt: (Long) -> Unit = {},
     onOpenCamera: () -> Unit = {},
+    onOpenUtilityBill: () -> Unit = {},
     openExpenseWithoutReceiptSignal: Int = 0,
     onImageSelected: (Uri) -> Unit,
     onManualExpense: () -> Unit,
@@ -280,7 +282,7 @@ fun HomeScreen(
         SpeedDialAction("PDF / Failas", Icons.Default.AttachFile) {
             runCatching { fileLauncher.launch(arrayOf("image/*", "application/pdf")) }
         },
-        SpeedDialAction("Be čekio", Icons.Default.Edit) { showExpenseWithoutReceiptDialog = true },
+        SpeedDialAction("Komunaliniai / Be čekio", Icons.Default.Bolt) { onOpenUtilityBill() },
         SpeedDialAction(strings.speedDialIncome, Icons.Default.Savings) { showIncomeDialog = true }
     )
 

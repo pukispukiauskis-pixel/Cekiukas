@@ -33,14 +33,19 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Apartment
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Fireplace
+import androidx.compose.material.icons.filled.Forest
 import androidx.compose.material.icons.filled.LocalCafe
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.Thermostat
 import androidx.compose.material.icons.filled.WaterDrop
+import androidx.compose.material.icons.filled.Wifi
 import lt.cekiukas.app.data.model.CategoryCatalog
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
@@ -134,15 +139,25 @@ fun ReceiptStoreAvatar(
     val lower = storeName.trim().lowercase()
     if (isWithoutReceipt) {
         val (icon, tint) = when {
-            lower.contains("elektr") || lower.contains("ignit") || lower.contains("eso") ->
+            lower.contains("elektr") || lower.contains("ignit") || lower.contains("eso") || lower.contains("enefit") ->
                 Icons.Default.Bolt to Color(0xFFEBB44B)
             lower.contains("vand") ->
                 Icons.Default.WaterDrop to Color(0xFF42A5F5)
             lower.contains("duj") ->
                 Icons.Default.LocalFireDepartment to Color(0xFFFF7043)
-            lower.contains("malk") || lower.contains("durp") || lower.contains("angli") || lower.contains("šild") || lower.contains("sild") ->
+            lower.contains("malk") ->
+                Icons.Default.Forest to Color(0xFF8D6E63)
+            lower.contains("briket") || lower.contains("durp") || lower.contains("angli") || lower.contains("granul") ->
                 Icons.Default.Fireplace to Color(0xFFE67E22)
-            lower.contains("telefon") || lower.contains("telia") || lower.contains("tele2") || lower.contains("bitė") || lower.contains("bite") || lower.contains("internet") ->
+            lower.contains("šild") || lower.contains("sild") || lower.contains("centrin") ->
+                Icons.Default.Thermostat to Color(0xFFFF8A65)
+            lower.contains("internet") || lower.contains("wi-fi") || lower.contains("wifi") || lower.contains(" tv") || lower.contains("/tv") || lower.contains("telia") || lower.contains("cgates") ->
+                Icons.Default.Wifi to Color(0xFF26A69A)
+            lower.contains("atliek") || lower.contains("šiukšl") || lower.contains("siuksl") || lower.contains("ekonovu") ->
+                Icons.Default.DeleteOutline to Color(0xFF78909C)
+            lower.contains("bendrij") || lower.contains("namas") || lower.contains("administ") || lower.contains("nuom") ->
+                Icons.Default.Apartment to Color(0xFFA1887F)
+            lower.contains("telefon") || lower.contains("tele2") || lower.contains("bitė") || lower.contains("bite") ->
                 Icons.Default.Phone to Color(0xFF26A69A)
             lower.contains("kavin") || lower.contains("restoran") || lower.contains("kava") ->
                 Icons.Default.LocalCafe to Color(0xFFAB47BC)
