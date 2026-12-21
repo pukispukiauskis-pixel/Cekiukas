@@ -15,12 +15,14 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -64,8 +66,10 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -82,22 +86,221 @@ import androidx.compose.ui.unit.sp
 import lt.cekiukas.app.ui.theme.ForestColors
 import lt.cekiukas.app.ui.theme.LocalAppStrings
 
-// ---------- Kortelė ----------
+// ---------- Smaragdinis Aurora fonas ir stiklinė kortelė ----------
 
-private val CardShape = RoundedCornerShape(18.dp)
+private val CardShape = RoundedCornerShape(16.dp)
 
-/** Tamsiai žalia kortelė (#1A241E) su 18dp kampais ir subtiliu krašteliu (#26352C). */
+/**
+ * Gilus tamsus miško/obsidiano fonas (#060D0A) su švelniu smaragdiniu Aurora švytėjimu.
+ * Šviesioje temoje naudoja švarų švelniai žalsvą foną.
+ */
+@Composable
+fun EmeraldAuroraBackground(
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val bgColor = ForestColors.Background
+    val emerald = ForestColors.Emerald
+    val isDark = ForestColors.IsDark
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(bgColor)
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            if (isDark) {
+                // Viršutinis kairysis smaragdinis švytėjimas
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            emerald.copy(alpha = 0.22f),
+                            emerald.copy(alpha = 0.08f),
+                            Color.Transparent
+                        ),
+                        center = Offset(size.width * 0.20f, size.height * 0.08f),
+                        radius = size.width * 0.85f
+                    ),
+                    radius = size.width * 0.85f,
+                    center = Offset(size.width * 0.20f, size.height * 0.08f)
+                )
+                // Vidurinis dešinysis gilus miško švytėjimas
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color(0xFF059669).copy(alpha = 0.16f),
+                            emerald.copy(alpha = 0.04f),
+                            Color.Transparent
+                        ),
+                        center = Offset(size.width * 0.90f, size.height * 0.42f),
+                        radius = size.width * 0.78f
+                    ),
+                    radius = size.width * 0.78f,
+                    center = Offset(size.width * 0.90f, size.height * 0.42f)
+                )
+                // Apatinis subtilus švytėjimas po plūduriuojančia navigacijos juosta
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            emerald.copy(alpha = 0.12f),
+                            Color.Transparent
+                        ),
+                        center = Offset(size.width * 0.50f, size.height * 0.96f),
+                        radius = size.width * 0.72f
+                    ),
+                    radius = size.width * 0.72f,
+                    center = Offset(size.width * 0.50f, size.height * 0.96f)
+                )
+            } else {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            emerald.copy(alpha = 0.10f),
+                            Color.Transparent
+                        ),
+                        center = Offset(size.width * 0.2f, size.height * 0.06f),
+                        radius = size.width * 0.8f
+                    ),
+                    radius = size.width * 0.8f,
+                    center = Offset(size.width * 0.2f, size.height * 0.06f)
+                )
+            }
+        }
+        content()
+    }
+}
+
+/**
+ * Minimalistinė švytinti „Čekiuko“ emblema (lapelis-čekis) tamsaus smaragdo fone.
+ */
+@Composable
+fun CekiukasEmblem(
+    modifier: Modifier = Modifier,
+    size: Dp = 34.dp
+) {
+    val emerald = ForestColors.Emerald
+    val mint = ForestColors.Mint
+    val isDark = ForestColors.IsDark
+    val shape = RoundedCornerShape(11.dp)
+
+    Box(
+        modifier = modifier
+            .size(size)
+            .shadow(
+                elevation = if (isDark) 10.dp else 4.dp,
+                shape = shape,
+                ambientColor = emerald,
+                spotColor = emerald
+            )
+            .clip(shape)
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(
+                        emerald.copy(alpha = if (isDark) 0.34f else 0.22f),
+                        Color(0xFF064E3B).copy(alpha = if (isDark) 0.78f else 0.15f)
+                    )
+                )
+            )
+            .border(
+                width = 1.dp,
+                brush = Brush.linearGradient(
+                    colors = listOf(mint.copy(alpha = 0.85f), emerald.copy(alpha = 0.35f))
+                ),
+                shape = shape
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.size(size * 0.58f)) {
+            val w = this.size.width
+            val h = this.size.height
+            // Lapelis-čekis: švelni lapo / čekio kontūro forma su dantytu apačios kraštu
+            val leafReceipt = Path().apply {
+                moveTo(w * 0.20f, h * 0.10f)
+                cubicTo(w * 0.58f, h * 0.04f, w * 0.88f, h * 0.24f, w * 0.84f, h * 0.62f)
+                lineTo(w * 0.84f, h * 0.90f)
+                lineTo(w * 0.68f, h * 0.80f)
+                lineTo(w * 0.52f, h * 0.90f)
+                lineTo(w * 0.36f, h * 0.80f)
+                lineTo(w * 0.20f, h * 0.90f)
+                close()
+            }
+            drawPath(
+                path = leafReceipt,
+                color = if (isDark) mint else Color(0xFF047857),
+                style = Stroke(width = 1.8.dp.toPx(), join = StrokeJoin.Round, cap = StrokeCap.Round)
+            )
+            // 2 trumpos čekio eilutės viduje
+            drawLine(
+                color = if (isDark) Color(0xFFD1FAE5) else Color(0xFF047857),
+                start = Offset(w * 0.34f, h * 0.38f),
+                end = Offset(w * 0.66f, h * 0.38f),
+                strokeWidth = 1.5.dp.toPx(),
+                cap = StrokeCap.Round
+            )
+            drawLine(
+                color = if (isDark) Color(0xFFA7F3D0) else Color(0xFF059669),
+                start = Offset(w * 0.34f, h * 0.56f),
+                end = Offset(w * 0.56f, h * 0.56f),
+                strokeWidth = 1.5.dp.toPx(),
+                cap = StrokeCap.Round
+            )
+        }
+    }
+}
+
+/** Pusiau permatoma tamsaus smaragdo stiklo kortelė su plonu švytinčiu rėmeliu (#10B981). */
 @Composable
 fun ForestCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
+    cornerRadius: Dp = 16.dp,
+    glowBorder: Boolean = false,
     contentPadding: PaddingValues = PaddingValues(16.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val shape = RoundedCornerShape(cornerRadius)
+    val isDark = ForestColors.IsDark
+    val emerald = ForestColors.Emerald
+    val bgBrush = if (isDark) {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color(0xD910221A),
+                Color(0xCC0A1611)
+            )
+        )
+    } else {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color(0xFAFFFFFF),
+                Color(0xF0F5FAF7)
+            )
+        )
+    }
+    val borderBrush = Brush.linearGradient(
+        colors = if (isDark) {
+            listOf(
+                emerald.copy(alpha = if (glowBorder) 0.58f else 0.36f),
+                emerald.copy(alpha = if (glowBorder) 0.18f else 0.10f),
+                emerald.copy(alpha = if (glowBorder) 0.38f else 0.22f)
+            )
+        } else {
+            listOf(
+                emerald.copy(alpha = if (glowBorder) 0.45f else 0.25f),
+                emerald.copy(alpha = 0.12f)
+            )
+        }
+    )
+
     val base = modifier
-        .clip(CardShape)
-        .background(ForestColors.Card)
-        .border(1.dp, ForestColors.CardBorder, CardShape)
+        .shadow(
+            elevation = if (isDark) 8.dp else 3.dp,
+            shape = shape,
+            ambientColor = emerald.copy(alpha = if (isDark) 0.35f else 0.12f),
+            spotColor = emerald.copy(alpha = if (isDark) 0.35f else 0.12f)
+        )
+        .clip(shape)
+        .background(bgBrush)
+        .border(1.dp, borderBrush, shape)
     val clickable = if (onClick != null) base.clickable(onClick = onClick) else base
     Column(modifier = clickable.padding(contentPadding), content = content)
 }
@@ -432,6 +635,142 @@ data class BottomTab(
     val icon: ImageVector,
     val selectedIcon: ImageVector = icon
 )
+
+/**
+ * Plūduriuojanti stiklinė 4 skilčių apatinė navigacijos juosta (be jokio centrinio „+“ ar kameros mygtuko).
+ * Turi `.navigationBarsPadding()` + `12.dp` apatinį tarpą, kad neužsidengtų sistemine navigacija.
+ */
+@Composable
+fun EmeraldFloatingBottomBar(
+    tabs: List<BottomTab>,
+    currentRoute: String?,
+    onTabSelected: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val isDark = ForestColors.IsDark
+    val emerald = ForestColors.Emerald
+    val pillShape = RoundedCornerShape(24.dp)
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(66.dp)
+                .shadow(
+                    elevation = if (isDark) 14.dp else 6.dp,
+                    shape = pillShape,
+                    ambientColor = emerald.copy(alpha = 0.45f),
+                    spotColor = emerald.copy(alpha = 0.45f)
+                )
+                .clip(pillShape)
+                .background(
+                    if (isDark) {
+                        Brush.verticalGradient(
+                            colors = listOf(Color(0xF00E2018), Color(0xF508130E))
+                        )
+                    } else {
+                        Brush.verticalGradient(
+                            colors = listOf(Color(0xFAFFFFFF), Color(0xF5F2F8F5))
+                        )
+                    }
+                )
+                .border(
+                    width = 1.dp,
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            emerald.copy(alpha = if (isDark) 0.50f else 0.30f),
+                            emerald.copy(alpha = if (isDark) 0.16f else 0.12f),
+                            emerald.copy(alpha = if (isDark) 0.36f else 0.22f)
+                        )
+                    ),
+                    shape = pillShape
+                )
+                .padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            tabs.forEach { tab ->
+                EmeraldBottomBarItem(
+                    tab = tab,
+                    selected = currentRoute == tab.route,
+                    onClick = { onTabSelected(tab.route) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmeraldBottomBarItem(
+    tab: BottomTab,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val emerald = ForestColors.Emerald
+    val mint = ForestColors.Mint
+    val isDark = ForestColors.IsDark
+    val activePillBg by animateColorAsState(
+        targetValue = if (selected) emerald.copy(alpha = if (isDark) 0.22f else 0.16f) else Color.Transparent,
+        label = "emeraldTabPill"
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (selected) mint else ForestColors.TextSecondary,
+        label = "emeraldTabContent"
+    )
+
+    Column(
+        modifier = modifier
+            .fillMaxHeight()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            ),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(width = 52.dp, height = 30.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(activePillBg)
+                .then(
+                    if (selected) {
+                        Modifier.border(
+                            width = 1.dp,
+                            color = emerald.copy(alpha = if (isDark) 0.50f else 0.35f),
+                            shape = RoundedCornerShape(14.dp)
+                        )
+                    } else {
+                        Modifier
+                    }
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = if (selected) tab.selectedIcon else tab.icon,
+                contentDescription = tab.label,
+                tint = contentColor,
+                modifier = Modifier.size(21.dp)
+            )
+        }
+        Spacer(modifier = Modifier.height(3.dp))
+        Text(
+            text = tab.label,
+            color = contentColor,
+            fontSize = 11.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
 
 /**
  * Tamsiai žalia juosta (#16211B): 2 skiltys kairėje, 2 dešinėje,

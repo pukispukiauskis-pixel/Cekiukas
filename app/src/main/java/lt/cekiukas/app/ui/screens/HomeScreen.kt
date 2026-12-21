@@ -1,17 +1,16 @@
 package lt.cekiukas.app.ui.screens
 
+import android.app.Activity
+import android.content.Intent
 import android.net.Uri
-import androidx.activity.compose.BackHandler
+import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,104 +25,94 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
-import androidx.compose.material.icons.filled.AttachFile
-import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CloudUpload
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.LocalOffer
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Repeat
-import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.ScheduleSend
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.text.input.KeyboardType
-import lt.cekiukas.app.data.local.RecurringEntryEntity
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.Surface
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import lt.cekiukas.app.ui.components.InteractiveReceiptCalendarDialog
-import lt.cekiukas.app.ui.components.ReceiptStoreAvatar
-import java.time.YearMonth
-import java.time.temporal.ChronoUnit
-import kotlin.math.roundToInt
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 import lt.cekiukas.app.data.local.CategoryNode
-import lt.cekiukas.app.data.local.IncomeEntity
 import lt.cekiukas.app.data.local.PendingReceiptEntity
 import lt.cekiukas.app.data.local.ReceiptWithItems
+import lt.cekiukas.app.data.local.RecurringEntryEntity
+import lt.cekiukas.app.data.model.CategoryCatalog
 import lt.cekiukas.app.ui.BudgetSummary
 import lt.cekiukas.app.ui.CategoryLimitAlert
-import lt.cekiukas.app.ui.DayGroup
 import lt.cekiukas.app.ui.HomeUiState
 import lt.cekiukas.app.ui.TimelineEntry
+import lt.cekiukas.app.ui.components.CekiukasEmblem
 import lt.cekiukas.app.ui.components.ForestCard
-import lt.cekiukas.app.ui.components.ForestDatePickerDialog
-import lt.cekiukas.app.ui.components.Hourglass
-import lt.cekiukas.app.ui.components.PeriodSwitcher
-import lt.cekiukas.app.ui.components.SpeedDialAction
-import lt.cekiukas.app.ui.components.SpeedDialFab
-import lt.cekiukas.app.ui.components.StoreBadge
+import lt.cekiukas.app.ui.components.InteractiveReceiptCalendarDialog
+import lt.cekiukas.app.ui.components.ReceiptStoreAvatar
 import lt.cekiukas.app.ui.resolvePrimaryCategory
 import lt.cekiukas.app.ui.theme.ForestColors
-import lt.cekiukas.app.ui.theme.LocalAppStrings
 import lt.cekiukas.app.util.Formatters
+import java.time.Instant
 import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 data class RecurringConfirmItem(
     val entry: RecurringEntryEntity,
@@ -131,6 +120,26 @@ data class RecurringConfirmItem(
     val amount: Double
 )
 
+private val LITHUANIAN_MONTHS_TITLE = listOf(
+    "Sausis", "Vasaris", "Kovas", "Balandis", "Gegužė", "Birželis",
+    "Liepa", "Rugpjūtis", "Rugsėjis", "Spalis", "Lapkritis", "Gruodis"
+)
+
+private val LITHUANIAN_MONTHS_ACCUSATIVE = listOf(
+    "sausį", "vasarį", "kovą", "balandį", "gegužę", "birželį",
+    "liepą", "rugpjūtį", "rugsėjį", "spalį", "lapkritį", "gruodį"
+)
+
+private val TIME_HH_MM = DateTimeFormatter.ofPattern("HH:mm")
+
+/**
+ * „Antrasis variantas“ – Dark Forest Emerald Glassmorphism pagrindinis ekranas:
+ * 1) Viršutinė juosta su švytinčia emblema, mėnesio perjungikliu, pranešimų varpeliu ir nustatymais.
+ * 2) Pagrindinė biudžeto kortelė („Liko šį mėnesį“) su smaragdine Bezier tempo kreive.
+ * 3) DI įžvalgų kapsulė su balso įvedimo mikrofonu.
+ * 4) 3 greitųjų veiksmų plytelės (Skenuoti čekį / Komunaliniai / Be čekio) – jokio dubliavimo.
+ * 5) Paskutinės 3 išlaidos su nuoroda „Rodyti visus (N) ›“.
+ */
 @Composable
 fun HomeScreen(
     state: HomeUiState,
@@ -142,19 +151,18 @@ fun HomeScreen(
     pendingReceipts: List<PendingReceiptEntity>,
     isProcessingQueue: Boolean,
     showBackupReminder: Boolean = false,
-    onOpenBackupSettings: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
+    onOpenAllReceipts: () -> Unit = {},
+    onOpenAnalytics: () -> Unit = {},
     onProcessPendingQueue: () -> Unit,
     onConfirmRecurringExpenses: (List<RecurringConfirmItem>) -> Unit = {},
     onPreviousPeriod: () -> Unit,
     onNextPeriod: () -> Unit,
     onJumpToDate: (LocalDate) -> Unit,
     onReceiptClick: (Long) -> Unit,
-    onDeleteReceipt: (Long) -> Unit = {},
     onOpenCamera: () -> Unit = {},
     onOpenUtilityBill: () -> Unit = {},
     openExpenseWithoutReceiptSignal: Int = 0,
-    onImageSelected: (Uri) -> Unit,
-    onManualExpense: () -> Unit,
     onAddExpenseWithoutReceipt: (
         title: String,
         amount: Double,
@@ -164,53 +172,65 @@ fun HomeScreen(
         attachmentImagePath: String?
     ) -> Unit = { _, _, _, _, _, _ -> },
     onAddIncome: (title: String, amount: Double, dateIso: String) -> Unit,
-    onDeleteIncome: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val strings = LocalAppStrings.current
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
-    var fabExpanded by rememberSaveable { mutableStateOf(false) }
-    var searchQuery by rememberSaveable { mutableStateOf("") }
-    var selectedFilterDateIso by rememberSaveable { mutableStateOf<String?>(null) }
-    var backupBannerDismissed by rememberSaveable { mutableStateOf(false) }
-    var recurringBannerDismissed by rememberSaveable { mutableStateOf(false) }
-    var showRecurringConfirmDialog by remember { mutableStateOf(false) }
+    val today = remember { LocalDate.now() }
+
     var showIncomeDialog by remember { mutableStateOf(false) }
     var showExpenseWithoutReceiptDialog by remember { mutableStateOf(false) }
-    var showPriceCheck by remember { mutableStateOf(false) }
+    var voicePrefillAmount by remember { mutableStateOf("") }
+    var voicePrefillNote by remember { mutableStateOf("") }
     var showReceiptCalendar by remember { mutableStateOf(false) }
-    var incomePendingDelete by remember { mutableStateOf<IncomeEntity?>(null) }
-    var pendingDeleteReceiptIds by remember { mutableStateOf(setOf<Long>()) }
+    var showNotificationsDialog by remember { mutableStateOf(false) }
+    var showRecurringConfirmDialog by remember { mutableStateOf(false) }
 
-    val selectedFilterDate = remember(selectedFilterDateIso) {
-        selectedFilterDateIso?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+    val voiceInputLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spoken = result.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+                ?.trim()
+            if (!spoken.isNullOrBlank()) {
+                val (parsedNote, parsedAmount) = parseSpokenExpense(spoken)
+                voicePrefillNote = parsedNote
+                voicePrefillAmount = parsedAmount
+                showExpenseWithoutReceiptDialog = true
+            }
+        }
     }
 
-    val receiptDates = remember(allReceipts, pendingDeleteReceiptIds) {
-        allReceipts
-            .filter { it.receipt.id !in pendingDeleteReceiptIds }
-            .mapNotNull { runCatching { LocalDate.parse(it.receipt.dateIso) }.getOrNull() }
-            .toSet()
-    }
-
-    val galleryLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri -> uri?.let(onImageSelected) }
-
-    val fileLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri -> uri?.let(onImageSelected) }
-
-    LaunchedEffect(openExpenseWithoutReceiptSignal) {
-        if (openExpenseWithoutReceiptSignal > 0) {
+    fun launchVoiceInput() {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "lt-LT")
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Pasakykite išlaidą, pvz.: Kava 4,50 €")
+        }
+        val launched = runCatching { voiceInputLauncher.launch(intent) }.isSuccess
+        if (!launched) {
+            coroutineScope.launch {
+                snackbarHostState.showSnackbar("Balso atpažinimas nepasiekiamas – atidaromas rankinis įvedimas")
+            }
+            voicePrefillNote = ""
+            voicePrefillAmount = ""
             showExpenseWithoutReceiptDialog = true
         }
     }
 
-    BackHandler(enabled = fabExpanded) { fabExpanded = false }
+    LaunchedEffect(openExpenseWithoutReceiptSignal) {
+        if (openExpenseWithoutReceiptSignal > 0) {
+            voicePrefillNote = ""
+            voicePrefillAmount = ""
+            showExpenseWithoutReceiptDialog = true
+        }
+    }
 
-    val today = LocalDate.now()
+    val receiptDates = remember(allReceipts) {
+        allReceipts.mapNotNull { runCatching { LocalDate.parse(it.receipt.dateIso) }.getOrNull() }.toSet()
+    }
 
     val dueRecurringExpenses = remember(recurringEntries, allReceipts, state.periodStart, state.periodEnd, today) {
         computeDueRecurringExpenses(
@@ -221,305 +241,213 @@ fun HomeScreen(
             today = today
         )
     }
-    val filteredGroups = remember(
-        state.dayGroups,
-        allReceipts,
-        searchQuery,
-        selectedFilterDate,
-        pendingDeleteReceiptIds
+
+    val notificationCount = remember(
+        state.limitAlerts.size,
+        dueRecurringExpenses.size,
+        pendingReceipts.size,
+        showBackupReminder
     ) {
-        val visibleReceipts = allReceipts.filter { it.receipt.id !in pendingDeleteReceiptIds }
-        val baseGroups = if (searchQuery.isNotBlank()) {
-            searchAcrossAllReceipts(visibleReceipts, state.dayGroups, searchQuery)
+        state.limitAlerts.size +
+            dueRecurringExpenses.size +
+            (if (pendingReceipts.isNotEmpty()) 1 else 0) +
+            (if (showBackupReminder) 1 else 0)
+    }
+
+    // Mėnesio pavadinimas viršutinei stiklinei kapsulei („Gruodis 2026“)
+    val monthPillLabel = remember(state.periodStart) {
+        val monthTitle = LITHUANIAN_MONTHS_TITLE[(state.periodStart.monthValue - 1).coerceIn(0, 11)]
+        "$monthTitle ${state.periodStart.year}"
+    }
+
+    // Išlaidų tempo taškai smaragdinei Bezier kreivei biudžeto kortelėje
+    val sparklinePoints = remember(state.dayGroups, state.periodStart, state.periodEnd, today) {
+        computeBudgetPaceSeries(state.dayGroups, state.periodStart, state.periodEnd, today)
+    }
+
+    // Dinaminė DI įžvalga pagal vartotojo realius čekius
+    val aiInsightText = remember(allReceipts, state.periodStart, state.periodEnd) {
+        computeAiInsightText(allReceipts, state.periodStart, state.periodEnd)
+    }
+
+    // Paskutinės 3 išlaidos (iš šio laikotarpio; jei tuščia – naujausios iš visos istorijos)
+    val periodReceipts = remember(state.dayGroups) {
+        state.dayGroups
+            .flatMap { it.entries }
+            .filterIsInstance<TimelineEntry.Receipt>()
+            .sortedWith(compareByDescending<TimelineEntry.Receipt> { it.date }.thenByDescending { it.sortKey })
+    }
+    val latestThreeReceipts = remember(periodReceipts, allReceipts) {
+        if (periodReceipts.isNotEmpty()) {
+            periodReceipts.take(3)
         } else {
-            state.dayGroups
-        }
-        baseGroups.mapNotNull { group ->
-            if (selectedFilterDate != null && group.date != selectedFilterDate) {
-                return@mapNotNull null
-            }
-            val remainingEntries = group.entries.filter { entry ->
-                entry !is TimelineEntry.Receipt || entry.data.receipt.id !in pendingDeleteReceiptIds
-            }
-            if (remainingEntries.isEmpty()) {
-                null
-            } else {
-                group.copy(
-                    entries = remainingEntries,
-                    expenseTotal = remainingEntries.filterIsInstance<TimelineEntry.Receipt>()
-                        .sumOf { it.data.receipt.totalAmount },
-                    incomeTotal = remainingEntries.filterIsInstance<TimelineEntry.Income>()
-                        .sumOf { it.data.amount }
-                )
-            }
+            allReceipts
+                .sortedWith(compareByDescending<ReceiptWithItems> { it.receipt.dateIso }.thenByDescending { it.receipt.createdAt })
+                .take(3)
+                .map { rwi ->
+                    val d = runCatching { LocalDate.parse(rwi.receipt.dateIso) }.getOrElse { LocalDate.now() }
+                    TimelineEntry.Receipt(rwi, d)
+                }
         }
     }
-
-    fun handleSwipeDeleteReceipt(receiptWithItems: ReceiptWithItems) {
-        val receipt = receiptWithItems.receipt
-        pendingDeleteReceiptIds = pendingDeleteReceiptIds + receipt.id
-        coroutineScope.launch {
-            snackbarHostState.currentSnackbarData?.dismiss()
-            val timeoutJob = launch {
-                delay(5_000L)
-                snackbarHostState.currentSnackbarData?.dismiss()
-            }
-            val result = snackbarHostState.showSnackbar(
-                message = "Čekis ištrintas (${receipt.storeName} · ${Formatters.formatEur(receipt.totalAmount)})",
-                actionLabel = "Atšaukti",
-                duration = SnackbarDuration.Indefinite
-            )
-            timeoutJob.cancel()
-            if (result == SnackbarResult.ActionPerformed) {
-                pendingDeleteReceiptIds = pendingDeleteReceiptIds - receipt.id
-            } else {
-                onDeleteReceipt(receipt.id)
-                pendingDeleteReceiptIds = pendingDeleteReceiptIds - receipt.id
-            }
-        }
-    }
-
-    val speedDialActions = listOf(
-        SpeedDialAction("Galerija", Icons.Default.Image) {
-            runCatching { galleryLauncher.launch("image/*") }
-        },
-        SpeedDialAction("PDF / Failas", Icons.Default.AttachFile) {
-            runCatching { fileLauncher.launch(arrayOf("image/*", "application/pdf")) }
-        },
-        SpeedDialAction("Komunaliniai", Icons.Default.Bolt) { onOpenUtilityBill() },
-        SpeedDialAction("Be čekio", Icons.Default.Edit) { showExpenseWithoutReceiptDialog = true },
-        SpeedDialAction(strings.speedDialIncome, Icons.Default.Savings) { showIncomeDialog = true }
-    )
+    val totalReceiptsBadgeCount = if (periodReceipts.isNotEmpty()) periodReceipts.size else allReceipts.size
 
     Box(modifier = modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 100.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            item(key = "period") {
-                PeriodSwitcher(
-                    label = Formatters.formatPeriodLt(state.periodStart, state.periodEnd),
-                    onPrevious = {
-                        selectedFilterDateIso = null
-                        onPreviousPeriod()
-                    },
-                    onNext = {
-                        selectedFilterDateIso = null
-                        onNextPeriod()
-                    },
-                    onDateClick = { showReceiptCalendar = true },
-                    trailing = {
-                        IconButton(onClick = { showReceiptCalendar = true }) {
-                            Icon(
-                                imageVector = Icons.Default.CalendarMonth,
-                                contentDescription = "Čekių kalendorius",
-                                tint = if (selectedFilterDate != null) ForestColors.Mint else ForestColors.TextPrimary
-                            )
-                        }
-                    }
+            // 1. VIRŠUTINĖ JUOSTA: Emblema + „Čekiukas“ | ‹ Gruodis 2026 › | Varpelis + Nustatymai
+            item(key = "top_bar") {
+                EmeraldHomeTopBar(
+                    monthLabel = monthPillLabel,
+                    notificationCount = notificationCount,
+                    onPreviousPeriod = onPreviousPeriod,
+                    onNextPeriod = onNextPeriod,
+                    onMonthClick = { showReceiptCalendar = true },
+                    onNotificationsClick = { showNotificationsDialog = true },
+                    onSettingsClick = onOpenSettings
                 )
             }
 
-            if (pendingReceipts.isNotEmpty()) {
-                item(key = "pending_queue") {
-                    PendingQueueBanner(
-                        count = pendingReceipts.size,
-                        isProcessing = isProcessingQueue,
-                        onAnalyzeAll = onProcessPendingQueue
-                    )
-                }
-            }
-
-            if (showBackupReminder && !backupBannerDismissed) {
-                item(key = "backup_reminder") {
-                    BackupReminderBanner(
-                        onBackupClick = onOpenBackupSettings,
-                        onDismiss = { backupBannerDismissed = true }
-                    )
-                }
-            }
-
-            item(key = "budget") {
-                BudgetCard(
+            // 2. PAGRINDINĖ BIUDŽETO KORTELĖ („Liko šį mėnesį“ + smaragdinė Bezier tempo kreivė)
+            item(key = "budget_hero") {
+                EmeraldBudgetHeroCard(
                     budget = state.budget,
+                    sparklinePoints = sparklinePoints,
                     onAddIncomeClick = { showIncomeDialog = true }
                 )
             }
 
-            if (state.limitAlerts.isNotEmpty()) {
-                item(key = "limit_alerts") {
-                    LimitAlertBanner(alerts = state.limitAlerts)
-                }
+            // 3. DI ĮŽVALGŲ JUOSTA (AI Assistant + balso įvedimo mikrofonas)
+            item(key = "ai_insight") {
+                AiInsightCapsule(
+                    text = aiInsightText,
+                    onInsightClick = onOpenAnalytics,
+                    onMicClick = ::launchVoiceInput
+                )
             }
 
-            if (dueRecurringExpenses.isNotEmpty() && !recurringBannerDismissed) {
-                item(key = "due_recurring_banner") {
-                    DueRecurringBanner(
-                        count = dueRecurringExpenses.size,
-                        onOpen = { showRecurringConfirmDialog = true },
-                        onDismiss = { recurringBannerDismissed = true }
-                    )
-                }
-            }
-
-            // Kompaktiškas greitosios paieškos laukelis virš čekių sąrašo
-            if (allReceipts.isNotEmpty() || searchQuery.isNotEmpty()) {
-                item(key = "quick_search_bar") {
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        placeholder = {
-                            Text(
-                                text = "Ieškoti parduotuvės, prekės ar sumos…",
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        },
-                        leadingIcon = {
-                            Icon(
-                                Icons.Default.Search,
-                                contentDescription = null,
-                                tint = ForestColors.TextSecondary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        },
-                        trailingIcon = {
-                            if (searchQuery.isNotEmpty()) {
-                                IconButton(onClick = { searchQuery = "" }) {
-                                    Icon(Icons.Default.Close, contentDescription = "Išvalyti")
-                                }
-                            }
-                        },
-                        singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            }
-
-            if (selectedFilterDate != null) {
-                item(key = "day_filter_banner") {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = ForestColors.Mint.copy(alpha = 0.14f),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.CalendarMonth,
-                                    contentDescription = null,
-                                    tint = ForestColors.Mint,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = Formatters.formatDateLt(selectedFilterDate.toString()),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = ForestColors.TextPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            TextButton(
-                                onClick = { selectedFilterDateIso = null },
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
-                            ) {
-                                Text(
-                                    text = "Rodyti visą mėnesį",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = ForestColors.Mint
-                                )
-                            }
-                        }
+            // 4. GREITI VEIKSMAI (3 plytelės vienoje eilutėje – JOKIO DUBLIAVIMO)
+            item(key = "quick_actions") {
+                QuickActionTilesRow(
+                    onScanReceipt = onOpenCamera,
+                    onOpenUtilities = onOpenUtilityBill,
+                    onOpenNoReceipt = {
+                        voicePrefillNote = ""
+                        voicePrefillAmount = ""
+                        showExpenseWithoutReceiptDialog = true
                     }
-                }
+                )
             }
 
-            if (filteredGroups.isEmpty()) {
-                item(key = "empty") {
-                    EmptyTimelineCard(isSearching = searchQuery.isNotBlank() || selectedFilterDate != null)
-                }
-            } else {
-                filteredGroups.forEach { group ->
-                    item(key = "day-${group.date}") {
-                        DayGroupSection(
-                            group = group,
-                            today = today,
-                            onReceiptClick = onReceiptClick,
-                            onSwipeDeleteReceipt = ::handleSwipeDeleteReceipt,
-                            onIncomeClick = { incomePendingDelete = it }
+            // 5. PASKUTINĖS IŠLAIDOS (antraštė + 3 kompaktiškos stiklinės eilutės)
+            item(key = "recent_expenses_header") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Paskutinės išlaidos",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = ForestColors.TextPrimary
+                    )
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(onClick = onOpenAllReceipts)
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Rodyti visus ($totalReceiptsBadgeCount)",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = ForestColors.Mint
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = ForestColors.Mint,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
             }
-        }
 
-        AnimatedVisibility(
-            visible = fabExpanded,
-            enter = fadeIn(),
-            exit = fadeOut()
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.6f))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) { fabExpanded = false }
-            )
+            if (latestThreeReceipts.isEmpty()) {
+                item(key = "recent_empty") {
+                    ForestCard(contentPadding = PaddingValues(22.dp)) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ReceiptLong,
+                                contentDescription = null,
+                                tint = ForestColors.Mint,
+                                modifier = Modifier.size(36.dp)
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = "Dar nėra išlaidų",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = ForestColors.TextPrimary
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "Nuskenuokite čekį arba įveskite sąskaitą per greitus veiksmus viršuje",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ForestColors.TextSecondary,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                }
+            } else {
+                item(key = "recent_list") {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        latestThreeReceipts.forEach { entry ->
+                            RecentExpenseGlassRow(
+                                entry = entry,
+                                today = today,
+                                onClick = { onReceiptClick(entry.data.receipt.id) }
+                            )
+                        }
+                    }
+                }
+            }
         }
-
-        SpeedDialFab(
-            expanded = fabExpanded,
-            onExpandedChange = { fabExpanded = it },
-            actions = speedDialActions,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = 16.dp, bottom = 16.dp)
-        )
 
         SnackbarHost(
             hostState = snackbarHostState,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .padding(horizontal = 12.dp, vertical = 10.dp)
         )
     }
 
     if (showReceiptCalendar) {
-        val initialMonth = remember(selectedFilterDate, state.periodStart) {
-            val ref = selectedFilterDate ?: state.periodStart
-            YearMonth.of(ref.year, ref.month)
+        val initialMonth = remember(state.periodStart) {
+            YearMonth.of(state.periodStart.year, state.periodStart.month)
         }
         InteractiveReceiptCalendarDialog(
             initialMonth = initialMonth,
-            selectedDate = selectedFilterDate,
+            selectedDate = null,
             receiptDates = receiptDates,
             onSelectDate = { picked ->
-                selectedFilterDateIso = picked.toString()
                 onJumpToDate(picked)
                 showReceiptCalendar = false
             },
-            onClearFilter = {
-                selectedFilterDateIso = null
-                showReceiptCalendar = false
-            },
+            onClearFilter = { showReceiptCalendar = false },
             onDismiss = { showReceiptCalendar = false }
         )
     }
@@ -539,11 +467,36 @@ fun HomeScreen(
             categoryTree = categoryTree,
             defaultCategory = defaultNoReceiptCategory,
             defaultSubcategory = defaultNoReceiptSubcategory,
+            initialAmountText = voicePrefillAmount,
+            initialNoteText = voicePrefillNote,
             onDismiss = { showExpenseWithoutReceiptDialog = false },
             onSave = { title, amount, category, subcategory, dateIso, attachmentPath ->
                 onAddExpenseWithoutReceipt(title, amount, category, subcategory, dateIso, attachmentPath)
                 showExpenseWithoutReceiptDialog = false
             }
+        )
+    }
+
+    if (showNotificationsDialog) {
+        NotificationsCenterDialog(
+            limitAlerts = state.limitAlerts,
+            dueRecurringCount = dueRecurringExpenses.size,
+            pendingQueueCount = pendingReceipts.size,
+            isProcessingQueue = isProcessingQueue,
+            showBackupReminder = showBackupReminder,
+            onOpenRecurringConfirm = {
+                showNotificationsDialog = false
+                showRecurringConfirmDialog = true
+            },
+            onAnalyzeQueue = {
+                showNotificationsDialog = false
+                onProcessPendingQueue()
+            },
+            onOpenSettings = {
+                showNotificationsDialog = false
+                onOpenSettings()
+            },
+            onDismiss = { showNotificationsDialog = false }
         )
     }
 
@@ -557,664 +510,894 @@ fun HomeScreen(
             onDismiss = { showRecurringConfirmDialog = false }
         )
     }
-
-    if (showPriceCheck) {
-        PriceCheckDialog(
-            receipts = allReceipts,
-            onDismiss = { showPriceCheck = false }
-        )
-    }
-
-    incomePendingDelete?.let { income ->
-        AlertDialog(
-            onDismissRequest = { incomePendingDelete = null },
-            title = { Text(income.title) },
-            text = {
-                Text(
-                    "${strings.incomeLabel}: +${Formatters.formatEur(income.amount)}\n" +
-                        "${Formatters.formatDateLt(income.dateIso)}\n\n" +
-                        strings.deleteIncomeQuestion
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        onDeleteIncome(income.id)
-                        incomePendingDelete = null
-                    },
-                    colors = ButtonDefaults.textButtonColors(contentColor = ForestColors.Coral)
-                ) {
-                    Text(strings.delete)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { incomePendingDelete = null }) {
-                    Text(strings.close)
-                }
-            }
-        )
-    }
 }
 
-private fun matchesAmount(amount: Double, rawQuery: String): Boolean {
-    val cleanQuery = rawQuery.replace("€", "").replace(" ", "").trim()
-    if (cleanQuery.isEmpty() || !cleanQuery.any { it.isDigit() }) return false
-    val qDot = cleanQuery.replace(',', '.')
-    val qComma = cleanQuery.replace('.', ',')
-    val formattedComma = Formatters.formatPriceInput(amount)
-    val formattedDot = formattedComma.replace(',', '.')
-    val eurString = Formatters.formatEur(amount).lowercase()
-    return formattedComma.contains(qComma) ||
-        formattedDot.contains(qDot) ||
-        eurString.contains(rawQuery)
-}
-
-private fun searchAcrossAllReceipts(
-    allReceipts: List<ReceiptWithItems>,
-    currentGroups: List<DayGroup>,
-    query: String
-): List<DayGroup> {
-    val q = query.trim().lowercase()
-    if (q.isEmpty()) return currentGroups
-
-    val matchingReceipts = allReceipts.filter { rwi ->
-        rwi.receipt.storeName.lowercase().contains(q) ||
-            rwi.items.any { it.name.lowercase().contains(q) } ||
-            matchesAmount(rwi.receipt.totalAmount, q)
-    }
-
-    val matchingIncomes = currentGroups.flatMap { it.entries }
-        .filterIsInstance<TimelineEntry.Income>()
-        .filter { inc ->
-            inc.data.title.lowercase().contains(q) || matchesAmount(inc.data.amount, q)
-        }
-
-    val entries = buildList<TimelineEntry> {
-        matchingReceipts.forEach { rwi ->
-            val date = runCatching { LocalDate.parse(rwi.receipt.dateIso) }.getOrElse { LocalDate.now() }
-            add(TimelineEntry.Receipt(rwi, date))
-        }
-        addAll(matchingIncomes)
-    }
-
-    return entries
-        .groupBy { it.date }
-        .entries
-        .sortedByDescending { it.key }
-        .map { (date, dayEntries) ->
-            val sorted = dayEntries.sortedByDescending { it.sortKey }
-            DayGroup(
-                date = date,
-                expenseTotal = sorted.filterIsInstance<TimelineEntry.Receipt>()
-                    .sumOf { it.data.receipt.totalAmount },
-                incomeTotal = sorted.filterIsInstance<TimelineEntry.Income>()
-                    .sumOf { it.data.amount },
-                entries = sorted
-            )
-        }
-}
-
-// ---------- Biudžeto kortelė ----------
+// ---------- 1. Viršutinė juosta ----------
 
 @Composable
-private fun BudgetCard(
-    budget: BudgetSummary,
-    onAddIncomeClick: () -> Unit = {}
+private fun EmeraldHomeTopBar(
+    monthLabel: String,
+    notificationCount: Int,
+    onPreviousPeriod: () -> Unit,
+    onNextPeriod: () -> Unit,
+    onMonthClick: () -> Unit,
+    onNotificationsClick: () -> Unit,
+    onSettingsClick: () -> Unit
 ) {
-    val strings = LocalAppStrings.current
-    val isNegative = budget.remaining < 0.0
-    val remainingText = Formatters.formatEur(budget.remaining)
+    val currentPrev by rememberUpdatedState(onPreviousPeriod)
+    val currentNext by rememberUpdatedState(onNextPeriod)
+    val swipeThresholdPx = with(LocalDensity.current) { 40.dp.toPx() }
+    val emerald = ForestColors.Emerald
+    val isDark = ForestColors.IsDark
 
-    val today = remember { LocalDate.now() }
-    val totalDays = remember(budget.periodStart, budget.periodEnd) {
-        (ChronoUnit.DAYS.between(budget.periodStart, budget.periodEnd).toInt() + 1).coerceAtLeast(1)
-    }
-    val elapsedDays = remember(budget.periodStart, budget.periodEnd, today, totalDays) {
-        when {
-            today.isBefore(budget.periodStart) -> 0
-            today.isAfter(budget.periodEnd) -> totalDays
-            else -> (ChronoUnit.DAYS.between(budget.periodStart, today).toInt() + 1).coerceIn(1, totalDays)
-        }
-    }
-    val elapsedFraction = (elapsedDays.toFloat() / totalDays.toFloat()).coerceIn(0f, 1f)
-    val barColor = when {
-        isNegative || budget.spentFraction > elapsedFraction + 0.12f -> ForestColors.Coral
-        budget.spentFraction > elapsedFraction -> ForestColors.Amber
-        else -> ForestColors.Mint
-    }
-    val trackColor = ForestColors.CardBorder
-    val markerColor = ForestColors.TextPrimary
-
-    ForestCard(contentPadding = PaddingValues(18.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Hourglass(
-                remainingFraction = budget.remainingFraction,
-                modifier = Modifier.size(width = 58.dp, height = 92.dp)
-            )
-            Spacer(modifier = Modifier.width(18.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "${strings.leftUntilPrefix} ${Formatters.formatDayMonthLt(budget.periodEnd)}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = ForestColors.TextSecondary
-                )
-                Text(
-                    text = remainingText,
-                    style = if (remainingText.length > 11) {
-                        MaterialTheme.typography.headlineMedium
-                    } else {
-                        MaterialTheme.typography.displaySmall
-                    },
-                    color = if (isNegative) ForestColors.Coral else ForestColors.TextPrimary,
-                    maxLines = 1,
-                    softWrap = false
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "${strings.spentWord} ${Formatters.formatEur(budget.spent)} · ${budget.daysLeft} ${strings.daysShort} · " +
-                        "~${Formatters.formatEur(budget.perDay)}${strings.perDayShort}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = ForestColors.TextSecondary
-                )
-                if (budget.reservedForBills > 0.0) {
-                    Text(
-                        text = "Rezervuota sąskaitoms: ${Formatters.formatEur(budget.reservedForBills)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ForestColors.Amber
-                    )
-                }
-                if (budget.carryOver != 0.0) {
-                    Text(
-                        text = "${strings.carryOverPrefix} ${Formatters.formatEur(budget.carryOver)} ${strings.carryOverSuffix}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (budget.carryOver < 0.0) ForestColors.Coral else ForestColors.TextSecondary
-                    )
-                }
-                val forecastLine: Pair<String, Color>? = when {
-                    budget.runsOutDaysEarly != null && budget.runsOutDaysEarly > 0 ->
-                        "Biudžetas baigsis ${budget.runsOutDaysEarly} d. anksčiau" to ForestColors.Coral
-                    budget.projectedEndBalance != null && budget.projectedEndBalance >= 0.0 ->
-                        "Šiuo tempu ciklo pabaigoje liks +${Formatters.formatEur(budget.projectedEndBalance)}" to ForestColors.Mint
-                    budget.projectedEndBalance != null && budget.projectedEndBalance < 0.0 ->
-                        "Šiuo tempu ciklo pabaigoje trūks ${Formatters.formatEur(-budget.projectedEndBalance)}" to ForestColors.Coral
-                    else -> null
-                }
-                if (forecastLine != null) {
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = forecastLine.first,
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = forecastLine.second
-                    )
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        // Biudžeto juosta su vertikaliu dienos žymekliu (marker)
-        Canvas(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(16.dp)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        // Kairė: Švytinti emblema + „Čekiukas“
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            val barH = 6.dp.toPx()
-            val barTop = (size.height - barH) / 2f
-            val corner = CornerRadius(barH / 2f, barH / 2f)
-
-            // Fono juosta
-            drawRoundRect(
-                color = trackColor,
-                topLeft = Offset(0f, barTop),
-                size = Size(size.width, barH),
-                cornerRadius = corner
-            )
-
-            // Išlaidų užpildas
-            val fillW = (size.width * budget.spentFraction.coerceIn(0f, 1f))
-            if (fillW > 0f) {
-                drawRoundRect(
-                    color = barColor,
-                    topLeft = Offset(0f, barTop),
-                    size = Size(fillW.coerceAtLeast(barH), barH),
-                    cornerRadius = corner
-                )
-            }
-
-            // Vertikali punktyrinė / balta dienos žyma
-            val markerX = (size.width * elapsedFraction).coerceIn(2.dp.toPx(), size.width - 2.dp.toPx())
-            drawLine(
-                color = markerColor.copy(alpha = 0.92f),
-                start = Offset(markerX, 0f),
-                end = Offset(markerX, size.height),
-                strokeWidth = 2.dp.toPx(),
-                cap = StrokeCap.Round,
-                pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 4f), 0f)
+            CekiukasEmblem(size = 32.dp)
+            Text(
+                text = "Čekiukas",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = ForestColors.TextPrimary,
+                maxLines = 1
             )
         }
 
-        Spacer(modifier = Modifier.height(4.dp))
+        // Vidurys: Stiklinis mėnesio perjungiklis „‹ Gruodis 2026 ›“
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(20.dp))
+                .background(
+                    if (isDark) Color(0xCC0D1E17) else Color(0xEEFFFFFF)
+                )
+                .border(
+                    width = 1.dp,
+                    color = emerald.copy(alpha = if (isDark) 0.35f else 0.25f),
+                    shape = RoundedCornerShape(20.dp)
+                )
+                .pointerInput(swipeThresholdPx) {
+                    var totalDragX = 0f
+                    detectHorizontalDragGestures(
+                        onDragStart = { totalDragX = 0f },
+                        onHorizontalDrag = { _, drag -> totalDragX += drag },
+                        onDragEnd = {
+                            when {
+                                totalDragX > swipeThresholdPx -> currentPrev()
+                                totalDragX < -swipeThresholdPx -> currentNext()
+                            }
+                            totalDragX = 0f
+                        },
+                        onDragCancel = { totalDragX = 0f }
+                    )
+                }
+                .padding(horizontal = 2.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onPreviousPeriod),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                    contentDescription = "Ankstesnis mėnuo",
+                    tint = ForestColors.TextSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Text(
+                text = monthLabel,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = ForestColors.TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(onClick = onMonthClick)
+                    .padding(horizontal = 4.dp, vertical = 4.dp)
+            )
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onNextPeriod),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = "Kitas mėnuo",
+                    tint = ForestColors.TextSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+
+        // Dešinė: Pranešimų varpelis + Nustatymų krumpliaratis
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Box {
+                IconButton(
+                    onClick = onNotificationsClick,
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Notifications,
+                        contentDescription = "Pranešimai",
+                        tint = ForestColors.TextPrimary,
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+                if (notificationCount > 0) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 6.dp, end = 6.dp)
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(ForestColors.Emerald)
+                    )
+                }
+            }
+            IconButton(
+                onClick = onSettingsClick,
+                modifier = Modifier.size(36.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Settings,
+                    contentDescription = "Nustatymai",
+                    tint = ForestColors.TextPrimary,
+                    modifier = Modifier.size(21.dp)
+                )
+            }
+        }
+    }
+}
+
+// ---------- 2. Pagrindinė biudžeto kortelė („Liko šį mėnesį“) ----------
+
+@Composable
+private fun EmeraldBudgetHeroCard(
+    budget: BudgetSummary,
+    sparklinePoints: List<Float>,
+    onAddIncomeClick: () -> Unit
+) {
+    val isNegative = budget.remaining < 0.0
+    val emerald = ForestColors.Emerald
+    val mint = ForestColors.Mint
+    val isDark = ForestColors.IsDark
+
+    val remainingDisplay = Formatters.formatEur(budget.remaining)
+    val subtitleText = if (budget.available > 0.0) {
+        "Išleista ${Formatters.formatEur(budget.spent)} iš ${Formatters.formatEur(budget.available)} · " +
+            "${Formatters.formatEur(budget.perDay)}/d."
+    } else {
+        "Išleista ${Formatters.formatEur(budget.spent)} · ~${Formatters.formatEur(budget.perDay)}/d."
+    }
+
+    ForestCard(
+        cornerRadius = 20.dp,
+        glowBorder = true,
+        contentPadding = PaddingValues(18.dp)
+    ) {
+        // Viršutinė eilutė: švytintis taškelis + „Liko šį mėnesį“ | + Pajamos
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(
-                text = "Šiandien ($elapsedDays d. / $totalDays d.)",
-                style = MaterialTheme.typography.labelSmall,
-                color = ForestColors.TextSecondary
-            )
-            Text(
-                text = "Išleista ${(budget.spentFraction * 100f).roundToInt()} %",
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = barColor
-            )
-        }
-
-        if (!budget.hasAnyIncome) {
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = strings.addIncomeHint,
-                style = MaterialTheme.typography.bodySmall,
-                color = ForestColors.Amber,
-                modifier = Modifier.clickable(onClick = onAddIncomeClick)
-            )
-        }
-    }
-}
-
-// ---------- Dienų sąrašas ----------
-
-@Composable
-private fun DayGroupSection(
-    group: DayGroup,
-    today: LocalDate,
-    onReceiptClick: (Long) -> Unit,
-    onSwipeDeleteReceipt: (ReceiptWithItems) -> Unit,
-    onIncomeClick: (IncomeEntity) -> Unit
-) {
-    Column {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = Formatters.formatDayHeader(group.date, today),
-                style = MaterialTheme.typography.titleSmall,
-                color = ForestColors.TextPrimary,
-                modifier = Modifier.weight(1f)
-            )
-            val (sumText, sumColor) = if (group.expenseTotal > 0.0 || group.incomeTotal == 0.0) {
-                Formatters.formatEur(group.expenseTotal) to ForestColors.TextPrimary
-            } else {
-                "+${Formatters.formatEur(group.incomeTotal)}" to ForestColors.Mint
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .shadow(
+                            elevation = 8.dp,
+                            shape = CircleShape,
+                            ambientColor = if (isNegative) ForestColors.Coral else emerald,
+                            spotColor = if (isNegative) ForestColors.Coral else emerald
+                        )
+                        .clip(CircleShape)
+                        .background(if (isNegative) ForestColors.Coral else mint)
+                )
+                Text(
+                    text = "Liko šį mėnesį",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Medium,
+                    color = ForestColors.TextSecondary
+                )
             }
-            Text(
-                text = sumText,
-                style = MaterialTheme.typography.titleSmall,
-                color = sumColor
-            )
+
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(emerald.copy(alpha = if (isDark) 0.16f else 0.12f))
+                    .border(1.dp, emerald.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                    .clickable(onClick = onAddIncomeClick)
+                    .padding(horizontal = 9.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Add,
+                    contentDescription = null,
+                    tint = mint,
+                    modifier = Modifier.size(14.dp)
+                )
+                Text(
+                    text = "Pajamos",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = mint
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(6.dp))
 
-        ForestCard(contentPadding = PaddingValues(vertical = 4.dp)) {
-            group.entries.forEachIndexed { index, entry ->
-                if (index > 0) {
-                    HorizontalDivider(
-                        color = ForestColors.CardBorder,
-                        modifier = Modifier.padding(start = 68.dp)
-                    )
-                }
-                when (entry) {
-                    is TimelineEntry.Receipt -> {
-                        key(entry.data.receipt.id) {
-                            SwipeableReceiptRow(
-                                entry = entry,
-                                onClick = { onReceiptClick(entry.data.receipt.id) },
-                                onSwipeDelete = { onSwipeDeleteReceipt(entry.data) }
-                            )
-                        }
-                    }
-                    is TimelineEntry.Income -> IncomeRow(
-                        entry = entry,
-                        onClick = { onIncomeClick(entry.data) }
-                    )
-                }
-            }
+        // Didelis ryškus likučio skaičius
+        Text(
+            text = remainingDisplay,
+            style = MaterialTheme.typography.displaySmall.copy(
+                fontSize = if (remainingDisplay.length > 11) 30.sp else 36.sp,
+                letterSpacing = (-0.8).sp
+            ),
+            fontWeight = FontWeight.ExtraBold,
+            color = if (isNegative) ForestColors.Coral else ForestColors.TextPrimary,
+            maxLines = 1
+        )
+
+        Spacer(modifier = Modifier.height(4.dp))
+
+        // Subtitras
+        Text(
+            text = subtitleText,
+            style = MaterialTheme.typography.bodySmall,
+            color = ForestColors.TextSecondary
+        )
+
+        if (!budget.hasAnyIncome) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Pridėkite mėnesio pajamas, kad matytumėte tikslų likutį →",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = mint,
+                modifier = Modifier.clickable(onClick = onAddIncomeClick)
+            )
         }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // Sklandi šviečianti smaragdinė išlaidų tempo Bezier kreivė su šviesos taškeliais
+        BudgetPaceSparkline(
+            points = sparklinePoints,
+            lineColor = if (isNegative) ForestColors.Coral else mint,
+            glowColor = if (isNegative) ForestColors.Coral else emerald,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(68.dp)
+        )
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SwipeableReceiptRow(
-    entry: TimelineEntry.Receipt,
-    onClick: () -> Unit,
-    onSwipeDelete: () -> Unit
+private fun BudgetPaceSparkline(
+    points: List<Float>,
+    lineColor: Color,
+    glowColor: Color,
+    modifier: Modifier = Modifier
 ) {
-    val haptic = LocalHapticFeedback.current
-    val dismissState = rememberSwipeToDismissBoxState(
-        confirmValueChange = { target ->
-            if (target == SwipeToDismissBoxValue.EndToStart) {
-                onSwipeDelete()
-                true
-            } else {
-                false
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val padTop = 10.dp.toPx()
+        val padBottom = 6.dp.toPx()
+        val drawH = (h - padTop - padBottom).coerceAtLeast(8f)
+
+        val series = if (points.size >= 2) points else listOf(0.18f, 0.22f, 0.20f, 0.25f)
+        val maxVal = (series.maxOrNull() ?: 1f).coerceAtLeast(0.01f)
+        val minVal = (series.minOrNull() ?: 0f).coerceAtMost(maxVal * 0.9f)
+        val span = (maxVal - minVal).coerceAtLeast(0.01f)
+
+        val coords = series.mapIndexed { idx, value ->
+            val x = if (series.size == 1) w / 2f else (idx.toFloat() / (series.size - 1)) * w
+            val norm = ((value - minVal) / span).coerceIn(0f, 1f)
+            val y = padTop + drawH * (1f - norm * 0.85f - 0.07f)
+            Offset(x, y)
+        }
+
+        val strokePath = Path().apply {
+            moveTo(coords.first().x, coords.first().y)
+            for (i in 0 until coords.lastIndex) {
+                val p0 = coords[i]
+                val p1 = coords[i + 1]
+                val midX = (p0.x + p1.x) / 2f
+                cubicTo(midX, p0.y, midX, p1.y, p1.x, p1.y)
             }
         }
-    )
 
-    LaunchedEffect(dismissState.targetValue) {
-        if (dismissState.targetValue == SwipeToDismissBoxValue.EndToStart) {
-            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        val fillPath = Path().apply {
+            addPath(strokePath)
+            lineTo(coords.last().x, h)
+            lineTo(coords.first().x, h)
+            close()
+        }
+
+        // Švelnus gradiento užpildas po kreive
+        drawPath(
+            path = fillPath,
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    glowColor.copy(alpha = 0.34f),
+                    glowColor.copy(alpha = 0.09f),
+                    Color.Transparent
+                ),
+                startY = 0f,
+                endY = h
+            )
+        )
+
+        // Švytintis išorinis smaragdinis sluoksnis
+        drawPath(
+            path = strokePath,
+            color = glowColor.copy(alpha = 0.32f),
+            style = Stroke(width = 7.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+
+        // Ryški pagrindinė kreivė
+        drawPath(
+            path = strokePath,
+            brush = Brush.horizontalGradient(
+                colors = listOf(glowColor, lineColor, Color(0xFF6EE7B7))
+            ),
+            style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+
+        // Šviesos taškeliai (paskutiniame taške + 2 tarpiniuose akcentuose)
+        val dotIndices = buildSet {
+            add(coords.lastIndex)
+            if (coords.size >= 5) {
+                add(coords.size / 3)
+                add((coords.size * 2) / 3)
+            }
+        }
+        dotIndices.forEach { idx ->
+            val pt = coords[idx]
+            val isLast = idx == coords.lastIndex
+            drawCircle(
+                color = glowColor.copy(alpha = if (isLast) 0.42f else 0.26f),
+                radius = if (isLast) 8.dp.toPx() else 5.5.dp.toPx(),
+                center = pt
+            )
+            drawCircle(
+                color = lineColor,
+                radius = if (isLast) 4.dp.toPx() else 2.8.dp.toPx(),
+                center = pt
+            )
+            drawCircle(
+                color = Color.White,
+                radius = if (isLast) 1.8.dp.toPx() else 1.2.dp.toPx(),
+                center = pt
+            )
         }
     }
-
-    SwipeToDismissBox(
-        state = dismissState,
-        enableDismissFromStartToEnd = false,
-        enableDismissFromEndToStart = true,
-        backgroundContent = {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(ForestColors.Coral)
-                    .padding(horizontal = 20.dp),
-                contentAlignment = Alignment.CenterEnd
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Delete,
-                    contentDescription = "Ištrinti čekį",
-                    tint = Color.White,
-                    modifier = Modifier.size(24.dp)
-                )
-            }
-        },
-        content = {
-            Box(modifier = Modifier.background(ForestColors.Card)) {
-                ReceiptRow(entry = entry, onClick = onClick)
-            }
-        }
-    )
 }
 
+// ---------- 3. DI įžvalgų juosta (AI Assistant) ----------
+
 @Composable
-private fun ReceiptRow(entry: TimelineEntry.Receipt, onClick: () -> Unit) {
-    val receipt = entry.data.receipt
-    val items = entry.data.items
-    val itemsSummary = if (items.isEmpty()) {
-        entry.data.resolvePrimaryCategory()
-    } else {
-        val parts = items.take(3).map { item ->
-            val shortName = item.name.trim()
-            if (item.quantity != 1.0) {
-                "$shortName ×${Formatters.formatQuantity(item.quantity)}"
-            } else {
-                shortName
-            }
-        }
-        val joined = parts.joinToString(" · ")
-        if (items.size > 3) "$joined · +${items.size - 3}" else joined
-    }
+private fun AiInsightCapsule(
+    text: String,
+    onInsightClick: () -> Unit,
+    onMicClick: () -> Unit
+) {
+    val emerald = ForestColors.Emerald
+    val mint = ForestColors.Mint
+    val isDark = ForestColors.IsDark
+    val capsuleShape = RoundedCornerShape(18.dp)
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .clip(capsuleShape)
+            .background(
+                if (isDark) {
+                    Brush.horizontalGradient(
+                        colors = listOf(Color(0xD910251C), Color(0xCC0A1812))
+                    )
+                } else {
+                    Brush.horizontalGradient(
+                        colors = listOf(Color(0xF5FFFFFF), Color(0xF0EDF7F2))
+                    )
+                }
+            )
+            .border(
+                width = 1.dp,
+                brush = Brush.horizontalGradient(
+                    colors = listOf(
+                        emerald.copy(alpha = 0.50f),
+                        emerald.copy(alpha = 0.18f),
+                        emerald.copy(alpha = 0.42f)
+                    )
+                ),
+                shape = capsuleShape
+            )
+            .clickable(onClick = onInsightClick)
+            .padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        ReceiptStoreAvatar(
-            storeName = receipt.storeName,
-            primaryCategory = entry.data.resolvePrimaryCategory(),
-            isWithoutReceipt = receipt.isWithoutReceipt
+        Icon(
+            imageVector = Icons.Default.AutoAwesome,
+            contentDescription = null,
+            tint = mint,
+            modifier = Modifier.size(18.dp)
         )
-        Spacer(modifier = Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
+        Spacer(modifier = Modifier.width(10.dp))
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.Medium,
+            color = ForestColors.TextPrimary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(emerald.copy(alpha = if (isDark) 0.22f else 0.14f))
+                .border(1.dp, emerald.copy(alpha = 0.45f), CircleShape)
+                .clickable(onClick = onMicClick),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Default.Mic,
+                contentDescription = "Įvesti balsu",
+                tint = mint,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
+}
+
+// ---------- 4. Greiti veiksmai (3 plytelės vienoje eilutėje) ----------
+
+@Composable
+private fun QuickActionTilesRow(
+    onScanReceipt: () -> Unit,
+    onOpenUtilities: () -> Unit,
+    onOpenNoReceipt: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        QuickActionTile(
+            title = "Skenuoti čekį",
+            subtitle = "DI analizė",
+            icon = Icons.Default.PhotoCamera,
+            highlighted = true,
+            onClick = onScanReceipt,
+            modifier = Modifier.weight(1f)
+        )
+        QuickActionTile(
+            title = "Komunaliniai",
+            subtitle = "Sąskaitos, kuras",
+            icon = Icons.Default.Home,
+            highlighted = false,
+            onClick = onOpenUtilities,
+            modifier = Modifier.weight(1f)
+        )
+        QuickActionTile(
+            title = "Be čekio",
+            subtitle = "Grynieji, turgus",
+            icon = Icons.Default.Edit,
+            highlighted = false,
+            onClick = onOpenNoReceipt,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+@Composable
+private fun QuickActionTile(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    highlighted: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val shape = RoundedCornerShape(16.dp)
+    val emerald = ForestColors.Emerald
+    val mint = ForestColors.Mint
+    val isDark = ForestColors.IsDark
+
+    val bgBrush = if (highlighted) {
+        Brush.linearGradient(
+            colors = listOf(Color(0xFF10B981), Color(0xFF059669))
+        )
+    } else if (isDark) {
+        Brush.verticalGradient(
+            colors = listOf(Color(0xD910221A), Color(0xCC0A1611))
+        )
+    } else {
+        Brush.verticalGradient(
+            colors = listOf(Color(0xFAFFFFFF), Color(0xF0F3F9F6))
+        )
+    }
+
+    val borderBrush = if (highlighted) {
+        Brush.linearGradient(
+            colors = listOf(Color(0xFF6EE7B7), Color(0xFF10B981))
+        )
+    } else {
+        Brush.linearGradient(
+            colors = listOf(
+                emerald.copy(alpha = if (isDark) 0.40f else 0.28f),
+                emerald.copy(alpha = 0.14f)
+            )
+        )
+    }
+
+    val titleColor = if (highlighted) Color(0xFF03150E) else ForestColors.TextPrimary
+    val subtitleColor = if (highlighted) Color(0xFF052E1E) else ForestColors.TextSecondary
+    val iconContainerBg = if (highlighted) {
+        Color(0x2E03150E)
+    } else {
+        emerald.copy(alpha = if (isDark) 0.16f else 0.12f)
+    }
+    val iconTint = if (highlighted) Color(0xFF03150E) else mint
+
+    Column(
+        modifier = modifier
+            .height(108.dp)
+            .shadow(
+                elevation = if (highlighted) 12.dp else if (isDark) 6.dp else 3.dp,
+                shape = shape,
+                ambientColor = emerald.copy(alpha = if (highlighted) 0.65f else 0.25f),
+                spotColor = emerald.copy(alpha = if (highlighted) 0.65f else 0.25f)
+            )
+            .clip(shape)
+            .background(bgBrush)
+            .border(1.dp, borderBrush, shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(iconContainerBg),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = title,
+                tint = iconTint,
+                modifier = Modifier.size(19.dp)
+            )
+        }
+        Column {
             Text(
-                text = receipt.storeName,
-                style = MaterialTheme.typography.titleSmall,
-                color = ForestColors.TextPrimary,
+                text = title,
+                style = MaterialTheme.typography.titleSmall.copy(fontSize = 13.sp),
+                fontWeight = FontWeight.Bold,
+                color = titleColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = itemsSummary,
-                style = MaterialTheme.typography.bodySmall,
-                color = ForestColors.TextSecondary,
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                color = subtitleColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
-        Spacer(modifier = Modifier.width(10.dp))
-        Column(horizontalAlignment = Alignment.End) {
+    }
+}
+
+// ---------- 5. Paskutinių išlaidų stiklinė eilutė ----------
+
+@Composable
+private fun RecentExpenseGlassRow(
+    entry: TimelineEntry.Receipt,
+    today: LocalDate,
+    onClick: () -> Unit
+) {
+    val receipt = entry.data.receipt
+    val primaryCat = entry.data.resolvePrimaryCategory()
+    val subtitle = remember(entry, today) {
+        buildRecentExpenseSubtitle(entry, primaryCat, today)
+    }
+
+    ForestCard(
+        onClick = onClick,
+        cornerRadius = 16.dp,
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ReceiptStoreAvatar(
+                storeName = receipt.storeName,
+                primaryCategory = primaryCat,
+                isWithoutReceipt = receipt.isWithoutReceipt,
+                size = 40.dp
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = receipt.storeName,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = ForestColors.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ForestColors.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(modifier = Modifier.width(10.dp))
             Text(
-                text = Formatters.formatEur(receipt.totalAmount),
+                text = "-${Formatters.formatEur(receipt.totalAmount)}",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
                 color = ForestColors.TextPrimary
             )
-            Text(
-                text = Formatters.formatShortDate(entry.date),
-                style = MaterialTheme.typography.labelSmall,
-                color = ForestColors.TextSecondary
-            )
         }
     }
 }
 
-@Composable
-private fun IncomeRow(entry: TimelineEntry.Income, onClick: () -> Unit) {
-    val income = entry.data
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        StoreBadge(
-            name = income.title,
-            color = ForestColors.Mint,
-            overrideText = "+"
-        )
-        Spacer(modifier = Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = income.title,
-                style = MaterialTheme.typography.titleSmall,
-                color = ForestColors.TextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = "Pajamos",
-                style = MaterialTheme.typography.bodySmall,
-                color = ForestColors.TextSecondary
-            )
+private fun buildRecentExpenseSubtitle(
+    entry: TimelineEntry.Receipt,
+    primaryCategory: String,
+    today: LocalDate
+): String {
+    val receipt = entry.data.receipt
+    val firstItem = entry.data.items.firstOrNull()
+    val timeStr = runCatching {
+        Instant.ofEpochMilli(receipt.createdAt)
+            .atZone(ZoneId.systemDefault())
+            .toLocalTime()
+            .format(TIME_HH_MM)
+    }.getOrNull()
+
+    val dateTimeLabel = when (entry.date) {
+        today -> if (timeStr != null) "Šiandien $timeStr" else "Šiandien"
+        today.minusDays(1) -> if (timeStr != null) "Vakar $timeStr" else "Vakar"
+        else -> Formatters.formatShortDate(entry.date)
+    }
+
+    if (receipt.isWithoutReceipt && firstItem != null) {
+        val rawName = firstItem.name.trim()
+        if (rawName.contains("(D:") && rawName.contains("/ N:")) {
+            val kwhPrefix = rawName.substringBefore("(").trim()
+            return "2 zonos · $kwhPrefix"
         }
-        Spacer(modifier = Modifier.width(10.dp))
-        Column(horizontalAlignment = Alignment.End) {
-            Text(
-                text = "+${Formatters.formatEur(income.amount)}",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = ForestColors.Mint
-            )
-            Text(
-                text = Formatters.formatShortDate(entry.date),
-                style = MaterialTheme.typography.labelSmall,
-                color = ForestColors.TextSecondary
-            )
+        if (firstItem.packageSize != null && firstItem.packageSize > 0.0 && !firstItem.baseUnit.isNullOrBlank()) {
+            val qtyStr = "${Formatters.formatQuantity(firstItem.packageSize)} ${firstItem.baseUnit}"
+            return "$qtyStr · $dateTimeLabel"
+        }
+        if (rawName.isNotBlank() && !rawName.equals(receipt.storeName, ignoreCase = true)) {
+            return "$rawName · $dateTimeLabel"
         }
     }
+
+    return "$primaryCategory · $dateTimeLabel"
 }
 
-@Composable
-private fun LimitAlertBanner(alerts: List<CategoryLimitAlert>) {
-    val hasExceeded = alerts.any { it.isExceeded }
-    val accent = if (hasExceeded) ForestColors.Coral else ForestColors.Amber
-    val shape = RoundedCornerShape(16.dp)
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(accent.copy(alpha = 0.14f))
-            .border(1.dp, accent.copy(alpha = 0.45f), shape)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                imageVector = Icons.Default.WarningAmber,
-                contentDescription = null,
-                tint = accent,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = if (hasExceeded) "Viršytas mėnesio limitas" else "Artėja mėnesio limito riba",
-                style = MaterialTheme.typography.titleSmall,
-                color = accent
-            )
-        }
-        alerts.forEach { alert ->
-            val itemAccent = if (alert.isExceeded) ForestColors.Coral else ForestColors.Amber
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "${alert.categoryName} (${alert.percent} %)",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = ForestColors.TextPrimary
-                )
-                Text(
-                    text = "${Formatters.formatEur(alert.spent)} / ${Formatters.formatEur(alert.limit)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = itemAccent
-                )
-            }
-        }
-    }
-}
+// ---------- Pranešimų ir įspėjimų dialogas (viršutinis varpelis) ----------
 
 @Composable
-private fun PendingQueueBanner(
-    count: Int,
-    isProcessing: Boolean,
-    onAnalyzeAll: () -> Unit
-) {
-    val label = when {
-        count % 100 in 11..19 -> "Laukia analizės: $count čekių"
-        count % 10 == 1 -> "Laukia analizės: $count čekis"
-        count % 10 in 2..9 -> "Laukia analizės: $count čekiai"
-        else -> "Laukia analizės: $count čekių"
-    }
-    ForestCard(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = Icons.Default.ScheduleSend,
-                contentDescription = null,
-                tint = ForestColors.Amber,
-                modifier = Modifier.size(22.dp)
-            )
-            Spacer(modifier = Modifier.width(10.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.titleSmall,
-                color = ForestColors.TextPrimary,
-                modifier = Modifier.weight(1f)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Button(
-                onClick = onAnalyzeAll,
-                enabled = !isProcessing,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = ForestColors.Mint,
-                    contentColor = ForestColors.OnAccent
-                ),
-                shape = RoundedCornerShape(12.dp),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-            ) {
-                if (isProcessing) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(15.dp),
-                        strokeWidth = 2.dp,
-                        color = ForestColors.OnAccent
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                }
-                Text(
-                    text = if (isProcessing) "Analizuojama…" else "Analizuoti visus",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun DueRecurringBanner(
-    count: Int,
-    onOpen: () -> Unit,
+private fun NotificationsCenterDialog(
+    limitAlerts: List<CategoryLimitAlert>,
+    dueRecurringCount: Int,
+    pendingQueueCount: Int,
+    isProcessingQueue: Boolean,
+    showBackupReminder: Boolean,
+    onOpenRecurringConfirm: () -> Unit,
+    onAnalyzeQueue: () -> Unit,
+    onOpenSettings: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    ForestCard(
-        onClick = onOpen,
-        contentPadding = PaddingValues(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = Icons.Default.Repeat,
-                contentDescription = null,
-                tint = ForestColors.Mint,
-                modifier = Modifier.size(20.dp)
-            )
-            Spacer(modifier = Modifier.width(10.dp))
+    val hasAny = limitAlerts.isNotEmpty() || dueRecurringCount > 0 || pendingQueueCount > 0 || showBackupReminder
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = ForestColors.Card,
+        title = {
             Text(
-                text = "Patvirtinti šio mėnesio pastovias išlaidas ($count)",
-                style = MaterialTheme.typography.bodySmall,
-                fontWeight = FontWeight.SemiBold,
-                color = ForestColors.TextPrimary,
-                modifier = Modifier.weight(1f)
+                text = "Pranešimai ir priminimai",
+                fontWeight = FontWeight.Bold,
+                color = ForestColors.TextPrimary
             )
-            TextButton(
-                onClick = onOpen,
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text(
-                    text = "Atidaryti",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = ForestColors.Mint
-                )
+                if (!hasAny) {
+                    Text(
+                        text = "Naujų įspėjimų ar priminimų šiuo metu nėra. Biudžetas atrodo tvarkingai!",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = ForestColors.TextSecondary
+                    )
+                }
+
+                if (limitAlerts.isNotEmpty()) {
+                    limitAlerts.forEach { alert ->
+                        val accent = if (alert.isExceeded) ForestColors.Coral else ForestColors.Amber
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(accent.copy(alpha = 0.14f))
+                                .border(1.dp, accent.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                                .padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.WarningAmber,
+                                contentDescription = null,
+                                tint = accent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "${alert.categoryName} (${alert.percent} %)",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = ForestColors.TextPrimary
+                                )
+                                Text(
+                                    text = "${Formatters.formatEur(alert.spent)} / ${Formatters.formatEur(alert.limit)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = accent
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (dueRecurringCount > 0) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(ForestColors.Emerald.copy(alpha = 0.14f))
+                            .border(1.dp, ForestColors.Emerald.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                            .clickable(onClick = onOpenRecurringConfirm)
+                            .padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Repeat,
+                            contentDescription = null,
+                            tint = ForestColors.Mint,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Patvirtinti šio mėnesio pastovias išlaidas ($dueRecurringCount)",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = ForestColors.TextPrimary,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                if (pendingQueueCount > 0) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(ForestColors.Amber.copy(alpha = 0.14f))
+                            .border(1.dp, ForestColors.Amber.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                            .clickable(enabled = !isProcessingQueue, onClick = onAnalyzeQueue)
+                            .padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (isProcessingQueue) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = ForestColors.Amber
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.ScheduleSend,
+                                contentDescription = null,
+                                tint = ForestColors.Amber,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (isProcessingQueue) {
+                                "Analizuojami laukiantys čekiai…"
+                            } else {
+                                "Laukia DI analizės: $pendingQueueCount (paspauskite)"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = ForestColors.TextPrimary,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                if (showBackupReminder) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(ForestColors.Amber.copy(alpha = 0.12f))
+                            .border(1.dp, ForestColors.Amber.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                            .clickable(onClick = onOpenSettings)
+                            .padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.CloudUpload,
+                            contentDescription = null,
+                            tint = ForestColors.Amber,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Paskutinė atsarginė kopija daryta prieš 30+ d. – atidaryti nustatymus",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ForestColors.TextPrimary,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
             }
-            IconButton(onClick = onDismiss, modifier = Modifier.size(30.dp)) {
-                Icon(
-                    imageVector = Icons.Default.Close,
-                    contentDescription = "Uždaryti",
-                    tint = ForestColors.TextSecondary,
-                    modifier = Modifier.size(16.dp)
-                )
+        },
+        confirmButton = {
+            TextButton(onClick = onOpenSettings) {
+                Text("Nustatymai", color = ForestColors.Mint, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Uždaryti", color = ForestColors.TextSecondary)
             }
         }
-    }
+    )
 }
+
+// ---------- Pastovių išlaidų patvirtinimo dialogas ----------
 
 @Composable
 private fun RecurringExpensesConfirmDialog(
@@ -1223,12 +1406,12 @@ private fun RecurringExpensesConfirmDialog(
     onDismiss: () -> Unit
 ) {
     val selectedMap = remember(items) {
-        androidx.compose.runtime.mutableStateMapOf<Long, Boolean>().apply {
+        mutableStateMapOf<Long, Boolean>().apply {
             items.forEach { put(it.entry.id, true) }
         }
     }
     val amountTextMap = remember(items) {
-        androidx.compose.runtime.mutableStateMapOf<Long, String>().apply {
+        mutableStateMapOf<Long, String>().apply {
             items.forEach { put(it.entry.id, Formatters.formatPriceInput(it.amount)) }
         }
     }
@@ -1329,6 +1512,127 @@ private fun RecurringExpensesConfirmDialog(
     )
 }
 
+// ---------- Pagalbinės skaičiavimo funkcijos ----------
+
+private fun computeBudgetPaceSeries(
+    dayGroups: List<lt.cekiukas.app.ui.DayGroup>,
+    periodStart: LocalDate,
+    periodEnd: LocalDate,
+    today: LocalDate
+): List<Float> {
+    val spentByDate = dayGroups.associate { it.date to it.expenseTotal }
+    val endCap = when {
+        today.isBefore(periodStart) -> periodStart
+        today.isAfter(periodEnd) -> periodEnd
+        else -> today
+    }
+    val totalDays = (ChronoUnit.DAYS.between(periodStart, endCap).toInt() + 1).coerceIn(1, 31)
+    if (totalDays <= 1) {
+        val v = spentByDate[periodStart]?.toFloat() ?: 0f
+        return if (v > 0f) listOf(0f, v * 0.4f, v * 0.75f, v) else listOf(0.15f, 0.24f, 0.19f, 0.30f, 0.26f)
+    }
+
+    // Sukuriame ~8-12 tolygiai paskirstytų kaupiamųjų išlaidų taškų sklandžiai Bezier kreivei
+    val bucketCount = minOf(10, totalDays)
+    val cumulative = mutableListOf<Float>()
+    var running = 0.0
+    var cursorDay = 0
+    for (b in 0 until bucketCount) {
+        val targetDay = ((b + 1) * totalDays) / bucketCount
+        while (cursorDay < targetDay) {
+            val d = periodStart.plusDays(cursorDay.toLong())
+            running += spentByDate[d] ?: 0.0
+            cursorDay++
+        }
+        cumulative.add(running.toFloat())
+    }
+    return if (cumulative.all { it == 0f }) {
+        listOf(0.14f, 0.22f, 0.18f, 0.28f, 0.24f, 0.32f)
+    } else {
+        cumulative
+    }
+}
+
+private fun computeAiInsightText(
+    allReceipts: List<ReceiptWithItems>,
+    periodStart: LocalDate,
+    periodEnd: LocalDate
+): String {
+    if (allReceipts.isEmpty()) {
+        return "DI įžvalga: Nuskenuokite pirmą čekį – pateiksiu asmenines išlaidų įžvalgas"
+    }
+
+    val prevStart = periodStart.minusMonths(1)
+    val prevEnd = periodEnd.minusMonths(1)
+    val prevMonthAcc = LITHUANIAN_MONTHS_ACCUSATIVE[(prevStart.monthValue - 1).coerceIn(0, 11)]
+
+    val currentByCat = mutableMapOf<String, Double>()
+    val prevByCat = mutableMapOf<String, Double>()
+    var currentTotal = 0.0
+
+    allReceipts.forEach { rwi ->
+        val d = runCatching { LocalDate.parse(rwi.receipt.dateIso) }.getOrNull() ?: return@forEach
+        val inCurrent = !d.isBefore(periodStart) && !d.isAfter(periodEnd)
+        val inPrev = !d.isBefore(prevStart) && !d.isAfter(prevEnd)
+        if (!inCurrent && !inPrev) return@forEach
+
+        val cat = rwi.resolvePrimaryCategory()
+        if (inCurrent) {
+            currentByCat[cat] = (currentByCat[cat] ?: 0.0) + rwi.receipt.totalAmount
+            currentTotal += rwi.receipt.totalAmount
+        }
+        if (inPrev) {
+            prevByCat[cat] = (prevByCat[cat] ?: 0.0) + rwi.receipt.totalAmount
+        }
+    }
+
+    // Palyginame didžiausią kategoriją su praėjusiu mėnesiu
+    val topCurrent = currentByCat.maxByOrNull { it.value }
+    if (topCurrent != null) {
+        val catName = topCurrent.key
+        val currAmt = topCurrent.value
+        val prevAmt = prevByCat[catName] ?: 0.0
+        if (prevAmt > 5.0) {
+            val pct = (((currAmt - prevAmt) / prevAmt) * 100.0).roundToInt()
+            val catDative = when (catName) {
+                CategoryCatalog.MAISTAS -> "Maistui"
+                CategoryCatalog.BUSTAS_IR_KOMUNALINES -> "Komunaliniams"
+                CategoryCatalog.KURAS_IR_SILDYMAS -> "Kurui ir šildymui"
+                CategoryCatalog.DEGALAI -> "Degalams"
+                else -> "Kategorijai „$catName“"
+            }
+            return when {
+                pct <= -3 -> "DI įžvalga: $catDative ${abs(pct)} % mažiau nei $prevMonthAcc"
+                pct >= 3 -> "DI įžvalga: $catDative +$pct % daugiau nei $prevMonthAcc"
+                else -> "DI įžvalga: $catDative išlaidos stabilios kaip $prevMonthAcc"
+            }
+        }
+        if (currentTotal > 0.0) {
+            val share = ((currAmt / currentTotal) * 100.0).roundToInt()
+            return "DI įžvalga: Didžiausia mėnesio dalis – $catName ($share %)"
+        }
+    }
+
+    return "DI įžvalga: Išsaugota ${allReceipts.size} įrašų – palieskite pilnai analizei"
+}
+
+/**
+ * Iš lietuviškos balso frazės (pvz. „Kava 4,50 €“ arba „Turgus 18“) ištraukia sumą ir pastabą.
+ */
+private fun parseSpokenExpense(spoken: String): Pair<String, String> {
+    val amountRegex = Regex("""(\d+(?:[.,]\d{1,2})?)""")
+    val match = amountRegex.findAll(spoken).lastOrNull()
+    val amountStr = match?.groupValues?.getOrNull(1)?.replace('.', ',').orEmpty()
+    val cleanedNote = spoken
+        .replace(amountRegex, "")
+        .replace(Regex("""(?i)\b(eurai|eurų|eurus|euras|eur|€)\b"""), "")
+        .replace("€", "")
+        .replace(Regex("""\s+"""), " ")
+        .trim()
+        .replaceFirstChar { it.uppercase() }
+    return cleanedNote to amountStr
+}
+
 private fun computeDueRecurringExpenses(
     recurringEntries: List<RecurringEntryEntity>,
     allReceipts: List<ReceiptWithItems>,
@@ -1374,84 +1678,4 @@ private fun findDueDateInPeriod(
         if (!candidate2.isBefore(periodStart) && !candidate2.isAfter(periodEnd)) return candidate2
     }
     return periodStart
-}
-
-@Composable
-private fun BackupReminderBanner(
-    onBackupClick: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    ForestCard(contentPadding = PaddingValues(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = Icons.Default.CloudUpload,
-                contentDescription = null,
-                tint = ForestColors.Amber,
-                modifier = Modifier.size(20.dp)
-            )
-            Spacer(modifier = Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Paskutinė atsarginė kopija daryta prieš 30+ d.",
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.Medium,
-                    color = ForestColors.TextPrimary
-                )
-            }
-            TextButton(
-                onClick = onBackupClick,
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-            ) {
-                Text(
-                    text = "Padaryti kopiją",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = ForestColors.Mint
-                )
-            }
-            IconButton(onClick = onDismiss, modifier = Modifier.size(30.dp)) {
-                Icon(
-                    imageVector = Icons.Default.Close,
-                    contentDescription = "Uždaryti priminimą",
-                    tint = ForestColors.TextSecondary,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun EmptyTimelineCard(isSearching: Boolean) {
-    val strings = LocalAppStrings.current
-    ForestCard(contentPadding = PaddingValues(24.dp)) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Icon(
-                imageVector = if (isSearching) Icons.Default.SearchOff else Icons.AutoMirrored.Filled.ReceiptLong,
-                contentDescription = null,
-                tint = ForestColors.Mint,
-                modifier = Modifier.size(44.dp)
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                text = if (isSearching) strings.noSearchResultsTitle else strings.noEntriesTitle,
-                style = MaterialTheme.typography.titleMedium,
-                color = ForestColors.TextPrimary,
-                textAlign = TextAlign.Center
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = if (isSearching) strings.noSearchResultsSubtitle else strings.noEntriesSubtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = ForestColors.TextSecondary,
-                textAlign = TextAlign.Center
-            )
-        }
-    }
 }

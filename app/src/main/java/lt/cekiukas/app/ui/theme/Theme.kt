@@ -28,6 +28,7 @@ data class CekiukasPalette(
     val cardBorder: Color,
     val bottomBar: Color,
     val mint: Color,
+    val emerald: Color,
     val amber: Color,
     val amberDark: Color,
     val coral: Color,
@@ -37,34 +38,36 @@ data class CekiukasPalette(
     val isDark: Boolean
 )
 
-/** Tamsi „Dark Forest Green“ paletė. */
+/** Tamsi „Dark Forest Emerald Glassmorphism“ paletė (#060D0A + #10B981). */
 val DarkForestPalette = CekiukasPalette(
-    background = Color(0xFF0E120F),
-    card = Color(0xFF1A241E),
-    cardBorder = Color(0xFF26352C),
-    bottomBar = Color(0xFF16211B),
-    mint = Color(0xFF7BD8A8),
-    amber = Color(0xFFEBB44B),
-    amberDark = Color(0xFF4A3516),
-    coral = Color(0xFFE57373),
-    textPrimary = Color(0xFFE8EDE9),
-    textSecondary = Color(0xFF8F9E94),
-    onAccent = Color(0xFF0E120F),
+    background = Color(0xFF060D0A),
+    card = Color(0xCC0D1B15),
+    cardBorder = Color(0x4710B981),
+    bottomBar = Color(0xEB091510),
+    mint = Color(0xFF34D399),
+    emerald = Color(0xFF10B981),
+    amber = Color(0xFFF5B74F),
+    amberDark = Color(0xFF3B2C12),
+    coral = Color(0xFFF07178),
+    textPrimary = Color(0xFFF0FDF4),
+    textSecondary = Color(0xFF86A898),
+    onAccent = Color(0xFF04120C),
     isDark = true
 )
 
 /** Švari šviesi „Light Forest Green“ paletė. */
 val LightForestPalette = CekiukasPalette(
-    background = Color(0xFFF4F7F5),
-    card = Color(0xFFFFFFFF),
-    cardBorder = Color(0xFFDCE5DF),
-    bottomBar = Color(0xFFFFFFFF),
-    mint = Color(0xFF2E8B57),
+    background = Color(0xFFF2F7F4),
+    card = Color(0xF5FFFFFF),
+    cardBorder = Color(0x5510B981),
+    bottomBar = Color(0xF5FFFFFF),
+    mint = Color(0xFF059669),
+    emerald = Color(0xFF10B981),
     amber = Color(0xFFD4962A),
     amberDark = Color(0xFFF5E6C8),
     coral = Color(0xFFD64545),
-    textPrimary = Color(0xFF142219),
-    textSecondary = Color(0xFF52665A),
+    textPrimary = Color(0xFF0D1F16),
+    textSecondary = Color(0xFF4B6658),
     onAccent = Color(0xFFFFFFFF),
     isDark = false
 )
@@ -83,6 +86,8 @@ object ForestColors {
         @Composable @ReadOnlyComposable get() = LocalCekiukasColors.current.bottomBar
     val Mint: Color
         @Composable @ReadOnlyComposable get() = LocalCekiukasColors.current.mint
+    val Emerald: Color
+        @Composable @ReadOnlyComposable get() = LocalCekiukasColors.current.emerald
     val Amber: Color
         @Composable @ReadOnlyComposable get() = LocalCekiukasColors.current.amber
     val AmberDark: Color
@@ -95,6 +100,8 @@ object ForestColors {
         @Composable @ReadOnlyComposable get() = LocalCekiukasColors.current.textSecondary
     val OnAccent: Color
         @Composable @ReadOnlyComposable get() = LocalCekiukasColors.current.onAccent
+    val IsDark: Boolean
+        @Composable @ReadOnlyComposable get() = LocalCekiukasColors.current.isDark
 }
 
 private val ForestDarkScheme = darkColorScheme(
@@ -113,27 +120,27 @@ private val ForestDarkScheme = darkColorScheme(
     onTertiaryContainer = Color(0xFFFFDAD6),
     background = DarkForestPalette.background,
     onBackground = DarkForestPalette.textPrimary,
-    surface = DarkForestPalette.card,
+    surface = Color(0xFF0E1C16),
     onSurface = DarkForestPalette.textPrimary,
-    surfaceVariant = DarkForestPalette.cardBorder,
+    surfaceVariant = Color(0xFF162B22),
     onSurfaceVariant = DarkForestPalette.textSecondary,
-    surfaceTint = DarkForestPalette.mint,
+    surfaceTint = DarkForestPalette.emerald,
     inverseSurface = DarkForestPalette.textPrimary,
     inverseOnSurface = DarkForestPalette.background,
     error = DarkForestPalette.coral,
     onError = DarkForestPalette.onAccent,
     errorContainer = Color(0xFF4A2222),
     onErrorContainer = Color(0xFFFFDAD6),
-    outline = Color(0xFF3A4B40),
+    outline = Color(0xFF285241),
     outlineVariant = DarkForestPalette.cardBorder,
     scrim = Color.Black,
-    surfaceBright = Color(0xFF2C3A31),
+    surfaceBright = Color(0xFF1A3127),
     surfaceDim = DarkForestPalette.background,
-    surfaceContainerLowest = Color(0xFF0B0F0C),
-    surfaceContainerLow = Color(0xFF141B16),
-    surfaceContainer = DarkForestPalette.bottomBar,
-    surfaceContainerHigh = Color(0xFF1E2A23),
-    surfaceContainerHighest = DarkForestPalette.cardBorder
+    surfaceContainerLowest = Color(0xFF040907),
+    surfaceContainerLow = Color(0xFF0A1410),
+    surfaceContainer = Color(0xFF0D1A14),
+    surfaceContainerHigh = Color(0xFF13251D),
+    surfaceContainerHighest = Color(0xFF1B3328)
 )
 
 private val ForestLightScheme = lightColorScheme(

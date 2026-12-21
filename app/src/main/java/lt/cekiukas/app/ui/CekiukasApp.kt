@@ -6,13 +6,15 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
+import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.PieChart
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.PieChart
 import androidx.compose.material.icons.outlined.Storefront
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -37,12 +39,14 @@ import kotlinx.coroutines.launch
 import lt.cekiukas.app.ui.components.AnalyzingOverlay
 import lt.cekiukas.app.ui.components.AppUpdateDialog
 import lt.cekiukas.app.ui.components.BottomTab
-import lt.cekiukas.app.ui.components.ForestBottomBar
+import lt.cekiukas.app.ui.components.EmeraldAuroraBackground
+import lt.cekiukas.app.ui.components.EmeraldFloatingBottomBar
 import lt.cekiukas.app.ui.components.ScanErrorDialog
 import lt.cekiukas.app.ui.screens.HomeScreen
 import lt.cekiukas.app.ui.screens.MoneyScreen
 import lt.cekiukas.app.ui.screens.OnboardingScreen
 import lt.cekiukas.app.ui.screens.ReceiptDetailScreen
+import lt.cekiukas.app.ui.screens.ReceiptsScreen
 import lt.cekiukas.app.ui.screens.ReviewReceiptScreen
 import lt.cekiukas.app.ui.screens.ScanScreen
 import lt.cekiukas.app.ui.screens.SettingsScreen
@@ -53,6 +57,7 @@ import lt.cekiukas.app.ui.theme.LocalAppStrings
 
 private object Routes {
     const val HOME = "home"
+    const val RECEIPTS = "receipts"
     const val SHELF = "shelf"
     const val MONEY = "money"
     const val MORE = "more"
@@ -64,7 +69,7 @@ private object Routes {
     fun detail(receiptId: Long) = "detail/$receiptId"
 }
 
-private val topLevelRoutes = setOf(Routes.HOME, Routes.SHELF, Routes.MONEY, Routes.MORE)
+private val topLevelRoutes = setOf(Routes.HOME, Routes.RECEIPTS, Routes.SHELF, Routes.MONEY)
 
 @Composable
 fun CekiukasApp(
@@ -74,12 +79,17 @@ fun CekiukasApp(
 ) {
     val strings = LocalAppStrings.current
     var openExpenseWithoutReceiptSignal by remember { mutableIntStateOf(0) }
-    val bottomTabs = remember(strings) {
+    val bottomTabs = remember {
         listOf(
-            BottomTab(Routes.HOME, strings.tabHome, Icons.Outlined.Home, Icons.Filled.Home),
-            BottomTab(Routes.SHELF, strings.tabShelf, Icons.Outlined.Storefront, Icons.Filled.Storefront),
-            BottomTab(Routes.MONEY, strings.tabMoney, Icons.Outlined.PieChart, Icons.Filled.PieChart),
-            BottomTab(Routes.MORE, strings.tabMore, Icons.Filled.MoreHoriz, Icons.Filled.MoreHoriz)
+            BottomTab(Routes.HOME, "Namai", Icons.Outlined.Home, Icons.Filled.Home),
+            BottomTab(
+                Routes.RECEIPTS,
+                "Čekiai",
+                Icons.AutoMirrored.Outlined.ReceiptLong,
+                Icons.AutoMirrored.Filled.ReceiptLong
+            ),
+            BottomTab(Routes.SHELF, "Kainos", Icons.Outlined.Storefront, Icons.Filled.Storefront),
+            BottomTab(Routes.MONEY, "Analizė", Icons.Outlined.PieChart, Icons.Filled.PieChart)
         )
     }
 
@@ -170,22 +180,17 @@ fun CekiukasApp(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    EmeraldAuroraBackground(modifier = Modifier.fillMaxSize()) {
         Scaffold(
-            containerColor = ForestColors.Background,
+            containerColor = Color.Transparent,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             snackbarHost = { SnackbarHost(snackbarHostState) },
             bottomBar = {
                 if (showBottomBar) {
-                    ForestBottomBar(
+                    EmeraldFloatingBottomBar(
                         tabs = bottomTabs,
                         currentRoute = currentRoute,
-                        onTabSelected = ::navigateTopLevel,
-                        onCameraClick = {
-                            navController.navigate(Routes.SCAN) {
-                                launchSingleTop = true
-                            }
-                        }
+                        onTabSelected = ::navigateTopLevel
                     )
                 }
             }
@@ -206,7 +211,13 @@ fun CekiukasApp(
                         pendingReceipts = pendingReceipts,
                         isProcessingQueue = isProcessingQueue,
                         showBackupReminder = showBackupReminder,
-                        onOpenBackupSettings = { navigateTopLevel(Routes.MORE) },
+                        onOpenSettings = {
+                            navController.navigate(Routes.MORE) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onOpenAllReceipts = { navigateTopLevel(Routes.RECEIPTS) },
+                        onOpenAnalytics = { navigateTopLevel(Routes.MONEY) },
                         onProcessPendingQueue = {
                             viewModel.processPendingQueue { msg -> showToast(msg) }
                         },
@@ -219,7 +230,6 @@ fun CekiukasApp(
                         onNextPeriod = viewModel::nextHomePeriod,
                         onJumpToDate = { picked -> viewModel.jumpToDate(picked, switchOutOfAllRange = false) },
                         onReceiptClick = { id -> navController.navigate(Routes.detail(id)) },
-                        onDeleteReceipt = { id -> viewModel.deleteReceipt(id) },
                         onOpenCamera = {
                             navController.navigate(Routes.SCAN) {
                                 launchSingleTop = true
@@ -231,11 +241,6 @@ fun CekiukasApp(
                             }
                         },
                         openExpenseWithoutReceiptSignal = openExpenseWithoutReceiptSignal,
-                        onImageSelected = ::handleReceiptUri,
-                        onManualExpense = {
-                            viewModel.startManualDraft()
-                            navController.navigate(Routes.REVIEW)
-                        },
                         onAddExpenseWithoutReceipt = { title, amount, category, subcategory, dateIso, attachmentPath ->
                             viewModel.addExpenseWithoutReceipt(
                                 title = title,
@@ -248,6 +253,23 @@ fun CekiukasApp(
                                 showToast("Išlaida be čekio išsaugota")
                             }
                         },
+                        onAddIncome = { title, amount, dateIso ->
+                            viewModel.addIncome(title, amount, dateIso) {
+                                showToast("Pajamos išsaugotos")
+                            }
+                        }
+                    )
+                }
+
+                composable(Routes.RECEIPTS) {
+                    ReceiptsScreen(
+                        state = homeState,
+                        allReceipts = allReceipts,
+                        onPreviousPeriod = viewModel::previousHomePeriod,
+                        onNextPeriod = viewModel::nextHomePeriod,
+                        onJumpToDate = { picked -> viewModel.jumpToDate(picked, switchOutOfAllRange = false) },
+                        onReceiptClick = { id -> navController.navigate(Routes.detail(id)) },
+                        onDeleteReceipt = { id -> viewModel.deleteReceipt(id) },
                         onAddIncome = { title, amount, dateIso ->
                             viewModel.addIncome(title, amount, dateIso) {
                                 showToast("Pajamos išsaugotos")
@@ -441,7 +463,8 @@ fun CekiukasApp(
                         updateStatusMessage = updateState.statusMessage,
                         onCheckForUpdates = {
                             viewModel.checkForAppUpdate(silent = false) { msg -> showToast(msg) }
-                        }
+                        },
+                        onBack = { navController.popBackStack() }
                     )
                 }
 
@@ -463,7 +486,9 @@ fun CekiukasApp(
                         },
                         onOpenSettings = {
                             navController.popBackStack()
-                            navigateTopLevel(Routes.MORE)
+                            navController.navigate(Routes.MORE) {
+                                launchSingleTop = true
+                            }
                         },
                         onBack = { navController.popBackStack() }
                     )
@@ -615,7 +640,9 @@ fun CekiukasApp(
                     if (currentRoute == Routes.SCAN) {
                         navController.popBackStack()
                     }
-                    navigateTopLevel(Routes.MORE)
+                    navController.navigate(Routes.MORE) {
+                        launchSingleTop = true
+                    }
                 },
                 onManualEntry = {
                     viewModel.clearScanError()

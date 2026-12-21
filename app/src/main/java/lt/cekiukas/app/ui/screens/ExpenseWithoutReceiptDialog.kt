@@ -93,6 +93,8 @@ fun ExpenseWithoutReceiptDialog(
     categoryTree: List<CategoryNode> = emptyList(),
     defaultCategory: String? = null,
     defaultSubcategory: String? = null,
+    initialAmountText: String = "",
+    initialNoteText: String = "",
     onDismiss: () -> Unit,
     onSave: (
         title: String,
@@ -151,8 +153,8 @@ fun ExpenseWithoutReceiptDialog(
         matchedSub ?: subs.firstOrNull() ?: "Kita"
     }
 
-    var amountText by remember { mutableStateOf("") }
-    var noteText by remember { mutableStateOf("") }
+    var amountText by remember(initialAmountText) { mutableStateOf(initialAmountText) }
+    var noteText by remember(initialNoteText) { mutableStateOf(initialNoteText) }
     var quantityUnitText by remember { mutableStateOf("") }
 
     var category by remember(initialCategory) { mutableStateOf(initialCategory) }
