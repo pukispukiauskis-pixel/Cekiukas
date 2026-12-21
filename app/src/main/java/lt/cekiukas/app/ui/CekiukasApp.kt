@@ -199,6 +199,9 @@ fun CekiukasApp(
                     HomeScreen(
                         state = homeState,
                         allReceipts = allReceipts,
+                        categoryTree = categoryTree,
+                        defaultNoReceiptCategory = settings.lastNoReceiptCategory,
+                        defaultNoReceiptSubcategory = settings.lastNoReceiptSubcategory,
                         recurringEntries = recurringEntries,
                         pendingReceipts = pendingReceipts,
                         isProcessingQueue = isProcessingQueue,

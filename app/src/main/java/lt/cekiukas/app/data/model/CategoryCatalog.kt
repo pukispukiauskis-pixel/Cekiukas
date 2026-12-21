@@ -72,6 +72,11 @@ object CategoryCatalog {
     const val AUTOMOBILIS = "Automobilis"
     const val BUSTAS_IR_KOMUNALINES = "Būstas ir komunalinės"
     const val KURAS_IR_SILDYMAS = "Kuras / Šildymas"
+    const val KAVINES_RESTORANAI = "Kavinės, restoranai, barai"
+    const val APGYVENDINIMAS_IR_KELIONES = "Apgyvendinimas ir kelionės"
+    const val TURGUS_UKININKAI = "Turgus / Ūkininkai"
+    const val PASLAUGOS_IR_MEISTRAI = "Paslaugos ir meistrai"
+    const val PRENUMERATOS_IR_RYSYS = "Prenumeratos ir ryšys"
     const val PRENUMERATOS = "Prenumeratos"
     const val SVEIKATA = "Sveikata"
     const val TRANSPORTAS = "Transportas"
@@ -239,6 +244,64 @@ object CategoryCatalog {
             )
         ),
         CategorySeed(
+            name = KAVINES_RESTORANAI,
+            iconKey = "restaurant",
+            colorHex = 0xFFFF7043,
+            subcategories = listOf(
+                "Kavinė",
+                "Restoranas",
+                "Baras",
+                "Greitas maistas",
+                "Kita (kavinės)"
+            )
+        ),
+        CategorySeed(
+            name = APGYVENDINIMAS_IR_KELIONES,
+            iconKey = "flight",
+            colorHex = 0xFF5C9CE6,
+            subcategories = listOf(
+                "Viešbutis ir nakvynė",
+                "Bilietai",
+                "Kelionės išlaidos",
+                "Kita (kelionės)"
+            )
+        ),
+        CategorySeed(
+            name = TURGUS_UKININKAI,
+            iconKey = "local_florist",
+            colorHex = 0xFF66BB6A,
+            subcategories = listOf(
+                "Daržovės ir vaisiai",
+                "Mėsa ir žuvis",
+                "Pieno produktai",
+                "Medus ir uogos",
+                "Kita (turgus)"
+            )
+        ),
+        CategorySeed(
+            name = PASLAUGOS_IR_MEISTRAI,
+            iconKey = "build",
+            colorHex = 0xFF78909C,
+            subcategories = listOf(
+                "Kirpykla ir grožis",
+                "Remontas ir meistrai",
+                "Valymas ir priežiūra",
+                "Kitos paslaugos"
+            )
+        ),
+        CategorySeed(
+            name = PRENUMERATOS_IR_RYSYS,
+            iconKey = "subscriptions",
+            colorHex = 0xFFE91E63,
+            subcategories = listOf(
+                "Telefonas ir ryšys",
+                "Srautinės paslaugos",
+                "Programėlės ir debesija",
+                "Narystės",
+                "Kita (prenumeratos)"
+            )
+        ),
+        CategorySeed(
             name = PRENUMERATOS,
             iconKey = "subscriptions",
             colorHex = 0xFFE91E63,
@@ -393,10 +456,15 @@ object CategoryCatalog {
             lower.contains("degal") || lower.contains("kur") -> DEGALAI
             lower.contains("automobil") -> AUTOMOBILIS
             lower.contains("būst") || lower.contains("bust") || lower.contains("komunal") || lower.contains("elektr") || lower.contains("atliek") || lower.contains("bendrij") -> BUSTAS_IR_KOMUNALINES
+            lower.contains("kavin") || lower.contains("restoran") || lower.contains("bar") -> KAVINES_RESTORANAI
+            lower.contains("apgyvend") || lower.contains("kelion") || lower.contains("viešbut") || lower.contains("viesbut") -> APGYVENDINIMAS_IR_KELIONES
+            lower.contains("turg") || lower.contains("ūkinink") || lower.contains("ukinink") -> TURGUS_UKININKAI
+            lower.contains("paslaug") || lower.contains("meistr") || lower.contains("kirpykl") -> PASLAUGOS_IR_MEISTRAI
+            lower.contains("ryš") || lower.contains("rys") -> PRENUMERATOS_IR_RYSYS
             lower.contains("prenumer") -> PRENUMERATOS
             lower.contains("sveik") || lower.contains("vaist") || lower.contains("medic") -> SVEIKATA
             lower.contains("transport") -> TRANSPORTAS
-            lower.contains("pramog") || lower.contains("kinas") || lower.contains("kavin") || lower.contains("restoran") -> PRAMOGOS
+            lower.contains("pramog") || lower.contains("kinas") -> PRAMOGOS
             else -> KITA
         }
         return liveCategories.firstOrNull { it.name.equals(legacyMapped, ignoreCase = true) }?.name ?: KITA

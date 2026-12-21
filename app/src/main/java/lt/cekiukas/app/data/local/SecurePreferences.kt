@@ -78,7 +78,9 @@ data class AppSettings(
     val hasCompletedOnboarding: Boolean = false,
     val lastBackupTimestamp: Long = 0L,
     val notificationsEnabled: Boolean = false,
-    val electricityTariffZones: Int = 1
+    val electricityTariffZones: Int = 1,
+    val lastNoReceiptCategory: String? = null,
+    val lastNoReceiptSubcategory: String? = null
 )
 
 class SecurePreferences(context: Context) {
@@ -326,6 +328,26 @@ class SecurePreferences(context: Context) {
         _settingsFlow.value = _settingsFlow.value.copy(electricityTariffZones = cleaned)
     }
 
+    fun saveLastNoReceiptCategory(category: String, subcategory: String) {
+        val cleanedCat = category.trim()
+        val cleanedSub = subcategory.trim()
+        if (cleanedCat.isBlank()) return
+        // Neišsaugome komunalinių / kuro kaip numatytosios „Išlaida be čekio“ kategorijos
+        if (cleanedCat.equals(CategoryCatalog.BUSTAS_IR_KOMUNALINES, ignoreCase = true) ||
+            cleanedCat.equals(CategoryCatalog.KURAS_IR_SILDYMAS, ignoreCase = true)
+        ) {
+            return
+        }
+        prefs.edit()
+            .putString(KEY_LAST_NO_RECEIPT_CATEGORY, cleanedCat)
+            .putString(KEY_LAST_NO_RECEIPT_SUBCATEGORY, cleanedSub)
+            .apply()
+        _settingsFlow.value = _settingsFlow.value.copy(
+            lastNoReceiptCategory = cleanedCat,
+            lastNoReceiptSubcategory = cleanedSub.ifBlank { null }
+        )
+    }
+
     fun getLastBudget85NotifiedPeriod(): String =
         prefs.getString(KEY_LAST_BUDGET_85_NOTIFIED_PERIOD, "").orEmpty()
 
@@ -379,7 +401,9 @@ class SecurePreferences(context: Context) {
             hasCompletedOnboarding = onboardingDone,
             lastBackupTimestamp = lastBackupTs,
             notificationsEnabled = prefs.getBoolean(KEY_LOCAL_NOTIFICATIONS_ENABLED, false),
-            electricityTariffZones = if (prefs.getInt(KEY_ELECTRICITY_TARIFF_ZONES, 1) == 2) 2 else 1
+            electricityTariffZones = if (prefs.getInt(KEY_ELECTRICITY_TARIFF_ZONES, 1) == 2) 2 else 1,
+            lastNoReceiptCategory = prefs.getString(KEY_LAST_NO_RECEIPT_CATEGORY, null)?.takeIf { it.isNotBlank() },
+            lastNoReceiptSubcategory = prefs.getString(KEY_LAST_NO_RECEIPT_SUBCATEGORY, null)?.takeIf { it.isNotBlank() }
         )
     }
 
@@ -400,6 +424,8 @@ class SecurePreferences(context: Context) {
         private const val KEY_LAST_BACKUP_TS = "last_backup_timestamp"
         private const val KEY_LOCAL_NOTIFICATIONS_ENABLED = "local_notifications_enabled"
         private const val KEY_ELECTRICITY_TARIFF_ZONES = "electricity_tariff_zones"
+        private const val KEY_LAST_NO_RECEIPT_CATEGORY = "last_no_receipt_category"
+        private const val KEY_LAST_NO_RECEIPT_SUBCATEGORY = "last_no_receipt_subcategory"
         private const val KEY_LAST_BUDGET_85_NOTIFIED_PERIOD = "last_budget_85_notified_period"
         private const val KEY_PERIOD_START_DAY = "budget_period_start_day"
         private const val KEY_SHOW_BASKET = "show_basket_composition"

@@ -1267,6 +1267,7 @@ class CekiukasViewModel(
                 subcategory = normalizedSub
             )
             repository.saveReceipt(receiptEntity, listOf(itemEntity))
+            securePreferences.saveLastNoReceiptCategory(normalizedCat, normalizedSub)
 
             val parsedDate = runCatching { LocalDate.parse(cleanedDateIso) }.getOrElse { LocalDate.now() }
             val startDay = securePreferences.getPeriodStartDay()

@@ -10,8 +10,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -41,8 +39,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -73,7 +69,9 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
+import lt.cekiukas.app.data.local.CategoryNode
 import lt.cekiukas.app.data.model.CategoryCatalog
+import lt.cekiukas.app.data.model.CategoryDefinition
 import lt.cekiukas.app.ui.components.ForestCard
 import lt.cekiukas.app.ui.components.ForestDateField
 import lt.cekiukas.app.ui.components.ForestDatePickerDialog
@@ -84,36 +82,17 @@ import lt.cekiukas.app.util.Formatters
 import java.io.File
 import java.time.LocalDate
 
-private data class QuickExpensePreset(
-    val label: String,
-    val category: String,
-    val subcategory: String,
-    val unitPlaceholder: String
-)
-
-private val QUICK_EXPENSE_PRESETS = listOf(
-    QuickExpensePreset("Vanduo", CategoryCatalog.BUSTAS_IR_KOMUNALINES, "Vanduo", "pvz., 5 m³"),
-    QuickExpensePreset("Dujos", CategoryCatalog.BUSTAS_IR_KOMUNALINES, "Dujos", "pvz., 45 m³"),
-    QuickExpensePreset("Elektra", CategoryCatalog.BUSTAS_IR_KOMUNALINES, "Elektra", "pvz., 120 kWh"),
-    QuickExpensePreset("Malkos", CategoryCatalog.BUSTAS_IR_KOMUNALINES, "Malkos", "pvz., 2 m³"),
-    QuickExpensePreset("Durpės", CategoryCatalog.BUSTAS_IR_KOMUNALINES, "Durpės", "pvz., 1 t"),
-    QuickExpensePreset("Anglis", CategoryCatalog.BUSTAS_IR_KOMUNALINES, "Anglis", "pvz., 500 kg"),
-    QuickExpensePreset("Telefonas", CategoryCatalog.BUSTAS_IR_KOMUNALINES, "Telefonas", "pvz., 1 mėn."),
-    QuickExpensePreset("Kavinės", CategoryCatalog.PRAMOGOS, "Kavinės ir restoranai", "pvz., pietūs")
-)
-
-private val EXTRA_UTILITY_SUBCATEGORIES = listOf(
-    "Elektra", "Šildymas", "Vanduo", "Dujos", "Malkos", "Durpės", "Anglis", "Telefonas"
-)
-
 /**
- * Dialogas „Išlaida be čekio“ (komunalinės paslaugos, šildymo kuras, telefonas, kavinės ir kt.)
- * su greitais pasirinkimais, kategorijų/subkategorijų pasirinkimu, „Šiandien“/„Vakar“ data
+ * Dialogas „Išlaida be čekio“ (kavinės, turgus, paslaugos, kelionės ir kitos ne komunalinės išlaidos)
+ * su dinamiškai užkraunamomis kategorijomis bei subkategorijomis, „Šiandien“/„Vakar“ data
  * ir pasirenkama JPEG nuotrauka.
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ExpenseWithoutReceiptDialog(
+    categoryTree: List<CategoryNode> = emptyList(),
+    defaultCategory: String? = null,
+    defaultSubcategory: String? = null,
     onDismiss: () -> Unit,
     onSave: (
         title: String,
@@ -128,14 +107,56 @@ fun ExpenseWithoutReceiptDialog(
     val strings = LocalAppStrings.current
     val coroutineScope = rememberCoroutineScope()
 
+    val availableCategories: List<CategoryDefinition> = remember(categoryTree) {
+        if (categoryTree.isNotEmpty()) {
+            categoryTree.map { node ->
+                val subs = node.subcategories.map { it.name }.ifEmpty { listOf("Kita") }
+                CategoryDefinition(
+                    name = node.category.name,
+                    iconKey = node.category.iconKey,
+                    colorHex = node.category.colorHex,
+                    icon = CategoryCatalog.iconForKey(node.category.iconKey),
+                    subcategories = subs
+                )
+            }
+        } else {
+            CategoryCatalog.categories
+        }
+    }
+
+    val initialCategory = remember(availableCategories, defaultCategory) {
+        val candidate = defaultCategory?.trim()?.takeIf {
+            it.isNotBlank() &&
+                !it.equals(CategoryCatalog.BUSTAS_IR_KOMUNALINES, ignoreCase = true) &&
+                !it.equals(CategoryCatalog.KURAS_IR_SILDYMAS, ignoreCase = true)
+        }
+        val matchedCandidate = candidate?.let { c ->
+            availableCategories.firstOrNull { it.name.equals(c, ignoreCase = true) }?.name
+        }
+        matchedCandidate
+            ?: availableCategories.firstOrNull {
+                it.name.equals(CategoryCatalog.KAVINES_RESTORANAI, ignoreCase = true)
+            }?.name
+            ?: CategoryCatalog.KAVINES_RESTORANAI
+    }
+
+    val initialSubcategory = remember(availableCategories, initialCategory, defaultSubcategory) {
+        val subs = availableCategories
+            .firstOrNull { it.name.equals(initialCategory, ignoreCase = true) }
+            ?.subcategories
+            ?: CategoryCatalog.subcategoriesFor(initialCategory)
+        val matchedSub = defaultSubcategory?.trim()?.takeIf { it.isNotBlank() }?.let { s ->
+            subs.firstOrNull { it.equals(s, ignoreCase = true) }
+        }
+        matchedSub ?: subs.firstOrNull() ?: "Kita"
+    }
+
     var amountText by remember { mutableStateOf("") }
     var noteText by remember { mutableStateOf("") }
     var quantityUnitText by remember { mutableStateOf("") }
-    var selectedPresetLabel by remember { mutableStateOf<String?>(null) }
-    var unitHint by remember { mutableStateOf("pvz., 2 m³ arba 120 kWh") }
 
-    var category by remember { mutableStateOf(CategoryCatalog.BUSTAS_IR_KOMUNALINES) }
-    var subcategory by remember { mutableStateOf("Elektra") }
+    var category by remember(initialCategory) { mutableStateOf(initialCategory) }
+    var subcategory by remember(initialSubcategory) { mutableStateOf(initialSubcategory) }
     var catExpanded by remember { mutableStateOf(false) }
     var subExpanded by remember { mutableStateOf(false) }
 
@@ -150,13 +171,12 @@ fun ExpenseWithoutReceiptDialog(
     var showPhotoSourceChooser by remember { mutableStateOf(false) }
     var pendingCameraFile by remember { mutableStateOf<File?>(null) }
 
-    val availableSubcategories = remember(category) {
-        val base = CategoryCatalog.subcategoriesFor(category)
-        if (category.equals(CategoryCatalog.BUSTAS_IR_KOMUNALINES, ignoreCase = true)) {
-            (EXTRA_UTILITY_SUBCATEGORIES + base).distinct()
-        } else {
-            base
-        }
+    val availableSubcategories = remember(category, availableCategories) {
+        availableCategories
+            .firstOrNull { it.name.equals(category, ignoreCase = true) }
+            ?.subcategories
+            ?.ifEmpty { listOf("Kita") }
+            ?: CategoryCatalog.subcategoriesFor(category)
     }
 
     fun cleanupAttachmentFile(path: String?) {
@@ -247,7 +267,7 @@ fun ExpenseWithoutReceiptDialog(
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .imePadding()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp),
             contentAlignment = Alignment.Center
         ) {
             ForestCard(
@@ -287,46 +307,7 @@ fun ExpenseWithoutReceiptDialog(
                         }
                     }
 
-                    // Greiti pasirinkimai (chips)
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = "Greiti pasirinkimai",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = ForestColors.TextSecondary
-                        )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            QUICK_EXPENSE_PRESETS.forEach { preset ->
-                                val isSelected = selectedPresetLabel == preset.label
-                                FilterChip(
-                                    selected = isSelected,
-                                    onClick = {
-                                        selectedPresetLabel = preset.label
-                                        category = preset.category
-                                        subcategory = preset.subcategory
-                                        unitHint = preset.unitPlaceholder
-                                        if (noteText.isBlank() || QUICK_EXPENSE_PRESETS.any { it.label == noteText.trim() }) {
-                                            noteText = preset.label
-                                        }
-                                    },
-                                    label = {
-                                        Text(
-                                            text = preset.label,
-                                            style = MaterialTheme.typography.labelMedium
-                                        )
-                                    },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = ForestColors.Mint,
-                                        selectedLabelColor = ForestColors.OnAccent
-                                    )
-                                )
-                            }
-                        }
-                    }
-
-                    // Suma, €
+                    // Suma, € (langas prasideda tiesiai nuo sumos laukelio)
                     OutlinedTextField(
                         value = amountText,
                         onValueChange = { amountText = it },
@@ -347,7 +328,7 @@ fun ExpenseWithoutReceiptDialog(
                             value = noteText,
                             onValueChange = { noteText = it },
                             label = { Text("Pastaba") },
-                            placeholder = { Text("pvz., Elektra, Malkos") },
+                            placeholder = { Text("pvz., Kava, Turgus, Kirpykla") },
                             singleLine = true,
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.weight(1.15f)
@@ -356,14 +337,14 @@ fun ExpenseWithoutReceiptDialog(
                             value = quantityUnitText,
                             onValueChange = { quantityUnitText = it },
                             label = { Text("Kiekis / vnt.") },
-                            placeholder = { Text(unitHint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            placeholder = { Text("pvz., 2 vnt.", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             singleLine = true,
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.weight(0.85f)
                         )
                     }
 
-                    // Kategorija
+                    // Kategorija (dinamiškai iš Room DB)
                     ExposedDropdownMenuBox(
                         expanded = catExpanded,
                         onExpandedChange = { catExpanded = !catExpanded }
@@ -383,7 +364,7 @@ fun ExpenseWithoutReceiptDialog(
                             expanded = catExpanded,
                             onDismissRequest = { catExpanded = false }
                         ) {
-                            CategoryCatalog.categories.forEach { catDef ->
+                            availableCategories.forEach { catDef ->
                                 DropdownMenuItem(
                                     text = { Text(catDef.name) },
                                     leadingIcon = {
@@ -396,11 +377,7 @@ fun ExpenseWithoutReceiptDialog(
                                     },
                                     onClick = {
                                         category = catDef.name
-                                        val subs = if (catDef.name.equals(CategoryCatalog.BUSTAS_IR_KOMUNALINES, ignoreCase = true)) {
-                                            (EXTRA_UTILITY_SUBCATEGORIES + CategoryCatalog.subcategoriesFor(catDef.name)).distinct()
-                                        } else {
-                                            CategoryCatalog.subcategoriesFor(catDef.name)
-                                        }
+                                        val subs = catDef.subcategories.ifEmpty { listOf("Kita") }
                                         if (subcategory !in subs) {
                                             subcategory = subs.first()
                                         }
@@ -411,7 +388,7 @@ fun ExpenseWithoutReceiptDialog(
                         }
                     }
 
-                    // Subkategorija
+                    // Subkategorija (dinamiškai iš Room DB)
                     ExposedDropdownMenuBox(
                         expanded = subExpanded,
                         onExpandedChange = { subExpanded = !subExpanded }
@@ -486,7 +463,7 @@ fun ExpenseWithoutReceiptDialog(
                         }
                     }
 
-                    // Pasirenkama JPEG nuotrauka (pvz., skaitiklio ar sąskaitos nuotrauka)
+                    // Pasirenkama JPEG nuotrauka
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         val attachedFile = attachmentPath?.let { File(it) }?.takeIf { it.exists() }
                         if (attachedFile != null) {
@@ -578,7 +555,9 @@ fun ExpenseWithoutReceiptDialog(
 
                     // Veiksmų mygtukai: Atšaukti / Išsaugoti
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         OutlinedButton(
@@ -604,11 +583,12 @@ fun ExpenseWithoutReceiptDialog(
                                 } else {
                                     baseTitle
                                 }
+                                val normalizedCat = CategoryCatalog.normalizeCategory(category)
                                 onSave(
                                     finalTitle,
                                     parsedAmount,
-                                    CategoryCatalog.normalizeCategory(category),
-                                    subcategory.trim().ifBlank { CategoryCatalog.defaultSubcategoryFor(category) },
+                                    normalizedCat,
+                                    subcategory.trim().ifBlank { CategoryCatalog.defaultSubcategoryFor(normalizedCat) },
                                     selectedDate.toString(),
                                     attachmentPath
                                 )

@@ -103,6 +103,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import lt.cekiukas.app.data.local.CategoryNode
 import lt.cekiukas.app.data.local.IncomeEntity
 import lt.cekiukas.app.data.local.PendingReceiptEntity
 import lt.cekiukas.app.data.local.ReceiptWithItems
@@ -134,6 +135,9 @@ data class RecurringConfirmItem(
 fun HomeScreen(
     state: HomeUiState,
     allReceipts: List<ReceiptWithItems>,
+    categoryTree: List<CategoryNode> = emptyList(),
+    defaultNoReceiptCategory: String? = null,
+    defaultNoReceiptSubcategory: String? = null,
     recurringEntries: List<RecurringEntryEntity> = emptyList(),
     pendingReceipts: List<PendingReceiptEntity>,
     isProcessingQueue: Boolean,
@@ -532,6 +536,9 @@ fun HomeScreen(
 
     if (showExpenseWithoutReceiptDialog) {
         ExpenseWithoutReceiptDialog(
+            categoryTree = categoryTree,
+            defaultCategory = defaultNoReceiptCategory,
+            defaultSubcategory = defaultNoReceiptSubcategory,
             onDismiss = { showExpenseWithoutReceiptDialog = false },
             onSave = { title, amount, category, subcategory, dateIso, attachmentPath ->
                 onAddExpenseWithoutReceipt(title, amount, category, subcategory, dateIso, attachmentPath)
