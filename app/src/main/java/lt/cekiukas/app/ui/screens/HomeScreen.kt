@@ -6,6 +6,15 @@ import android.net.Uri
 import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -17,9 +26,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -79,6 +91,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -88,6 +101,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import lt.cekiukas.app.data.local.CategoryNode
 import lt.cekiukas.app.data.local.PendingReceiptEntity
@@ -98,10 +112,11 @@ import lt.cekiukas.app.ui.BudgetSummary
 import lt.cekiukas.app.ui.CategoryLimitAlert
 import lt.cekiukas.app.ui.HomeUiState
 import lt.cekiukas.app.ui.TimelineEntry
+import lt.cekiukas.app.ui.components.CategoryGlassIconCircle
 import lt.cekiukas.app.ui.components.CekiukasEmblem
-import lt.cekiukas.app.ui.components.ForestCard
+import lt.cekiukas.app.ui.components.GlassCard
 import lt.cekiukas.app.ui.components.InteractiveReceiptCalendarDialog
-import lt.cekiukas.app.ui.components.ReceiptStoreAvatar
+import lt.cekiukas.app.ui.components.LocalParallaxTilt
 import lt.cekiukas.app.ui.resolvePrimaryCategory
 import lt.cekiukas.app.ui.theme.ForestColors
 import lt.cekiukas.app.util.Formatters
@@ -291,136 +306,165 @@ fun HomeScreen(
         }
     }
     val totalReceiptsBadgeCount = if (periodReceipts.isNotEmpty()) periodReceipts.size else allReceipts.size
+    val navBarBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val tilt = LocalParallaxTilt.current
+    val maxCardShiftPx = with(LocalDensity.current) { 5.dp.toPx() }
+    val cardParallaxModifier = Modifier.graphicsLayer {
+        translationX = -tilt.x * maxCardShiftPx
+        translationY = -tilt.y * maxCardShiftPx
+    }
 
     Box(modifier = modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = 8.dp,
+                bottom = 114.dp + navBarBottomPadding
+            ),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // 1. VIRŠUTINĖ JUOSTA: Emblema + „Čekiukas“ | ‹ Gruodis 2026 › | Varpelis + Nustatymai
             item(key = "top_bar") {
-                EmeraldHomeTopBar(
-                    monthLabel = monthPillLabel,
-                    notificationCount = notificationCount,
-                    onPreviousPeriod = onPreviousPeriod,
-                    onNextPeriod = onNextPeriod,
-                    onMonthClick = { showReceiptCalendar = true },
-                    onNotificationsClick = { showNotificationsDialog = true },
-                    onSettingsClick = onOpenSettings
-                )
+                StaggeredFloatIn(index = 0) {
+                    EmeraldHomeTopBar(
+                        monthLabel = monthPillLabel,
+                        notificationCount = notificationCount,
+                        onPreviousPeriod = onPreviousPeriod,
+                        onNextPeriod = onNextPeriod,
+                        onMonthClick = { showReceiptCalendar = true },
+                        onNotificationsClick = { showNotificationsDialog = true },
+                        onSettingsClick = onOpenSettings
+                    )
+                }
             }
 
             // 2. PAGRINDINĖ BIUDŽETO KORTELĖ („Liko šį mėnesį“ + smaragdinė Bezier tempo kreivė)
             item(key = "budget_hero") {
-                EmeraldBudgetHeroCard(
-                    budget = state.budget,
-                    sparklinePoints = sparklinePoints,
-                    onAddIncomeClick = { showIncomeDialog = true }
-                )
+                StaggeredFloatIn(index = 1) {
+                    EmeraldBudgetHeroCard(
+                        budget = state.budget,
+                        sparklinePoints = sparklinePoints,
+                        onAddIncomeClick = { showIncomeDialog = true },
+                        modifier = cardParallaxModifier
+                    )
+                }
             }
 
             // 3. DI ĮŽVALGŲ JUOSTA (AI Assistant + balso įvedimo mikrofonas)
             item(key = "ai_insight") {
-                AiInsightCapsule(
-                    text = aiInsightText,
-                    onInsightClick = onOpenAnalytics,
-                    onMicClick = ::launchVoiceInput
-                )
+                StaggeredFloatIn(index = 2) {
+                    AiInsightCapsule(
+                        text = aiInsightText,
+                        onInsightClick = onOpenAnalytics,
+                        onMicClick = ::launchVoiceInput,
+                        modifier = cardParallaxModifier
+                    )
+                }
             }
 
             // 4. GREITI VEIKSMAI (3 plytelės vienoje eilutėje – JOKIO DUBLIAVIMO)
             item(key = "quick_actions") {
-                QuickActionTilesRow(
-                    onScanReceipt = onOpenCamera,
-                    onOpenUtilities = onOpenUtilityBill,
-                    onOpenNoReceipt = {
-                        voicePrefillNote = ""
-                        voicePrefillAmount = ""
-                        showExpenseWithoutReceiptDialog = true
-                    }
-                )
+                StaggeredFloatIn(index = 3) {
+                    QuickActionTilesRow(
+                        onScanReceipt = onOpenCamera,
+                        onOpenUtilities = onOpenUtilityBill,
+                        onOpenNoReceipt = {
+                            voicePrefillNote = ""
+                            voicePrefillAmount = ""
+                            showExpenseWithoutReceiptDialog = true
+                        },
+                        modifier = cardParallaxModifier
+                    )
+                }
             }
 
             // 5. PASKUTINĖS IŠLAIDOS (antraštė + 3 kompaktiškos stiklinės eilutės)
             item(key = "recent_expenses_header") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "Paskutinės išlaidos",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = ForestColors.TextPrimary
-                    )
+                StaggeredFloatIn(index = 4) {
                     Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable(onClick = onOpenAllReceipts)
-                            .padding(horizontal = 6.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .fillMaxWidth()
+                            .padding(top = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = "Rodyti visus ($totalReceiptsBadgeCount)",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = ForestColors.Mint
+                            text = "Paskutinės išlaidos",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = ForestColors.TextPrimary
                         )
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = null,
-                            tint = ForestColors.Mint,
-                            modifier = Modifier.size(18.dp)
-                        )
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable(onClick = onOpenAllReceipts)
+                                .padding(horizontal = 6.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Rodyti visus ($totalReceiptsBadgeCount)",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = ForestColors.Mint
+                            )
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = ForestColors.Mint,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
             }
 
             if (latestThreeReceipts.isEmpty()) {
                 item(key = "recent_empty") {
-                    ForestCard(contentPadding = PaddingValues(22.dp)) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ReceiptLong,
-                                contentDescription = null,
-                                tint = ForestColors.Mint,
-                                modifier = Modifier.size(36.dp)
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = "Dar nėra išlaidų",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = ForestColors.TextPrimary
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = "Nuskenuokite čekį arba įveskite sąskaitą per greitus veiksmus viršuje",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = ForestColors.TextSecondary,
-                                textAlign = TextAlign.Center
-                            )
+                    StaggeredFloatIn(index = 5) {
+                        GlassCard(contentPadding = PaddingValues(22.dp)) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ReceiptLong,
+                                    contentDescription = null,
+                                    tint = ForestColors.Mint,
+                                    modifier = Modifier.size(36.dp)
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    text = "Dar nėra išlaidų",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = ForestColors.TextPrimary
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "Nuskenuokite čekį arba įveskite sąskaitą per greitus veiksmus viršuje",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ForestColors.TextSecondary,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
                         }
                     }
                 }
             } else {
                 item(key = "recent_list") {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        latestThreeReceipts.forEach { entry ->
-                            RecentExpenseGlassRow(
-                                entry = entry,
-                                today = today,
-                                onClick = { onReceiptClick(entry.data.receipt.id) }
-                            )
+                        latestThreeReceipts.forEachIndexed { idx, entry ->
+                            StaggeredFloatIn(index = 5 + idx) {
+                                RecentExpenseGlassRow(
+                                    entry = entry,
+                                    today = today,
+                                    onClick = { onReceiptClick(entry.data.receipt.id) }
+                                )
+                            }
                         }
                     }
                 }
@@ -431,7 +475,7 @@ fun HomeScreen(
             hostState = snackbarHostState,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(horizontal = 12.dp, vertical = 10.dp)
+                .padding(start = 12.dp, end = 12.dp, bottom = 96.dp + navBarBottomPadding)
         )
     }
 
@@ -509,6 +553,38 @@ fun HomeScreen(
             },
             onDismiss = { showRecurringConfirmDialog = false }
         )
+    }
+}
+
+// ---------- Kaskadinis kortelių išplaukimas atidarius ekraną (50 ms žingsniu, spring) ----------
+
+@Composable
+private fun StaggeredFloatIn(
+    index: Int,
+    content: @Composable () -> Unit
+) {
+    val progress = remember { Animatable(0f) }
+    val initialOffsetPx = with(LocalDensity.current) { 26.dp.toPx() }
+
+    LaunchedEffect(Unit) {
+        delay(index * 50L)
+        progress.animateTo(
+            targetValue = 1f,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioLowBouncy,
+                stiffness = Spring.StiffnessLow
+            )
+        )
+    }
+
+    Box(
+        modifier = Modifier.graphicsLayer {
+            val v = progress.value
+            alpha = v.coerceIn(0f, 1f)
+            translationY = (1f - v) * initialOffsetPx
+        }
+    ) {
+        content()
     }
 }
 
@@ -671,7 +747,8 @@ private fun EmeraldHomeTopBar(
 private fun EmeraldBudgetHeroCard(
     budget: BudgetSummary,
     sparklinePoints: List<Float>,
-    onAddIncomeClick: () -> Unit
+    onAddIncomeClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val isNegative = budget.remaining < 0.0
     val emerald = ForestColors.Emerald
@@ -686,7 +763,8 @@ private fun EmeraldBudgetHeroCard(
         "Išleista ${Formatters.formatEur(budget.spent)} · ~${Formatters.formatEur(budget.perDay)}/d."
     }
 
-    ForestCard(
+    GlassCard(
+        modifier = modifier,
         cornerRadius = 20.dp,
         glowBorder = true,
         contentPadding = PaddingValues(18.dp)
@@ -801,6 +879,28 @@ private fun BudgetPaceSparkline(
     glowColor: Color,
     modifier: Modifier = Modifier
 ) {
+    val pulseTransition = rememberInfiniteTransition(label = "sparklineDotPulse")
+    val pulseScale by pulseTransition.animateFloat(
+        initialValue = 0.85f,
+        targetValue = 1.42f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1_750, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "pulseScale"
+    )
+    val pulseAlpha by pulseTransition.animateFloat(
+        initialValue = 0.48f,
+        targetValue = 0.14f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1_750, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "pulseAlpha"
+    )
+
+    val fillTopColor = if (glowColor == ForestColors.Coral) glowColor else Color(0xFF2ED188)
+
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
@@ -837,37 +937,42 @@ private fun BudgetPaceSparkline(
             close()
         }
 
-        // Švelnus gradiento užpildas po kreive
+        // Pusiau permatomas vertikalus gradiento užpildas (#2ED188 0.35 -> Transparent)
         drawPath(
             path = fillPath,
             brush = Brush.verticalGradient(
                 colors = listOf(
-                    glowColor.copy(alpha = 0.34f),
-                    glowColor.copy(alpha = 0.09f),
+                    fillTopColor.copy(alpha = 0.35f),
+                    fillTopColor.copy(alpha = 0.11f),
                     Color.Transparent
                 ),
-                startY = 0f,
+                startY = padTop * 0.5f,
                 endY = h
             )
         )
 
-        // Švytintis išorinis smaragdinis sluoksnis
+        // Platus švytintis išorinis sluoksnis (glow)
         drawPath(
             path = strokePath,
-            color = glowColor.copy(alpha = 0.32f),
-            style = Stroke(width = 7.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            color = fillTopColor.copy(alpha = 0.24f),
+            style = Stroke(width = 11.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+        drawPath(
+            path = strokePath,
+            color = lineColor.copy(alpha = 0.38f),
+            style = Stroke(width = 5.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
         )
 
-        // Ryški pagrindinė kreivė
+        // Ryški pagrindinė šviečianti linija
         drawPath(
             path = strokePath,
             brush = Brush.horizontalGradient(
-                colors = listOf(glowColor, lineColor, Color(0xFF6EE7B7))
+                colors = listOf(glowColor, Color(0xFF2ED188), Color(0xFF6EE7B7))
             ),
             style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
         )
 
-        // Šviesos taškeliai (paskutiniame taške + 2 tarpiniuose akcentuose)
+        // Tarpiniai šviesos taškeliai + pulsuojantis paskutinio taško ratilas
         val dotIndices = buildSet {
             add(coords.lastIndex)
             if (coords.size >= 5) {
@@ -878,19 +983,32 @@ private fun BudgetPaceSparkline(
         dotIndices.forEach { idx ->
             val pt = coords[idx]
             val isLast = idx == coords.lastIndex
-            drawCircle(
-                color = glowColor.copy(alpha = if (isLast) 0.42f else 0.26f),
-                radius = if (isLast) 8.dp.toPx() else 5.5.dp.toPx(),
-                center = pt
-            )
+            if (isLast) {
+                drawCircle(
+                    color = fillTopColor.copy(alpha = pulseAlpha),
+                    radius = 10.dp.toPx() * pulseScale,
+                    center = pt
+                )
+                drawCircle(
+                    color = lineColor.copy(alpha = 0.45f),
+                    radius = 6.dp.toPx(),
+                    center = pt
+                )
+            } else {
+                drawCircle(
+                    color = fillTopColor.copy(alpha = 0.24f),
+                    radius = 5.dp.toPx(),
+                    center = pt
+                )
+            }
             drawCircle(
                 color = lineColor,
-                radius = if (isLast) 4.dp.toPx() else 2.8.dp.toPx(),
+                radius = if (isLast) 3.8.dp.toPx() else 2.5.dp.toPx(),
                 center = pt
             )
             drawCircle(
                 color = Color.White,
-                radius = if (isLast) 1.8.dp.toPx() else 1.2.dp.toPx(),
+                radius = if (isLast) 1.8.dp.toPx() else 1.1.dp.toPx(),
                 center = pt
             )
         }
@@ -903,75 +1021,62 @@ private fun BudgetPaceSparkline(
 private fun AiInsightCapsule(
     text: String,
     onInsightClick: () -> Unit,
-    onMicClick: () -> Unit
+    onMicClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val emerald = ForestColors.Emerald
     val mint = ForestColors.Mint
     val isDark = ForestColors.IsDark
-    val capsuleShape = RoundedCornerShape(18.dp)
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(capsuleShape)
-            .background(
-                if (isDark) {
-                    Brush.horizontalGradient(
-                        colors = listOf(Color(0xD910251C), Color(0xCC0A1812))
-                    )
-                } else {
-                    Brush.horizontalGradient(
-                        colors = listOf(Color(0xF5FFFFFF), Color(0xF0EDF7F2))
-                    )
-                }
-            )
-            .border(
-                width = 1.dp,
-                brush = Brush.horizontalGradient(
-                    colors = listOf(
-                        emerald.copy(alpha = 0.50f),
-                        emerald.copy(alpha = 0.18f),
-                        emerald.copy(alpha = 0.42f)
-                    )
-                ),
-                shape = capsuleShape
-            )
-            .clickable(onClick = onInsightClick)
-            .padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
+    GlassCard(
+        modifier = modifier.fillMaxWidth(),
+        onClick = onInsightClick,
+        cornerRadius = 18.dp,
+        contentPadding = PaddingValues(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)
     ) {
-        Icon(
-            imageVector = Icons.Default.AutoAwesome,
-            contentDescription = null,
-            tint = mint,
-            modifier = Modifier.size(18.dp)
-        )
-        Spacer(modifier = Modifier.width(10.dp))
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodySmall,
-            fontWeight = FontWeight.Medium,
-            color = ForestColors.TextPrimary,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        Box(
-            modifier = Modifier
-                .size(34.dp)
-                .clip(CircleShape)
-                .background(emerald.copy(alpha = if (isDark) 0.22f else 0.14f))
-                .border(1.dp, emerald.copy(alpha = 0.45f), CircleShape)
-                .clickable(onClick = onMicClick),
-            contentAlignment = Alignment.Center
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
-                imageVector = Icons.Default.Mic,
-                contentDescription = "Įvesti balsu",
+                imageVector = Icons.Default.AutoAwesome,
+                contentDescription = null,
                 tint = mint,
                 modifier = Modifier.size(18.dp)
             )
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Medium,
+                color = ForestColors.TextPrimary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(emerald.copy(alpha = if (isDark) 0.22f else 0.14f))
+                    .border(
+                        width = 1.dp,
+                        brush = Brush.linearGradient(
+                            colors = listOf(Color.White.copy(alpha = 0.30f), emerald.copy(alpha = 0.45f))
+                        ),
+                        shape = CircleShape
+                    )
+                    .clickable(onClick = onMicClick),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Mic,
+                    contentDescription = "Įvesti balsu",
+                    tint = mint,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
         }
     }
 }
@@ -982,10 +1087,11 @@ private fun AiInsightCapsule(
 private fun QuickActionTilesRow(
     onScanReceipt: () -> Unit,
     onOpenUtilities: () -> Unit,
-    onOpenNoReceipt: () -> Unit
+    onOpenNoReceipt: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         QuickActionTile(
@@ -1024,93 +1130,120 @@ private fun QuickActionTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(18.dp)
     val emerald = ForestColors.Emerald
     val mint = ForestColors.Mint
     val isDark = ForestColors.IsDark
 
-    val bgBrush = if (highlighted) {
-        Brush.linearGradient(
-            colors = listOf(Color(0xFF10B981), Color(0xFF059669))
+    if (highlighted) {
+        // Ryški smaragdinė „Skenuoti čekį“ plytelė su ryškiai baltu tekstu/ikona ir žaliu švytėjimu
+        val scanBg = Brush.linearGradient(
+            colors = listOf(Color(0xFF34D399), Color(0xFF059669))
         )
-    } else if (isDark) {
-        Brush.verticalGradient(
-            colors = listOf(Color(0xD910221A), Color(0xCC0A1611))
-        )
-    } else {
-        Brush.verticalGradient(
-            colors = listOf(Color(0xFAFFFFFF), Color(0xF0F3F9F6))
-        )
-    }
-
-    val borderBrush = if (highlighted) {
-        Brush.linearGradient(
-            colors = listOf(Color(0xFF6EE7B7), Color(0xFF10B981))
-        )
-    } else {
-        Brush.linearGradient(
+        val scanBorder = Brush.linearGradient(
             colors = listOf(
-                emerald.copy(alpha = if (isDark) 0.40f else 0.28f),
-                emerald.copy(alpha = 0.14f)
+                Color.White.copy(alpha = 0.48f),
+                Color(0xFF6EE7B7).copy(alpha = 0.30f),
+                Color.White.copy(alpha = 0.08f)
             )
         )
-    }
-
-    val titleColor = if (highlighted) Color(0xFF03150E) else ForestColors.TextPrimary
-    val subtitleColor = if (highlighted) Color(0xFF052E1E) else ForestColors.TextSecondary
-    val iconContainerBg = if (highlighted) {
-        Color(0x2E03150E)
-    } else {
-        emerald.copy(alpha = if (isDark) 0.16f else 0.12f)
-    }
-    val iconTint = if (highlighted) Color(0xFF03150E) else mint
-
-    Column(
-        modifier = modifier
-            .height(108.dp)
-            .shadow(
-                elevation = if (highlighted) 12.dp else if (isDark) 6.dp else 3.dp,
-                shape = shape,
-                ambientColor = emerald.copy(alpha = if (highlighted) 0.65f else 0.25f),
-                spotColor = emerald.copy(alpha = if (highlighted) 0.65f else 0.25f)
-            )
-            .clip(shape)
-            .background(bgBrush)
-            .border(1.dp, borderBrush, shape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.SpaceBetween
-    ) {
-        Box(
-            modifier = Modifier
-                .size(34.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(iconContainerBg),
-            contentAlignment = Alignment.Center
+        Column(
+            modifier = modifier
+                .height(108.dp)
+                .shadow(
+                    elevation = 14.dp,
+                    shape = shape,
+                    ambientColor = Color(0xFF10B981),
+                    spotColor = Color(0xFF10B981)
+                )
+                .clip(shape)
+                .background(scanBg)
+                .border(1.dp, scanBorder, shape)
+                .clickable(onClick = onClick)
+                .padding(horizontal = 10.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = title,
-                tint = iconTint,
-                modifier = Modifier.size(19.dp)
-            )
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color.White.copy(alpha = 0.20f))
+                    .border(1.dp, Color.White.copy(alpha = 0.32f), RoundedCornerShape(10.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = title,
+                    tint = Color.White,
+                    modifier = Modifier.size(19.dp)
+                )
+            }
+            Column {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall.copy(fontSize = 13.sp),
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                    color = Color.White.copy(alpha = 0.85f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
-        Column {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall.copy(fontSize = 13.sp),
-                fontWeight = FontWeight.Bold,
-                color = titleColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                color = subtitleColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+    } else {
+        GlassCard(
+            modifier = modifier.height(108.dp),
+            onClick = onClick,
+            cornerRadius = 18.dp,
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp)
+        ) {
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(emerald.copy(alpha = if (isDark) 0.18f else 0.12f))
+                        .border(
+                            1.dp,
+                            Color.White.copy(alpha = if (isDark) 0.18f else 0.30f),
+                            RoundedCornerShape(10.dp)
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = title,
+                        tint = mint,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+                Column {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall.copy(fontSize = 13.sp),
+                        fontWeight = FontWeight.Bold,
+                        color = ForestColors.TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                        color = ForestColors.TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
         }
     }
 }
@@ -1129,7 +1262,7 @@ private fun RecentExpenseGlassRow(
         buildRecentExpenseSubtitle(entry, primaryCat, today)
     }
 
-    ForestCard(
+    GlassCard(
         onClick = onClick,
         cornerRadius = 16.dp,
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
@@ -1138,11 +1271,11 @@ private fun RecentExpenseGlassRow(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            ReceiptStoreAvatar(
+            CategoryGlassIconCircle(
                 storeName = receipt.storeName,
                 primaryCategory = primaryCat,
                 isWithoutReceipt = receipt.isWithoutReceipt,
-                size = 40.dp
+                size = 42.dp
             )
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {

@@ -1,8 +1,21 @@
 package lt.cekiukas.app.ui.components
 
+import android.content.Context
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -45,6 +58,7 @@ import androidx.compose.material.icons.filled.LocalCafe
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.Thermostat
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material.icons.filled.Wifi
@@ -54,11 +68,17 @@ import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -76,6 +96,7 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -86,13 +107,111 @@ import androidx.compose.ui.unit.sp
 import lt.cekiukas.app.ui.theme.ForestColors
 import lt.cekiukas.app.ui.theme.LocalAppStrings
 
-// ---------- Smaragdinis Aurora fonas ir stiklinė kortelė ----------
+// ---------- 3D Giroskopo / Akcelerometro Parallax būsena ----------
+
+@Immutable
+data class ParallaxTilt(
+    val x: Float = 0f, // [-1f..1f]
+    val y: Float = 0f  // [-1f..1f]
+)
+
+val LocalParallaxTilt = compositionLocalOf { ParallaxTilt() }
+
+/**
+ * Lengvas 3D „plaukiojimo“ (Parallax) sensorių stebėtojas (`TYPE_GAME_ROTATION_VECTOR` su saugiu
+ * `TYPE_ACCELEROMETER` arba `(0, 0)` atsarginiu keliu, jei sensoriaus nėra).
+ */
+@Composable
+fun rememberParallaxTiltState(): ParallaxTilt {
+    val context = LocalContext.current
+    var rawX by remember { mutableFloatStateOf(0f) }
+    var rawY by remember { mutableFloatStateOf(0f) }
+
+    DisposableEffect(context) {
+        val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+        val rotationSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
+        val accelSensor = if (rotationSensor == null) {
+            sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        } else null
+        val activeSensor = rotationSensor ?: accelSensor
+
+        if (sensorManager == null || activeSensor == null) {
+            return@DisposableEffect onDispose {}
+        }
+
+        val rotMatrix = FloatArray(9)
+        val orientation = FloatArray(3)
+        var basePitch: Float? = null
+        var baseRoll: Float? = null
+
+        val listener = object : SensorEventListener {
+            override fun onSensorChanged(event: SensorEvent) {
+                when (event.sensor.type) {
+                    Sensor.TYPE_GAME_ROTATION_VECTOR -> {
+                        SensorManager.getRotationMatrixFromVector(rotMatrix, event.values)
+                        SensorManager.getOrientation(rotMatrix, orientation)
+                        val pitch = orientation[1]
+                        val roll = orientation[2]
+                        if (basePitch == null) {
+                            basePitch = pitch
+                            baseRoll = roll
+                        }
+                        val dRoll = (roll - (baseRoll ?: roll))
+                        val dPitch = (pitch - (basePitch ?: pitch))
+                        rawX = (dRoll / 0.45f).coerceIn(-1f, 1f)
+                        rawY = (dPitch / 0.45f).coerceIn(-1f, 1f)
+                    }
+                    Sensor.TYPE_ACCELEROMETER -> {
+                        val ax = event.values.getOrNull(0) ?: 0f
+                        val ay = event.values.getOrNull(1) ?: 0f
+                        if (baseRoll == null) {
+                            baseRoll = ax
+                            basePitch = ay
+                        }
+                        rawX = (-(ax - (baseRoll ?: ax)) / 3.8f).coerceIn(-1f, 1f)
+                        rawY = ((ay - (basePitch ?: ay)) / 3.8f).coerceIn(-1f, 1f)
+                    }
+                }
+            }
+
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+        }
+
+        runCatching {
+            sensorManager.registerListener(listener, activeSensor, SensorManager.SENSOR_DELAY_UI)
+        }
+        onDispose {
+            runCatching { sensorManager.unregisterListener(listener) }
+        }
+    }
+
+    val smoothX by animateFloatAsState(
+        targetValue = rawX,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessLow
+        ),
+        label = "parallaxX"
+    )
+    val smoothY by animateFloatAsState(
+        targetValue = rawY,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessLow
+        ),
+        label = "parallaxY"
+    )
+
+    return ParallaxTilt(x = smoothX, y = smoothY)
+}
+
+// ---------- Gyvas plaukiojantis smaragdinis „Aurora“ fonas ir stiklinė kortelė ----------
 
 private val CardShape = RoundedCornerShape(16.dp)
 
 /**
- * Gilus tamsus miško/obsidiano fonas (#060D0A) su švelniu smaragdiniu Aurora švytėjimu.
- * Šviesioje temoje naudoja švarų švelniai žalsvą foną.
+ * Gilus obsidiano fonas (#050B08) su 3 lėtai plaukiojančiais ir kvėpuojančiais smaragdo/mėtos
+ * radialiniais šviesos šaltiniais (`rememberInfiniteTransition` 8–12 s) bei 3D giroskopo Parallax (±18.dp).
  */
 @Composable
 fun EmeraldAuroraBackground(
@@ -101,7 +220,100 @@ fun EmeraldAuroraBackground(
 ) {
     val bgColor = ForestColors.Background
     val emerald = ForestColors.Emerald
+    val mint = ForestColors.Mint
     val isDark = ForestColors.IsDark
+    val tilt = LocalParallaxTilt.current
+    val density = LocalDensity.current
+    val maxBgShiftPx = with(density) { 18.dp.toPx() }
+
+    val infiniteTransition = rememberInfiniteTransition(label = "auroraOrbs")
+
+    // 1 burbulas (viršuje dešinėje – už pagrindinės biudžeto kortelės), 9.6 s ciklas
+    val orb1DriftX by infiniteTransition.animateFloat(
+        initialValue = -0.07f,
+        targetValue = 0.08f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 9_600, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "orb1X"
+    )
+    val orb1DriftY by infiniteTransition.animateFloat(
+        initialValue = -0.04f,
+        targetValue = 0.06f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 10_800, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "orb1Y"
+    )
+    val orb1RadiusScale by infiniteTransition.animateFloat(
+        initialValue = 0.90f,
+        targetValue = 1.12f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 8_400, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "orb1R"
+    )
+
+    // 2 burbulas (viduryje kairėje – už „Skenuoti čekį“ plytelės), 11.4 s ciklas
+    val orb2DriftX by infiniteTransition.animateFloat(
+        initialValue = 0.06f,
+        targetValue = -0.07f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 11_400, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "orb2X"
+    )
+    val orb2DriftY by infiniteTransition.animateFloat(
+        initialValue = 0.05f,
+        targetValue = -0.06f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 9_200, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "orb2Y"
+    )
+    val orb2RadiusScale by infiniteTransition.animateFloat(
+        initialValue = 0.92f,
+        targetValue = 1.15f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 10_200, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "orb2R"
+    )
+
+    // 3 burbulas (apačioje po paskutinėmis išlaidomis), 8.8 s ciklas
+    val orb3DriftX by infiniteTransition.animateFloat(
+        initialValue = -0.08f,
+        targetValue = 0.09f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 8_800, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "orb3X"
+    )
+    val orb3DriftY by infiniteTransition.animateFloat(
+        initialValue = -0.03f,
+        targetValue = 0.05f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 11_800, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "orb3Y"
+    )
+    val orb3RadiusScale by infiniteTransition.animateFloat(
+        initialValue = 0.88f,
+        targetValue = 1.10f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 9_400, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "orb3R"
+    )
 
     Box(
         modifier = modifier
@@ -109,60 +321,91 @@ fun EmeraldAuroraBackground(
             .background(bgColor)
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
+            val pxShiftX = tilt.x * maxBgShiftPx
+            val pxShiftY = tilt.y * maxBgShiftPx
+
             if (isDark) {
-                // Viršutinis kairysis smaragdinis švytėjimas
+                // 1. Viršuje dešinėje – už pagrindinės biudžeto kortelės
+                val c1 = Offset(
+                    x = size.width * (0.78f + orb1DriftX) + pxShiftX,
+                    y = size.height * (0.16f + orb1DriftY) + pxShiftY
+                )
+                val r1 = size.width * 0.72f * orb1RadiusScale
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            emerald.copy(alpha = 0.22f),
-                            emerald.copy(alpha = 0.08f),
+                            emerald.copy(alpha = 0.28f),
+                            mint.copy(alpha = 0.11f),
                             Color.Transparent
                         ),
-                        center = Offset(size.width * 0.20f, size.height * 0.08f),
-                        radius = size.width * 0.85f
+                        center = c1,
+                        radius = r1
                     ),
-                    radius = size.width * 0.85f,
-                    center = Offset(size.width * 0.20f, size.height * 0.08f)
+                    radius = r1,
+                    center = c1
                 )
-                // Vidurinis dešinysis gilus miško švytėjimas
+
+                // 2. Viduryje kairėje – už „Skenuoti čekį“ plytelės
+                val c2 = Offset(
+                    x = size.width * (0.18f + orb2DriftX) + pxShiftX * 0.9f,
+                    y = size.height * (0.49f + orb2DriftY) + pxShiftY * 0.9f
+                )
+                val r2 = size.width * 0.68f * orb2RadiusScale
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            Color(0xFF059669).copy(alpha = 0.16f),
-                            emerald.copy(alpha = 0.04f),
-                            Color.Transparent
-                        ),
-                        center = Offset(size.width * 0.90f, size.height * 0.42f),
-                        radius = size.width * 0.78f
-                    ),
-                    radius = size.width * 0.78f,
-                    center = Offset(size.width * 0.90f, size.height * 0.42f)
-                )
-                // Apatinis subtilus švytėjimas po plūduriuojančia navigacijos juosta
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            emerald.copy(alpha = 0.12f),
-                            Color.Transparent
-                        ),
-                        center = Offset(size.width * 0.50f, size.height * 0.96f),
-                        radius = size.width * 0.72f
-                    ),
-                    radius = size.width * 0.72f,
-                    center = Offset(size.width * 0.50f, size.height * 0.96f)
-                )
-            } else {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
+                            mint.copy(alpha = 0.28f),
                             emerald.copy(alpha = 0.10f),
                             Color.Transparent
                         ),
-                        center = Offset(size.width * 0.2f, size.height * 0.06f),
-                        radius = size.width * 0.8f
+                        center = c2,
+                        radius = r2
                     ),
-                    radius = size.width * 0.8f,
-                    center = Offset(size.width * 0.2f, size.height * 0.06f)
+                    radius = r2,
+                    center = c2
+                )
+
+                // 3. Apačioje – po paskutinėmis išlaidomis ir plūduriuojančia kapsule
+                val c3 = Offset(
+                    x = size.width * (0.60f + orb3DriftX) + pxShiftX * 0.8f,
+                    y = size.height * (0.86f + orb3DriftY) + pxShiftY * 0.8f
+                )
+                val r3 = size.width * 0.70f * orb3RadiusScale
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            emerald.copy(alpha = 0.26f),
+                            Color(0xFF059669).copy(alpha = 0.09f),
+                            Color.Transparent
+                        ),
+                        center = c3,
+                        radius = r3
+                    ),
+                    radius = r3,
+                    center = c3
+                )
+            } else {
+                val c1 = Offset(size.width * (0.78f + orb1DriftX), size.height * (0.14f + orb1DriftY))
+                val r1 = size.width * 0.75f * orb1RadiusScale
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(emerald.copy(alpha = 0.12f), Color.Transparent),
+                        center = c1,
+                        radius = r1
+                    ),
+                    radius = r1,
+                    center = c1
+                )
+                val c2 = Offset(size.width * (0.20f + orb2DriftX), size.height * (0.52f + orb2DriftY))
+                val r2 = size.width * 0.65f * orb2RadiusScale
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(mint.copy(alpha = 0.10f), Color.Transparent),
+                        center = c2,
+                        radius = r2
+                    ),
+                    radius = r2,
+                    center = c2
                 )
             }
         }
@@ -204,7 +447,7 @@ fun CekiukasEmblem(
             .border(
                 width = 1.dp,
                 brush = Brush.linearGradient(
-                    colors = listOf(mint.copy(alpha = 0.85f), emerald.copy(alpha = 0.35f))
+                    colors = listOf(Color.White.copy(alpha = 0.36f), mint.copy(alpha = 0.45f), emerald.copy(alpha = 0.18f))
                 ),
                 shape = shape
             ),
@@ -213,7 +456,6 @@ fun CekiukasEmblem(
         Canvas(modifier = Modifier.size(size * 0.58f)) {
             val w = this.size.width
             val h = this.size.height
-            // Lapelis-čekis: švelni lapo / čekio kontūro forma su dantytu apačios kraštu
             val leafReceipt = Path().apply {
                 moveTo(w * 0.20f, h * 0.10f)
                 cubicTo(w * 0.58f, h * 0.04f, w * 0.88f, h * 0.24f, w * 0.84f, h * 0.62f)
@@ -226,10 +468,9 @@ fun CekiukasEmblem(
             }
             drawPath(
                 path = leafReceipt,
-                color = if (isDark) mint else Color(0xFF047857),
+                color = if (isDark) Color.White else Color(0xFF047857),
                 style = Stroke(width = 1.8.dp.toPx(), join = StrokeJoin.Round, cap = StrokeCap.Round)
             )
-            // 2 trumpos čekio eilutės viduje
             drawLine(
                 color = if (isDark) Color(0xFFD1FAE5) else Color(0xFF047857),
                 start = Offset(w * 0.34f, h * 0.38f),
@@ -248,7 +489,67 @@ fun CekiukasEmblem(
     }
 }
 
-/** Pusiau permatoma tamsaus smaragdo stiklo kortelė su plonu švytinčiu rėmeliu (#10B981). */
+/**
+ * Tikro „skysto stiklo“ (Specular Liquid Glass) kortelė:
+ * - Pusiau permatomas vertikaliai pereinantis gradientas (`#1A3A2C` 0.45 -> `#0B1912` 0.65),
+ *   kad per kortelę realiai šviestų judantis Aurora fonas.
+ * - Įstrižas šviesos atspindžio rėmelis (1.dp): balta 0.28 -> smaragdas 0.15 -> balta 0.04.
+ */
+@Composable
+fun GlassCard(
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    cornerRadius: Dp = 18.dp,
+    glowBorder: Boolean = false,
+    contentPadding: PaddingValues = PaddingValues(16.dp),
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val shape = RoundedCornerShape(cornerRadius)
+    val isDark = ForestColors.IsDark
+    val emerald = ForestColors.Emerald
+
+    val bgBrush = if (isDark) {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color(0xFF1A3A2C).copy(alpha = 0.45f),
+                Color(0xFF0B1912).copy(alpha = 0.65f)
+            )
+        )
+    } else {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color(0xF5FFFFFF),
+                Color(0xE8F3FAF6)
+            )
+        )
+    }
+
+    val specularBorderBrush = if (isDark) {
+        Brush.linearGradient(
+            colors = listOf(
+                Color.White.copy(alpha = if (glowBorder) 0.34f else 0.28f),
+                Color(0xFF34D399).copy(alpha = if (glowBorder) 0.24f else 0.15f),
+                Color.White.copy(alpha = 0.04f)
+            )
+        )
+    } else {
+        Brush.linearGradient(
+            colors = listOf(
+                emerald.copy(alpha = if (glowBorder) 0.42f else 0.26f),
+                emerald.copy(alpha = 0.10f)
+            )
+        )
+    }
+
+    val base = modifier
+        .clip(shape)
+        .background(bgBrush)
+        .border(1.dp, specularBorderBrush, shape)
+    val clickable = if (onClick != null) base.clickable(onClick = onClick) else base
+    Column(modifier = clickable.padding(contentPadding), content = content)
+}
+
+/** Bendroji programėlės stiklinė kortelė (deleguoja į Liquid Glass `GlassCard`). */
 @Composable
 fun ForestCard(
     modifier: Modifier = Modifier,
@@ -258,51 +559,101 @@ fun ForestCard(
     contentPadding: PaddingValues = PaddingValues(16.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val shape = RoundedCornerShape(cornerRadius)
+    GlassCard(
+        modifier = modifier,
+        onClick = onClick,
+        cornerRadius = cornerRadius,
+        glowBorder = glowBorder,
+        contentPadding = contentPadding,
+        content = content
+    )
+}
+
+/**
+ * Spalvota vektorinė kategorijos / komunalinių ikona tamsiame stikliniame apskritime
+ * (vietoje pirmųjų raidžių „E“, „D“ pagrindinio ekrano paskutinėse išlaidose).
+ */
+@Composable
+fun CategoryGlassIconCircle(
+    storeName: String,
+    primaryCategory: String,
+    isWithoutReceipt: Boolean,
+    modifier: Modifier = Modifier,
+    size: Dp = 42.dp
+) {
+    val lower = storeName.trim().lowercase()
     val isDark = ForestColors.IsDark
-    val emerald = ForestColors.Emerald
-    val bgBrush = if (isDark) {
-        Brush.verticalGradient(
-            colors = listOf(
-                Color(0xD910221A),
-                Color(0xCC0A1611)
+
+    val (icon, tint) = when {
+        lower.contains("elektr") || lower.contains("ignit") || lower.contains("eso") || lower.contains("enefit") ->
+            Icons.Default.Bolt to Color(0xFFF5B74F)
+        lower.contains("vand") ->
+            Icons.Default.WaterDrop to Color(0xFF42A5F5)
+        lower.contains("duj") ->
+            Icons.Default.LocalFireDepartment to Color(0xFFFF7043)
+        lower.contains("malk") ->
+            Icons.Default.Forest to Color(0xFFD49B54)
+        lower.contains("briket") || lower.contains("durp") || lower.contains("angli") || lower.contains("granul") ->
+            Icons.Default.Fireplace to Color(0xFFE67E22)
+        lower.contains("šild") || lower.contains("sild") || lower.contains("centrin") ->
+            Icons.Default.Thermostat to Color(0xFFFF8A65)
+        lower.contains("internet") || lower.contains("wi-fi") || lower.contains("wifi") || lower.contains(" tv") || lower.contains("/tv") || lower.contains("telia") || lower.contains("cgates") ->
+            Icons.Default.Wifi to Color(0xFF26A69A)
+        lower.contains("atliek") || lower.contains("šiukšl") || lower.contains("siuksl") || lower.contains("ekonovu") ->
+            Icons.Default.DeleteOutline to Color(0xFF90A4AE)
+        lower.contains("bendrij") || lower.contains("namas") || lower.contains("administ") || lower.contains("nuom") ->
+            Icons.Default.Apartment to Color(0xFFA1887F)
+        lower.contains("telefon") || lower.contains("tele2") || lower.contains("bitė") || lower.contains("bite") ->
+            Icons.Default.Phone to Color(0xFF26A69A)
+        lower.contains("kavin") || lower.contains("restoran") || lower.contains("kava") ->
+            Icons.Default.LocalCafe to Color(0xFFFF7043)
+        else -> {
+            val def = CategoryCatalog.definitionFor(primaryCategory)
+            val resolvedIcon = if (def.name == CategoryCatalog.KITA && !isWithoutReceipt) {
+                Icons.Default.ShoppingBag
+            } else {
+                def.icon
+            }
+            resolvedIcon to def.color
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(
+                Brush.verticalGradient(
+                    colors = if (isDark) {
+                        listOf(
+                            tint.copy(alpha = 0.22f),
+                            Color(0xFF0B1912).copy(alpha = 0.72f)
+                        )
+                    } else {
+                        listOf(tint.copy(alpha = 0.18f), tint.copy(alpha = 0.10f))
+                    }
+                )
             )
-        )
-    } else {
-        Brush.verticalGradient(
-            colors = listOf(
-                Color(0xFAFFFFFF),
-                Color(0xF0F5FAF7)
-            )
+            .border(
+                width = 1.dp,
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = if (isDark) 0.26f else 0.50f),
+                        tint.copy(alpha = 0.40f),
+                        Color.White.copy(alpha = 0.05f)
+                    )
+                ),
+                shape = CircleShape
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = storeName,
+            tint = tint,
+            modifier = Modifier.size(size * 0.50f)
         )
     }
-    val borderBrush = Brush.linearGradient(
-        colors = if (isDark) {
-            listOf(
-                emerald.copy(alpha = if (glowBorder) 0.58f else 0.36f),
-                emerald.copy(alpha = if (glowBorder) 0.18f else 0.10f),
-                emerald.copy(alpha = if (glowBorder) 0.38f else 0.22f)
-            )
-        } else {
-            listOf(
-                emerald.copy(alpha = if (glowBorder) 0.45f else 0.25f),
-                emerald.copy(alpha = 0.12f)
-            )
-        }
-    )
-
-    val base = modifier
-        .shadow(
-            elevation = if (isDark) 8.dp else 3.dp,
-            shape = shape,
-            ambientColor = emerald.copy(alpha = if (isDark) 0.35f else 0.12f),
-            spotColor = emerald.copy(alpha = if (isDark) 0.35f else 0.12f)
-        )
-        .clip(shape)
-        .background(bgBrush)
-        .border(1.dp, borderBrush, shape)
-    val clickable = if (onClick != null) base.clickable(onClick = onClick) else base
-    Column(modifier = clickable.padding(contentPadding), content = content)
 }
 
 @Composable
@@ -637,8 +988,10 @@ data class BottomTab(
 )
 
 /**
- * Plūduriuojanti stiklinė 4 skilčių apatinė navigacijos juosta (be jokio centrinio „+“ ar kameros mygtuko).
- * Turi `.navigationBarsPadding()` + `12.dp` apatinį tarpą, kad neužsidengtų sistemine navigacija.
+ * Tikrai plūduriuojanti stiklinė 4 skilčių apatinė kapsulė (Floating Glass Pill Dock):
+ * - Atkelta nuo kraštų: `navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp)`
+ * - Pilna kapsulės forma `RoundedCornerShape(28.dp)`, pusiau permatomas stiklas `0.82f`,
+ *   šviesą atspindintis stiklo rėmelis ir `shadowElevation = 12.dp`.
  */
 @Composable
 fun EmeraldFloatingBottomBar(
@@ -649,57 +1002,61 @@ fun EmeraldFloatingBottomBar(
 ) {
     val isDark = ForestColors.IsDark
     val emerald = ForestColors.Emerald
-    val pillShape = RoundedCornerShape(24.dp)
+    val pillShape = RoundedCornerShape(28.dp)
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(66.dp)
-                .shadow(
-                    elevation = if (isDark) 14.dp else 6.dp,
-                    shape = pillShape,
-                    ambientColor = emerald.copy(alpha = 0.45f),
-                    spotColor = emerald.copy(alpha = 0.45f)
-                )
-                .clip(pillShape)
-                .background(
-                    if (isDark) {
-                        Brush.verticalGradient(
-                            colors = listOf(Color(0xF00E2018), Color(0xF508130E))
-                        )
-                    } else {
-                        Brush.verticalGradient(
-                            colors = listOf(Color(0xFAFFFFFF), Color(0xF5F2F8F5))
-                        )
-                    }
-                )
-                .border(
-                    width = 1.dp,
-                    brush = Brush.linearGradient(
-                        colors = listOf(
-                            emerald.copy(alpha = if (isDark) 0.50f else 0.30f),
-                            emerald.copy(alpha = if (isDark) 0.16f else 0.12f),
-                            emerald.copy(alpha = if (isDark) 0.36f else 0.22f)
-                        )
-                    ),
-                    shape = pillShape
-                )
-                .padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = pillShape,
+            color = Color.Transparent,
+            shadowElevation = 12.dp
         ) {
-            tabs.forEach { tab ->
-                EmeraldBottomBarItem(
-                    tab = tab,
-                    selected = currentRoute == tab.route,
-                    onClick = { onTabSelected(tab.route) },
-                    modifier = Modifier.weight(1f)
-                )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(66.dp)
+                    .clip(pillShape)
+                    .background(
+                        if (isDark) {
+                            Color(0xFF0E2018).copy(alpha = 0.82f)
+                        } else {
+                            Color(0xEBFFFFFF)
+                        }
+                    )
+                    .border(
+                        width = 1.dp,
+                        brush = Brush.linearGradient(
+                            colors = if (isDark) {
+                                listOf(
+                                    Color.White.copy(alpha = 0.30f),
+                                    Color(0xFF34D399).copy(alpha = 0.22f),
+                                    Color.White.copy(alpha = 0.06f)
+                                )
+                            } else {
+                                listOf(
+                                    emerald.copy(alpha = 0.35f),
+                                    emerald.copy(alpha = 0.12f)
+                                )
+                            }
+                        ),
+                        shape = pillShape
+                    )
+                    .padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                tabs.forEach { tab ->
+                    EmeraldBottomBarItem(
+                        tab = tab,
+                        selected = currentRoute == tab.route,
+                        onClick = { onTabSelected(tab.route) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
         }
     }
@@ -716,7 +1073,7 @@ private fun EmeraldBottomBarItem(
     val mint = ForestColors.Mint
     val isDark = ForestColors.IsDark
     val activePillBg by animateColorAsState(
-        targetValue = if (selected) emerald.copy(alpha = if (isDark) 0.22f else 0.16f) else Color.Transparent,
+        targetValue = if (selected) emerald.copy(alpha = if (isDark) 0.24f else 0.16f) else Color.Transparent,
         label = "emeraldTabPill"
     )
     val contentColor by animateColorAsState(
@@ -737,15 +1094,20 @@ private fun EmeraldBottomBarItem(
     ) {
         Box(
             modifier = Modifier
-                .size(width = 52.dp, height = 30.dp)
-                .clip(RoundedCornerShape(14.dp))
+                .size(width = 54.dp, height = 30.dp)
+                .clip(RoundedCornerShape(15.dp))
                 .background(activePillBg)
                 .then(
                     if (selected) {
                         Modifier.border(
                             width = 1.dp,
-                            color = emerald.copy(alpha = if (isDark) 0.50f else 0.35f),
-                            shape = RoundedCornerShape(14.dp)
+                            brush = Brush.linearGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = 0.30f),
+                                    emerald.copy(alpha = 0.45f)
+                                )
+                            ),
+                            shape = RoundedCornerShape(15.dp)
                         )
                     } else {
                         Modifier

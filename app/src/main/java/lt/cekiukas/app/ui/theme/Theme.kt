@@ -38,12 +38,12 @@ data class CekiukasPalette(
     val isDark: Boolean
 )
 
-/** Tamsi „Dark Forest Emerald Glassmorphism“ paletė (#060D0A + #10B981). */
+/** Tamsi „Dark Forest Emerald Glassmorphism“ paletė (#050B08 + #10B981). */
 val DarkForestPalette = CekiukasPalette(
-    background = Color(0xFF060D0A),
-    card = Color(0xCC0D1B15),
-    cardBorder = Color(0x4710B981),
-    bottomBar = Color(0xEB091510),
+    background = Color(0xFF050B08),
+    card = Color(0xA60E2018),
+    cardBorder = Color(0x4734D399),
+    bottomBar = Color(0xD10E2018),
     mint = Color(0xFF34D399),
     emerald = Color(0xFF10B981),
     amber = Color(0xFFF5B74F),

@@ -2,8 +2,8 @@ package lt.cekiukas.app.ui
 
 import android.net.Uri
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
@@ -14,19 +14,20 @@ import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.PieChart
 import androidx.compose.material.icons.outlined.Storefront
-import androidx.compose.ui.graphics.Color
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import lt.cekiukas.app.widget.CekiukasAppWidgetProvider
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import lt.cekiukas.app.widget.CekiukasAppWidgetProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
@@ -41,7 +42,9 @@ import lt.cekiukas.app.ui.components.AppUpdateDialog
 import lt.cekiukas.app.ui.components.BottomTab
 import lt.cekiukas.app.ui.components.EmeraldAuroraBackground
 import lt.cekiukas.app.ui.components.EmeraldFloatingBottomBar
+import lt.cekiukas.app.ui.components.LocalParallaxTilt
 import lt.cekiukas.app.ui.components.ScanErrorDialog
+import lt.cekiukas.app.ui.components.rememberParallaxTiltState
 import lt.cekiukas.app.ui.screens.HomeScreen
 import lt.cekiukas.app.ui.screens.MoneyScreen
 import lt.cekiukas.app.ui.screens.OnboardingScreen
@@ -180,26 +183,16 @@ fun CekiukasApp(
         }
     }
 
-    EmeraldAuroraBackground(modifier = Modifier.fillMaxSize()) {
-        Scaffold(
-            containerColor = Color.Transparent,
-            contentWindowInsets = WindowInsets(0, 0, 0, 0),
-            snackbarHost = { SnackbarHost(snackbarHostState) },
-            bottomBar = {
-                if (showBottomBar) {
-                    EmeraldFloatingBottomBar(
-                        tabs = bottomTabs,
-                        currentRoute = currentRoute,
-                        onTabSelected = ::navigateTopLevel
-                    )
-                }
-            }
-        ) { innerPadding ->
-            NavHost(
-                navController = navController,
-                startDestination = Routes.HOME,
-                modifier = Modifier.padding(innerPadding)
-            ) {
+    val parallaxTilt = rememberParallaxTiltState()
+
+    CompositionLocalProvider(LocalParallaxTilt provides parallaxTilt) {
+        EmeraldAuroraBackground(modifier = Modifier.fillMaxSize()) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                NavHost(
+                    navController = navController,
+                    startDestination = Routes.HOME,
+                    modifier = Modifier.fillMaxSize()
+                ) {
                 composable(Routes.HOME) {
                     HomeScreen(
                         state = homeState,
@@ -602,6 +595,23 @@ fun CekiukasApp(
                     )
                 }
             }
+
+            if (showBottomBar) {
+                EmeraldFloatingBottomBar(
+                    tabs = bottomTabs,
+                    currentRoute = currentRoute,
+                    onTabSelected = ::navigateTopLevel,
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                )
+            }
+
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = if (showBottomBar) 94.dp else 12.dp)
+            )
         }
 
         if (scanState.isAnalyzing) {
@@ -657,6 +667,7 @@ fun CekiukasApp(
                 onDismiss = viewModel::dismissUpdateDialog,
                 onUpdateClick = viewModel::startAppUpdateDownloadOrInstall
             )
+        }
         }
     }
 }
