@@ -282,7 +282,8 @@ fun HomeScreen(
         SpeedDialAction("PDF / Failas", Icons.Default.AttachFile) {
             runCatching { fileLauncher.launch(arrayOf("image/*", "application/pdf")) }
         },
-        SpeedDialAction("Komunaliniai / Be čekio", Icons.Default.Bolt) { onOpenUtilityBill() },
+        SpeedDialAction("Komunaliniai", Icons.Default.Bolt) { onOpenUtilityBill() },
+        SpeedDialAction("Be čekio", Icons.Default.Edit) { showExpenseWithoutReceiptDialog = true },
         SpeedDialAction(strings.speedDialIncome, Icons.Default.Savings) { showIncomeDialog = true }
     )
 

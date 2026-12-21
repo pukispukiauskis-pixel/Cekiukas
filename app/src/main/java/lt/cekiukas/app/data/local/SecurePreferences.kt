@@ -77,7 +77,8 @@ data class AppSettings(
     val aiAverageScanSeconds: Double = 0.0,
     val hasCompletedOnboarding: Boolean = false,
     val lastBackupTimestamp: Long = 0L,
-    val notificationsEnabled: Boolean = false
+    val notificationsEnabled: Boolean = false,
+    val electricityTariffZones: Int = 1
 )
 
 class SecurePreferences(context: Context) {
@@ -319,6 +320,12 @@ class SecurePreferences(context: Context) {
         _settingsFlow.value = _settingsFlow.value.copy(notificationsEnabled = enabled)
     }
 
+    fun setElectricityTariffZones(zones: Int) {
+        val cleaned = if (zones == 2) 2 else 1
+        prefs.edit().putInt(KEY_ELECTRICITY_TARIFF_ZONES, cleaned).apply()
+        _settingsFlow.value = _settingsFlow.value.copy(electricityTariffZones = cleaned)
+    }
+
     fun getLastBudget85NotifiedPeriod(): String =
         prefs.getString(KEY_LAST_BUDGET_85_NOTIFIED_PERIOD, "").orEmpty()
 
@@ -371,7 +378,8 @@ class SecurePreferences(context: Context) {
             aiAverageScanSeconds = avgSec,
             hasCompletedOnboarding = onboardingDone,
             lastBackupTimestamp = lastBackupTs,
-            notificationsEnabled = prefs.getBoolean(KEY_LOCAL_NOTIFICATIONS_ENABLED, false)
+            notificationsEnabled = prefs.getBoolean(KEY_LOCAL_NOTIFICATIONS_ENABLED, false),
+            electricityTariffZones = if (prefs.getInt(KEY_ELECTRICITY_TARIFF_ZONES, 1) == 2) 2 else 1
         )
     }
 
@@ -391,6 +399,7 @@ class SecurePreferences(context: Context) {
         private const val KEY_ONBOARDING_DONE = "has_completed_onboarding"
         private const val KEY_LAST_BACKUP_TS = "last_backup_timestamp"
         private const val KEY_LOCAL_NOTIFICATIONS_ENABLED = "local_notifications_enabled"
+        private const val KEY_ELECTRICITY_TARIFF_ZONES = "electricity_tariff_zones"
         private const val KEY_LAST_BUDGET_85_NOTIFIED_PERIOD = "last_budget_85_notified_period"
         private const val KEY_PERIOD_START_DAY = "budget_period_start_day"
         private const val KEY_SHOW_BASKET = "show_basket_composition"

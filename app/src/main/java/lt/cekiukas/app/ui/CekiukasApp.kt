@@ -163,9 +163,8 @@ fun CekiukasApp(
                 onWidgetActionConsumed()
             }
             CekiukasAppWidgetProvider.ACTION_EXPENSE_NO_RECEIPT -> {
-                navController.navigate(Routes.UTILITY_BILL) {
-                    launchSingleTop = true
-                }
+                navigateTopLevel(Routes.HOME)
+                openExpenseWithoutReceiptSignal++
                 onWidgetActionConsumed()
             }
         }
@@ -516,8 +515,10 @@ fun CekiukasApp(
 
                 composable(Routes.UTILITY_BILL) {
                     UtilityBillScreen(
+                        electricityTariffZones = settings.electricityTariffZones,
+                        onElectricityTariffZonesChange = viewModel::setElectricityTariffZones,
                         onBack = { navController.popBackStack() },
-                        onSave = { providerName, amount, category, subcategory, dateIso, quantity, unit, notes, addToRecurring ->
+                        onSave = { providerName, amount, category, subcategory, dateIso, quantity, unit, quantityDisplayOverride, notes, addToRecurring ->
                             viewModel.addUtilityBill(
                                 providerName = providerName,
                                 amount = amount,
@@ -526,6 +527,7 @@ fun CekiukasApp(
                                 dateIso = dateIso,
                                 quantity = quantity,
                                 unit = unit,
+                                quantityDisplayOverride = quantityDisplayOverride,
                                 notes = notes,
                                 addToRecurring = addToRecurring
                             ) { addedRecurring ->

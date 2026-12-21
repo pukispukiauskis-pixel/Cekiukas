@@ -1279,6 +1279,10 @@ class CekiukasViewModel(
         }
     }
 
+    fun setElectricityTariffZones(zones: Int) {
+        securePreferences.setElectricityTariffZones(zones)
+    }
+
     fun addUtilityBill(
         providerName: String,
         amount: Double,
@@ -1287,6 +1291,7 @@ class CekiukasViewModel(
         dateIso: String,
         quantity: Double?,
         unit: String?,
+        quantityDisplayOverride: String? = null,
         notes: String?,
         addToRecurring: Boolean,
         onDone: (addedRecurring: Boolean) -> Unit = {}
@@ -1301,10 +1306,11 @@ class CekiukasViewModel(
 
             val validQty = quantity?.takeIf { it > 0.0 }
             val cleanedUnit = unit?.trim()?.takeIf { it.isNotBlank() }
-            val qtyUnitLabel = validQty?.let { q ->
-                val formattedQ = lt.cekiukas.app.util.Formatters.formatQuantity(q)
-                if (cleanedUnit != null) "$formattedQ $cleanedUnit" else formattedQ
-            }
+            val qtyUnitLabel = quantityDisplayOverride?.trim()?.takeIf { it.isNotBlank() }
+                ?: validQty?.let { q ->
+                    val formattedQ = lt.cekiukas.app.util.Formatters.formatQuantity(q)
+                    if (cleanedUnit != null) "$formattedQ $cleanedUnit" else formattedQ
+                }
             val cleanedNotes = notes?.trim()?.takeIf { it.isNotBlank() }
             val itemDescription = listOfNotNull(qtyUnitLabel, cleanedNotes)
                 .joinToString(" · ")

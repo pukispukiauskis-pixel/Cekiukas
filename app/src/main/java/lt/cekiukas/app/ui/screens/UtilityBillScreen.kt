@@ -231,6 +231,8 @@ private val UTILITY_UNIT_OPTIONS = listOf(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UtilityBillScreen(
+    electricityTariffZones: Int = 1,
+    onElectricityTariffZonesChange: (Int) -> Unit = {},
     onBack: () -> Unit,
     onSave: (
         providerName: String,
@@ -240,6 +242,7 @@ fun UtilityBillScreen(
         dateIso: String,
         quantity: Double?,
         unit: String?,
+        quantityDisplayOverride: String?,
         notes: String?,
         addToRecurring: Boolean
     ) -> Unit
@@ -251,6 +254,8 @@ fun UtilityBillScreen(
     var selectedDateIso by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
     var amountText by rememberSaveable { mutableStateOf("") }
     var quantityText by rememberSaveable { mutableStateOf("") }
+    var dayKwhText by rememberSaveable { mutableStateOf("") }
+    var nightKwhText by rememberSaveable { mutableStateOf("") }
     var selectedUnit by rememberSaveable { mutableStateOf("kWh") }
     var notesText by rememberSaveable { mutableStateOf("") }
     var addToRecurring by rememberSaveable { mutableStateOf(true) }
@@ -262,8 +267,16 @@ fun UtilityBillScreen(
     val selectedDate = remember(selectedDateIso) {
         runCatching { LocalDate.parse(selectedDateIso) }.getOrElse { LocalDate.now() }
     }
+    val isElectricitySelected = selectedTemplateId == "elektra"
+    val useTwoZones = isElectricitySelected && electricityTariffZones == 2
     val parsedAmount = Formatters.parseDecimalInput(amountText) ?: 0.0
     val parsedQuantity = Formatters.parseDecimalInput(quantityText)?.takeIf { it > 0.0 }
+    val parsedDayKwh = Formatters.parseDecimalInput(dayKwhText)?.takeIf { it >= 0.0 }
+    val parsedNightKwh = Formatters.parseDecimalInput(nightKwhText)?.takeIf { it >= 0.0 }
+    val hasTwoZoneInput = parsedDayKwh != null || parsedNightKwh != null
+    val dayKwhValue = parsedDayKwh ?: 0.0
+    val nightKwhValue = parsedNightKwh ?: 0.0
+    val totalTwoZoneKwh = (dayKwhValue + nightKwhValue).takeIf { hasTwoZoneInput && it > 0.0 }
     val normalizedCategory = CategoryCatalog.normalizeCategory(category)
     val categoryDef = CategoryCatalog.definitionFor(normalizedCategory)
     val canSave = parsedAmount > 0.0 && (providerName.isNotBlank() || selectedTemplateId != null)
@@ -276,6 +289,10 @@ fun UtilityBillScreen(
         selectedUnit = template.defaultUnit
         if (template.defaultUnit.isBlank()) {
             quantityText = ""
+        }
+        if (template.id != "elektra") {
+            dayKwhText = ""
+            nightKwhText = ""
         }
         addToRecurring = template.defaultRecurring
     }
@@ -300,7 +317,7 @@ fun UtilityBillScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Įveskite išlaidas be čekio",
+                            text = "Būsto ir šildymo išlaidos",
                             style = MaterialTheme.typography.bodySmall,
                             color = ForestColors.TextSecondary,
                             maxLines = 1,
@@ -353,14 +370,29 @@ fun UtilityBillScreen(
                                 val resolvedProvider = providerName.trim().ifBlank {
                                     subcategory.ifBlank { normalizedCategory }
                                 }
+                                val finalQuantity: Double?
+                                val finalUnit: String?
+                                val finalQuantityDisplay: String?
+                                if (useTwoZones) {
+                                    finalQuantity = totalTwoZoneKwh
+                                    finalUnit = if (totalTwoZoneKwh != null) "kWh" else null
+                                    finalQuantityDisplay = totalTwoZoneKwh?.let { total ->
+                                        "${Formatters.formatQuantity(total)} kWh (D: ${Formatters.formatQuantity(dayKwhValue)} / N: ${Formatters.formatQuantity(nightKwhValue)})"
+                                    }
+                                } else {
+                                    finalQuantity = parsedQuantity
+                                    finalUnit = selectedUnit.takeIf { it.isNotBlank() }
+                                    finalQuantityDisplay = null
+                                }
                                 onSave(
                                     resolvedProvider,
                                     parsedAmount,
                                     normalizedCategory,
                                     subcategory.trim().ifBlank { CategoryCatalog.defaultSubcategoryFor(normalizedCategory) },
                                     selectedDate.toString(),
-                                    parsedQuantity,
-                                    selectedUnit.takeIf { it.isNotBlank() },
+                                    finalQuantity,
+                                    finalUnit,
+                                    finalQuantityDisplay,
                                     notesText.trim().takeIf { it.isNotBlank() },
                                     addToRecurring
                                 )
@@ -537,7 +569,7 @@ fun UtilityBillScreen(
                 )
             }
 
-            // 5. Kiekis ir mato vienetai (neprivaloma)
+            // 5. Kiekis ir mato vienetai (neprivaloma) + Elektros 1 / 2 zonų pasirinkimas
             ForestCard(contentPadding = PaddingValues(14.dp)) {
                 Text(
                     text = "Kiekis ir mato vienetai (neprivaloma)",
@@ -545,68 +577,153 @@ fun UtilityBillScreen(
                     fontWeight = FontWeight.SemiBold,
                     color = ForestColors.TextSecondary
                 )
-                Spacer(modifier = Modifier.height(10.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.Top
-                ) {
-                    OutlinedTextField(
-                        value = quantityText,
-                        onValueChange = { quantityText = it },
-                        label = { Text("Kiekis") },
-                        placeholder = { Text("pvz., 6") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.weight(0.9f)
-                    )
-                    ExposedDropdownMenuBox(
-                        expanded = unitMenuExpanded,
-                        onExpandedChange = { unitMenuExpanded = !unitMenuExpanded },
-                        modifier = Modifier.weight(1.1f)
+                if (isElectricitySelected) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(ForestColors.Background)
+                            .border(1.dp, ForestColors.CardBorder, RoundedCornerShape(12.dp))
+                            .padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        val unitDisplay = UTILITY_UNIT_OPTIONS.firstOrNull { it.first == selectedUnit }?.second
-                            ?: selectedUnit.ifBlank { "Be vieneto" }
-                        OutlinedTextField(
-                            value = unitDisplay,
-                            onValueChange = {},
-                            readOnly = true,
-                            label = { Text("Mato vienetas") },
-                            trailingIcon = {
-                                ExposedDropdownMenuDefaults.TrailingIcon(expanded = unitMenuExpanded)
-                            },
-                            singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .menuAnchor(MenuAnchorType.PrimaryNotEditable)
-                                .fillMaxWidth()
-                        )
-                        ExposedDropdownMenu(
-                            expanded = unitMenuExpanded,
-                            onDismissRequest = { unitMenuExpanded = false }
-                        ) {
-                            UTILITY_UNIT_OPTIONS.forEach { (unitValue, label) ->
-                                DropdownMenuItem(
-                                    text = { Text(label) },
-                                    onClick = {
-                                        selectedUnit = unitValue
-                                        unitMenuExpanded = false
-                                    }
+                        listOf(
+                            1 to "1 zona",
+                            2 to "2 zonos (Diena / Naktis)"
+                        ).forEach { (zones, label) ->
+                            val isSelected = electricityTariffZones == zones
+                            Box(
+                                modifier = Modifier
+                                    .weight(if (zones == 1) 0.72f else 1.28f)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(if (isSelected) ForestColors.Mint else Color.Transparent)
+                                    .clickable { onElectricityTariffZonesChange(zones) }
+                                    .padding(horizontal = 8.dp, vertical = 9.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isSelected) ForestColors.OnAccent else ForestColors.TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
                     }
                 }
-                if (parsedAmount > 0.0 && parsedQuantity != null && selectedUnit.isNotBlank()) {
-                    val unitPrice = parsedAmount / parsedQuantity
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "Vieneto kaina: ${Formatters.formatEur(unitPrice)} / $selectedUnit",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.Medium,
-                        color = ForestColors.Mint
-                    )
+                Spacer(modifier = Modifier.height(10.dp))
+                if (useTwoZones) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        OutlinedTextField(
+                            value = dayKwhText,
+                            onValueChange = { dayKwhText = it },
+                            label = { Text("Dieninė (kWh)") },
+                            placeholder = { Text("pvz., 110") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = nightKwhText,
+                            onValueChange = { nightKwhText = it },
+                            label = { Text("Naktinė (kWh)") },
+                            placeholder = { Text("pvz., 75") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    if (totalTwoZoneKwh != null) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = "Iš viso: ${Formatters.formatQuantity(totalTwoZoneKwh)} kWh " +
+                                "(D: ${Formatters.formatQuantity(dayKwhValue)} + N: ${Formatters.formatQuantity(nightKwhValue)})",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = ForestColors.TextPrimary
+                        )
+                        if (parsedAmount > 0.0) {
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "Vidutinė kaina: ${Formatters.formatEur(parsedAmount / totalTwoZoneKwh)} / kWh",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium,
+                                color = ForestColors.Mint
+                            )
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        OutlinedTextField(
+                            value = quantityText,
+                            onValueChange = { quantityText = it },
+                            label = { Text(if (isElectricitySelected) "Kiekis (kWh)" else "Kiekis") },
+                            placeholder = { Text(if (isElectricitySelected) "pvz., 185" else "pvz., 6") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.weight(0.9f)
+                        )
+                        ExposedDropdownMenuBox(
+                            expanded = unitMenuExpanded,
+                            onExpandedChange = { unitMenuExpanded = !unitMenuExpanded },
+                            modifier = Modifier.weight(1.1f)
+                        ) {
+                            val unitDisplay = UTILITY_UNIT_OPTIONS.firstOrNull { it.first == selectedUnit }?.second
+                                ?: selectedUnit.ifBlank { "Be vieneto" }
+                            OutlinedTextField(
+                                value = unitDisplay,
+                                onValueChange = {},
+                                readOnly = true,
+                                label = { Text("Mato vienetas") },
+                                trailingIcon = {
+                                    ExposedDropdownMenuDefaults.TrailingIcon(expanded = unitMenuExpanded)
+                                },
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                                    .fillMaxWidth()
+                            )
+                            ExposedDropdownMenu(
+                                expanded = unitMenuExpanded,
+                                onDismissRequest = { unitMenuExpanded = false }
+                            ) {
+                                UTILITY_UNIT_OPTIONS.forEach { (unitValue, label) ->
+                                    DropdownMenuItem(
+                                        text = { Text(label) },
+                                        onClick = {
+                                            selectedUnit = unitValue
+                                            unitMenuExpanded = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (parsedAmount > 0.0 && parsedQuantity != null && selectedUnit.isNotBlank()) {
+                        val unitPrice = parsedAmount / parsedQuantity
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = "Vieneto kaina: ${Formatters.formatEur(unitPrice)} / $selectedUnit",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                            color = ForestColors.Mint
+                        )
+                    }
                 }
             }
 
