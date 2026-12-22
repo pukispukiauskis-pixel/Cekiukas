@@ -181,6 +181,9 @@ fun HomeScreen(
     onOpenSettings: () -> Unit = {},
     onOpenAllReceipts: () -> Unit = {},
     onOpenAnalytics: () -> Unit = {},
+    onAskAiAssistant: suspend (question: String, financialContext: String, history: List<Pair<Boolean, String>>) -> Result<String> = { _, _, _ ->
+        Result.failure(IllegalStateException("DI asistentas nepasiekiamas."))
+    },
     onProcessPendingQueue: () -> Unit,
     onConfirmRecurringExpenses: (List<RecurringConfirmItem>) -> Unit = {},
     onPreviousPeriod: () -> Unit,
@@ -212,6 +215,7 @@ fun HomeScreen(
     var showReceiptCalendar by remember { mutableStateOf(false) }
     var showNotificationsDialog by remember { mutableStateOf(false) }
     var showRecurringConfirmDialog by remember { mutableStateOf(false) }
+    var showAiAssistantSheet by remember { mutableStateOf(false) }
 
     val voiceInputLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
@@ -292,9 +296,15 @@ fun HomeScreen(
         computeBudgetPaceSeries(state.dayGroups, state.periodStart, state.periodEnd, today)
     }
 
-    // Dinaminė DI įžvalga pagal vartotojo realius čekius
-    val aiInsightText = remember(allReceipts, state.periodStart, state.periodEnd) {
-        computeAiInsightText(allReceipts, state.periodStart, state.periodEnd)
+    // 4 lokalios Room DB DI įžvalgos (0 API tokenų!) braukiamai juostai
+    val localInsightSlides = remember(allReceipts, state.budget, state.periodStart, state.periodEnd, today) {
+        computeLocalInsightSlides(
+            allReceipts = allReceipts,
+            budget = state.budget,
+            periodStart = state.periodStart,
+            periodEnd = state.periodEnd,
+            today = today
+        )
     }
 
     // Paskutinės 3 išlaidos (iš šio laikotarpio; jei tuščia – naujausios iš visos istorijos)
@@ -365,13 +375,12 @@ fun HomeScreen(
                 }
             }
 
-            // 3. DI ĮŽVALGŲ JUOSTA (RoundedCornerShape(50) + mikrofonas ir garso banga)
+            // 3. BRAUKIAMA DI ĮŽVALGŲ JUOSTA (4 lokalios įžvalgos + „>“ rodyklė -> DI asistento langas)
             item(key = "ai_insight") {
                 StaggeredFloatIn(index = 2) {
-                    AiInsightCapsule(
-                        text = aiInsightText,
-                        onInsightClick = onOpenAnalytics,
-                        onMicClick = ::launchVoiceInput,
+                    SwipeableAiInsightBar(
+                        slides = localInsightSlides,
+                        onOpenAssistant = { showAiAssistantSheet = true },
                         modifier = cardParallaxModifier
                     )
                 }
@@ -412,6 +421,25 @@ fun HomeScreen(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(start = 12.dp, end = 12.dp, bottom = 96.dp + navBarBottomPadding)
+        )
+    }
+
+    if (showAiAssistantSheet) {
+        AiFinanceAssistantSheet(
+            allReceipts = allReceipts,
+            budget = state.budget,
+            periodStart = state.periodStart,
+            periodEnd = state.periodEnd,
+            monthLabel = monthPillLabel,
+            slides = localInsightSlides,
+            onAskGemini = onAskAiAssistant,
+            onDictateExpenseToDialog = { note, amt ->
+                showAiAssistantSheet = false
+                voicePrefillNote = note
+                voicePrefillAmount = amt
+                showExpenseWithoutReceiptDialog = true
+            },
+            onDismiss = { showAiAssistantSheet = false }
         )
     }
 

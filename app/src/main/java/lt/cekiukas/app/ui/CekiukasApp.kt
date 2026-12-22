@@ -211,6 +211,7 @@ fun CekiukasApp(
                         },
                         onOpenAllReceipts = { navigateTopLevel(Routes.RECEIPTS) },
                         onOpenAnalytics = { navigateTopLevel(Routes.MONEY) },
+                        onAskAiAssistant = viewModel::askFinanceAssistant,
                         onProcessPendingQueue = {
                             viewModel.processPendingQueue { msg -> showToast(msg) }
                         },

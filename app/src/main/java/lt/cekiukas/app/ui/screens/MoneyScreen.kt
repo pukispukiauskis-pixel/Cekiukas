@@ -1,5 +1,7 @@
 package lt.cekiukas.app.ui.screens
 
+import android.graphics.Paint
+import android.graphics.Typeface
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -37,6 +39,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -57,6 +61,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -73,6 +78,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -82,6 +89,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 import lt.cekiukas.app.data.local.ReceiptWithItems
 import lt.cekiukas.app.data.model.CategoryCatalog
 import lt.cekiukas.app.ui.BasketCompositionStats
@@ -110,30 +118,41 @@ import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.roundToInt
-
-/** Prabangi smaragdo, mėtos, turkio ir šampaninio aukso paletė „Analizė“ grafikams. */
-private val LUXURY_EMERALD_GOLD_PALETTE = listOf(
-    Color(0xFF10B981), // smaragdas
-    Color(0xFF34D399), // mėtinis smaragdas
-    Color(0xFF14B8A6), // turkis
-    Color(0xFFE6C27A), // šampaninis auksas
-    Color(0xFFC99A4E), // sodrus auksas
-    Color(0xFF6EE7B7), // šviesi mėta
-    Color(0xFF4B6B61)  // tamsus miško šiferis
-)
-
-private val EMERALD_BRIGHT = Color(0xFF34D399)
-private val EMERALD_DEEP = Color(0xFF10B981)
-private val GOLD_LIGHT = Color(0xFFF3D999)
-private val GOLD_MAIN = Color(0xFFE6C27A)
-private val GOLD_DEEP = Color(0xFF7A5F28)
+import kotlin.math.sin
 
 /**
- * Ekranas „Statistika“ / „Analizė“ – futuristinis „Smaragdas + šampaninis auksas“ Liquid Glass dizainas.
- * Išsaugo 100 % visų esamų blokų, tekstų, skaičiavimų ir paspaudimų logikos (be kalendoriaus heatmap).
+ * Ryški, kontrastinga, tarpusavyje aiškiai atskiriama 8 spalvų grafikų paletė
+ * (kategorijų juostoms, parduotuvių žiedui, krepšelio sudėčiai ir lojalumo juostelėms).
+ */
+private val VIVID_CHART_PALETTE = listOf(
+    Color(0xFF3B82F6), // 1. Elektrinė mėlyna
+    Color(0xFFF97316), // 2. Ryški oranžinė / gintarinė
+    Color(0xFF10B981), // 3. Smaragdinė žalia
+    Color(0xFFA855F7), // 4. Ryški violetinė
+    Color(0xFFEF4444), // 5. Koralinė raudona
+    Color(0xFFEAB308), // 6. Šilta geltona / auksas
+    Color(0xFF06B6D4), // 7. Ryški turkio / žydra
+    Color(0xFFEC4899)  // 8. Avietinė / rožinė
+)
+
+private val CASHFLOW_INCOME_EMERALD = Color(0xFF10B981)
+private val CASHFLOW_EXPENSE_ORANGE = Color(0xFFF97316)
+private val CASHFLOW_NET_CYAN = Color(0xFF38BDF8)
+
+private val EMERALD_BRIGHT = Color(0xFF34D399)
+private val GOLD_LIGHT = Color(0xFFF3D999)
+private val GOLD_MAIN = Color(0xFFE6C27A)
+
+private val ANALYTICS_TABS = listOf("Apžvalga", "Kategorijos", "Parduotuvės", "Lojalumas")
+
+/**
+ * Ekranas „Statistika“ / „Analizė“ – 4 braukiamos (swipe) skiltys su ryškia grafikų palete
+ * virš obsidiano-smaragdo + šampaninio aukso Liquid Glass karkaso.
+ * Išsaugo 100 % visų esamų blokų, duomenų, skaičiavimų ir paspaudimų logikos (be heatmap).
  */
 @Composable
 fun MoneyScreen(
@@ -150,6 +169,9 @@ fun MoneyScreen(
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
+    val coroutineScope = rememberCoroutineScope()
+    val pagerState = rememberPagerState(pageCount = { ANALYTICS_TABS.size })
+
     var showInflationBasket by remember { mutableStateOf(false) }
     var showPeriodDatePicker by remember { mutableStateOf(false) }
     var storeDialogTarget by remember { mutableStateOf<StoreSummary?>(null) }
@@ -162,44 +184,37 @@ fun MoneyScreen(
         translationY = -tilt.y * maxCardShiftPx
     }
 
-    // Sklandi 700 ms grafikų atsiradimo animacija perjungus režimą ar laikotarpį
-    val chartRevealAnim = remember(state.range, state.periodLabel) { Animatable(0f) }
-    LaunchedEffect(state.range, state.periodLabel) {
+    // Sklandi 700 ms grafikų atsiradimo animacija perjungus režimą, laikotarpį ar skiltį
+    val chartRevealAnim = remember(state.range, state.periodLabel, pagerState.currentPage) { Animatable(0f) }
+    LaunchedEffect(state.range, state.periodLabel, pagerState.currentPage) {
         chartRevealAnim.snapTo(0f)
         chartRevealAnim.animateTo(
             targetValue = 1f,
-            animationSpec = tween(durationMillis = 700, easing = FastOutSlowInEasing)
+            animationSpec = tween(durationMillis = 680, easing = FastOutSlowInEasing)
         )
     }
     val revealProgress = chartRevealAnim.value
 
-    LazyColumn(
+    Column(
         modifier = modifier
             .fillMaxSize()
-            .statusBarsPadding(),
-        contentPadding = PaddingValues(
-            start = 16.dp,
-            end = 16.dp,
-            top = 6.dp,
-            bottom = 120.dp + navBarBottomPadding
-        ),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .statusBarsPadding()
     ) {
-        item(key = "header") {
+        // Viršutinė valdymo zona: Antraštė -> Mėnuo|Metai -> Datos perjungiklis -> 4 braukiamos skiltys
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
             ScreenHeader(title = strings.statsTitle)
-        }
 
-        // Stiklinė „Mėnuo | Metai“ kapsulė su sklandžiai slenkančiu smaragdiniu indikatoriumi
-        item(key = "range_filter") {
             RangeSegmentedPill(
                 selected = state.range,
                 onSelect = onRangeSelected,
                 modifier = subtleParallaxMod
             )
-        }
 
-        // Kompaktiškas stiklinis datos perjungiklis < ... >
-        item(key = "period_switcher") {
             GlassPeriodPillSwitcher(
                 label = state.periodLabel,
                 showArrows = state.range != StatsRange.ALL,
@@ -207,83 +222,149 @@ fun MoneyScreen(
                 onNext = onNextPeriod,
                 onDateClick = { showPeriodDatePicker = true }
             )
+
+            AnalyticsSwipeTabsBar(
+                tabs = ANALYTICS_TABS,
+                selectedIndex = pagerState.currentPage,
+                onSelectTab = { index ->
+                    coroutineScope.launch { pagerState.animateScrollToPage(index) }
+                }
+            )
         }
 
-        // A) Metų išlaidos (rodoma „Metai“ režime)
-        if (state.range == StatsRange.YEAR && state.yearlyBars.isNotEmpty()) {
-            item(key = "card_yearly_chart") {
-                YearlyBarChartCard(
-                    bars = state.yearlyBars,
-                    revealProgress = revealProgress,
-                    modifier = subtleParallaxMod
-                )
+        // 4 braukiamos (HorizontalPager) skiltys su pilnu duomenų išsaugojimu
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            beyondViewportPageCount = 1
+        ) { page ->
+            val pagePadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = 8.dp,
+                bottom = 120.dp + navBarBottomPadding
+            )
+
+            when (page) {
+                // 1 skiltis – „Apžvalga“
+                0 -> LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = pagePadding,
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    item(key = "card_inflation") {
+                        InflationCard(
+                            stats = state.inflation,
+                            revealProgress = revealProgress,
+                            onOpenBasket = { showInflationBasket = true },
+                            modifier = subtleParallaxMod
+                        )
+                    }
+
+                    item(key = "card_spending") {
+                        MonthlySpendingCard(
+                            range = state.range,
+                            stats = state.spending,
+                            revealProgress = revealProgress
+                        )
+                    }
+
+                    if (state.range == StatsRange.YEAR && state.yearlyBars.isNotEmpty()) {
+                        item(key = "card_yearly_chart") {
+                            YearlyBarChartCard(
+                                bars = state.yearlyBars,
+                                revealProgress = revealProgress,
+                                modifier = subtleParallaxMod
+                            )
+                        }
+                    }
+
+                    item(key = "card_cashflow") {
+                        SixMonthCashflowCard(
+                            stats = state.cashflow6m,
+                            revealProgress = revealProgress
+                        )
+                    }
+                }
+
+                // 2 skiltis – „Kategorijos“
+                1 -> LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = pagePadding,
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    if (state.categorySpendingMoM.isNotEmpty()) {
+                        item(key = "card_category_mom") {
+                            CategoryMoMCard(
+                                rows = state.categorySpendingMoM,
+                                showComparison = state.range != StatsRange.ALL,
+                                revealProgress = revealProgress
+                            )
+                        }
+                    } else {
+                        item(key = "card_category_empty") {
+                            GlassCard(
+                                cornerRadius = 22.dp,
+                                contentPadding = PaddingValues(18.dp)
+                            ) {
+                                Text(
+                                    text = "Išlaidos pagal kategorijas",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = ForestColors.TextPrimary
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    text = "Šiuo laikotarpiu kategorijų išlaidų dar nėra.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = ForestColors.TextSecondary
+                                )
+                            }
+                        }
+                    }
+
+                    if (state.showBasketComposition) {
+                        item(key = "card_basket") {
+                            BasketCompositionCard(
+                                stats = state.basket,
+                                revealProgress = revealProgress
+                            )
+                        }
+                    }
+                }
+
+                // 3 skiltis – „Parduotuvės“
+                2 -> LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = pagePadding,
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    item(key = "card_stores") {
+                        StoreSpendingCard(
+                            stats = state.stores,
+                            totalRealDiscounts = state.discountsLoyalty.totalDiscountSaved + state.discountsLoyalty.totalLoyaltyUsed,
+                            revealProgress = revealProgress,
+                            onStoreClick = { store -> storeDialogTarget = store }
+                        )
+                    }
+                }
+
+                // 4 skiltis – „Lojalumas“
+                else -> LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = pagePadding,
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    item(key = "card_discounts") {
+                        DiscountsLoyaltyCard(
+                            stats = state.discountsLoyalty,
+                            revealProgress = revealProgress
+                        )
+                    }
+                }
             }
-        }
-
-        // B) Mano infliacija (tamsus stiklas su švytinčiu puslankiu ir šampaninio aukso akcentu)
-        item(key = "card_inflation") {
-            InflationCard(
-                stats = state.inflation,
-                revealProgress = revealProgress,
-                onOpenBasket = { showInflationBasket = true },
-                modifier = subtleParallaxMod
-            )
-        }
-
-        // C) Išleista per mėnesį / metus
-        item(key = "card_spending") {
-            MonthlySpendingCard(
-                range = state.range,
-                stats = state.spending,
-                revealProgress = revealProgress
-            )
-        }
-
-        // D) Išlaidos pagal kategorijas su palyginimu (MoM %) ir švytinčiomis proporcijų juostelėmis
-        if (state.categorySpendingMoM.isNotEmpty()) {
-            item(key = "card_category_mom") {
-                CategoryMoMCard(
-                    rows = state.categorySpendingMoM,
-                    showComparison = state.range != StatsRange.ALL,
-                    revealProgress = revealProgress
-                )
-            }
-        }
-
-        // E) Krepšelio sudėtis (rodoma tik jei įjungta nustatymuose)
-        if (state.showBasketComposition) {
-            item(key = "card_basket") {
-                BasketCompositionCard(
-                    stats = state.basket,
-                    revealProgress = revealProgress
-                )
-            }
-        }
-
-        // F) Išlaidos pagal parduotuves (smaragdo/turkio/aukso žiedas + pilnas sąrašas + nuolaidos)
-        item(key = "card_stores") {
-            StoreSpendingCard(
-                stats = state.stores,
-                totalRealDiscounts = state.discountsLoyalty.totalDiscountSaved + state.discountsLoyalty.totalLoyaltyUsed,
-                revealProgress = revealProgress,
-                onStoreClick = { store -> storeDialogTarget = store }
-            )
-        }
-
-        // G) Pajamos ir išlaidos per 6 mėnesius (permatomos kapsulinės kolonos + auksinė balanso kreivė)
-        item(key = "card_cashflow") {
-            SixMonthCashflowCard(
-                stats = state.cashflow6m,
-                revealProgress = revealProgress
-            )
-        }
-
-        // H) Nuolaidos ir lojalumo pinigai (visa detali informacija + parduotuvių proporcijos)
-        item(key = "card_discounts") {
-            DiscountsLoyaltyCard(
-                stats = state.discountsLoyalty,
-                revealProgress = revealProgress
-            )
         }
     }
 
@@ -371,6 +452,136 @@ fun MoneyScreen(
     }
 }
 
+// ---------- 4 braukiamų skilčių juosta (Apžvalga · Kategorijos · Parduotuvės · Lojalumas) ----------
+
+@Composable
+private fun AnalyticsSwipeTabsBar(
+    tabs: List<String>,
+    selectedIndex: Int,
+    onSelectTab: (Int) -> Unit
+) {
+    val gold = ForestColors.ChampagneGold
+    val emerald = ForestColors.Emerald
+    val isDark = ForestColors.IsDark
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(42.dp)
+                .clip(CircleShape)
+                .background(if (isDark) Color(0xFF0A1912).copy(alpha = 0.80f) else Color(0xEEFFFFFF))
+                .border(
+                    width = 1.dp,
+                    brush = Brush.linearGradient(
+                        listOf(
+                            Color(0xFFFFF3D6).copy(alpha = 0.28f),
+                            gold.copy(alpha = 0.25f),
+                            emerald.copy(alpha = 0.28f),
+                            Color.White.copy(alpha = 0.06f)
+                        )
+                    ),
+                    shape = CircleShape
+                )
+                .padding(3.dp)
+        ) {
+            val tabCount = tabs.size.coerceAtLeast(1)
+            val tabWidth = maxWidth / tabCount.toFloat()
+            val indicatorOffset by animateDpAsState(
+                targetValue = tabWidth * selectedIndex,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                ),
+                label = "analyticsTabSlide"
+            )
+
+            // Švytinti smaragdinė aktyvi kapsulė
+            Box(
+                modifier = Modifier
+                    .offset(x = indicatorOffset)
+                    .width(tabWidth)
+                    .fillMaxHeight()
+                    .clip(CircleShape)
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(Color(0xFF2ED188), Color(0xFF059669))
+                        )
+                    )
+                    .border(
+                        width = 1.dp,
+                        brush = Brush.linearGradient(
+                            listOf(Color.White.copy(alpha = 0.45f), Color(0xFF6EE7B7).copy(alpha = 0.30f))
+                        ),
+                        shape = CircleShape
+                    )
+            )
+
+            Row(modifier = Modifier.fillMaxSize()) {
+                tabs.forEachIndexed { idx, title ->
+                    val active = idx == selectedIndex
+                    val textColor by animateColorAsState(
+                        targetValue = if (active) Color.White else ForestColors.TextSecondary,
+                        label = "analyticsTabColor_$idx"
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(CircleShape)
+                            .pressScaleClickable(pressedScale = 0.96f) { onSelectTab(idx) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = title,
+                            fontSize = 11.5.sp,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                            color = textColor,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+
+        // 4 mini taškeliai + subtilus užrašas „Braukite tarp skilčių (X iš 4)“
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                repeat(tabs.size) { idx ->
+                    val active = idx == selectedIndex
+                    val dotColor by animateColorAsState(
+                        targetValue = if (active) gold else Color.White.copy(alpha = 0.22f),
+                        label = "tabDot_$idx"
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(width = if (active) 14.dp else 5.dp, height = 4.5.dp)
+                            .clip(CircleShape)
+                            .background(dotColor)
+                    )
+                }
+            }
+            Text(
+                text = "Braukite tarp skilčių (${selectedIndex + 1} iš ${tabs.size})",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                color = ForestColors.TextSecondary.copy(alpha = 0.82f)
+            )
+        }
+    }
+}
+
 // ---------- Stiklinė „Mėnuo | Metai“ kapsulė su slenkančiu smaragdiniu indikatoriumi ----------
 
 @Composable
@@ -393,7 +604,7 @@ private fun RangeSegmentedPill(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .height(46.dp)
+            .height(42.dp)
             .clip(CircleShape)
             .background(
                 if (isDark) Color(0xFF0A1912).copy(alpha = 0.78f) else Color(0xEEFFFFFF)
@@ -410,7 +621,7 @@ private fun RangeSegmentedPill(
                 ),
                 shape = CircleShape
             )
-            .padding(4.dp)
+            .padding(3.dp)
     ) {
         val segmentWidth = maxWidth / 2f
         val indicatorOffset by animateDpAsState(
@@ -422,7 +633,6 @@ private fun RangeSegmentedPill(
             label = "rangeSlideOffset"
         )
 
-        // Sklandžiai slenkantis švytintis smaragdinis indikatorius
         Box(
             modifier = Modifier
                 .offset(x = indicatorOffset)
@@ -534,14 +744,14 @@ private fun GlassPeriodPillSwitcher(
                         Modifier
                     }
                 )
-                .padding(horizontal = 6.dp, vertical = 4.dp),
+                .padding(horizontal = 6.dp, vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             if (showArrows) {
                 Box(
                     modifier = Modifier
-                        .size(30.dp)
+                        .size(28.dp)
                         .clip(CircleShape)
                         .pressScaleClickable(pressedScale = 0.88f, onClick = onPrevious),
                     contentAlignment = Alignment.Center
@@ -550,7 +760,7 @@ private fun GlassPeriodPillSwitcher(
                         imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                         contentDescription = "Ankstesnis laikotarpis",
                         tint = gold,
-                        modifier = Modifier.size(19.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
@@ -558,7 +768,7 @@ private fun GlassPeriodPillSwitcher(
                 modifier = Modifier
                     .clip(CircleShape)
                     .pressScaleClickable(pressedScale = 0.95f, onClick = onDateClick)
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
@@ -566,7 +776,7 @@ private fun GlassPeriodPillSwitcher(
                     imageVector = Icons.Default.CalendarMonth,
                     contentDescription = "Pasirinkti datą kalendoriuje",
                     tint = ForestColors.Mint,
-                    modifier = Modifier.size(15.dp)
+                    modifier = Modifier.size(14.dp)
                 )
                 Text(
                     text = label,
@@ -580,7 +790,7 @@ private fun GlassPeriodPillSwitcher(
             if (showArrows) {
                 Box(
                     modifier = Modifier
-                        .size(30.dp)
+                        .size(28.dp)
                         .clip(CircleShape)
                         .pressScaleClickable(pressedScale = 0.88f, onClick = onNext),
                     contentAlignment = Alignment.Center
@@ -589,7 +799,7 @@ private fun GlassPeriodPillSwitcher(
                         imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                         contentDescription = "Kitas laikotarpis",
                         tint = gold,
-                        modifier = Modifier.size(19.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
@@ -600,7 +810,7 @@ private fun GlassPeriodPillSwitcher(
 private const val FILTER_ALL_CATEGORIES = "Visos"
 private const val FILTER_HEATING_FUEL = "Šildymas / Kuras"
 
-// ---------- A) Metų išlaidos (rodoma „Metai“ režime) ----------
+// ---------- 1 SKILTIS (APŽVALGA): Metų išlaidos („Metai“ režime) ----------
 
 @Composable
 private fun YearlyBarChartCard(
@@ -635,14 +845,19 @@ private fun YearlyBarChartCard(
         }
     }
 
+    val selectedCatIdx = availableCategories.indexOf(selectedCategory).coerceAtLeast(0)
+    val accentColor = if (selectedCategory == FILTER_ALL_CATEGORIES) {
+        VIVID_CHART_PALETTE[0] // Elektrinė mėlyna
+    } else {
+        VIVID_CHART_PALETTE[selectedCatIdx % VIVID_CHART_PALETTE.size]
+    }
+
     val totalSum = barValues.sum()
     val nonZeroMonths = barValues.count { it > 0.0 }.coerceAtLeast(1)
     val avgMonthly = totalSum / nonZeroMonths
     val maxVal = (barValues.maxOrNull() ?: 0.0).coerceAtLeast(1.0)
     val safeSelectedIdx = selectedBarIndex.coerceIn(0, (bars.size - 1).coerceAtLeast(0))
     val gold = ForestColors.ChampagneGold
-    val emerald = ForestColors.Emerald
-    val mint = ForestColors.Mint
 
     GlassCard(
         modifier = modifier.fillMaxWidth(),
@@ -665,33 +880,26 @@ private fun YearlyBarChartCard(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        // Stiklinės filtrų kapsulės (aktyvi švyti smaragdu)
+        // Stiklinės filtrų kapsulės su unikaliomis ryškiomis spalvomis
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            availableCategories.forEach { cat ->
+            availableCategories.forEachIndexed { idx, cat ->
                 val active = selectedCategory == cat
+                val chipAccent = if (cat == FILTER_ALL_CATEGORIES) VIVID_CHART_PALETTE[0] else VIVID_CHART_PALETTE[idx % VIVID_CHART_PALETTE.size]
                 Box(
                     modifier = Modifier
                         .clip(CircleShape)
                         .background(
-                            if (active) {
-                                Brush.horizontalGradient(listOf(Color(0xFF2ED188), Color(0xFF059669)))
-                            } else {
-                                Brush.horizontalGradient(
-                                    listOf(
-                                        Color(0xFF0B1C14).copy(alpha = 0.65f),
-                                        Color(0xFF0B1C14).copy(alpha = 0.65f)
-                                    )
-                                )
-                            }
+                            if (active) chipAccent.copy(alpha = 0.88f)
+                            else Color(0xFF0B1C14).copy(alpha = 0.65f)
                         )
                         .border(
                             width = 1.dp,
-                            color = if (active) Color.White.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.14f),
+                            color = if (active) Color.White.copy(alpha = 0.55f) else chipAccent.copy(alpha = 0.35f),
                             shape = CircleShape
                         )
                         .pressScaleClickable(pressedScale = 0.94f) { selectedCategory = cat }
@@ -710,7 +918,6 @@ private fun YearlyBarChartCard(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        // Pasirinkto mėnesio suma
         if (bars.isNotEmpty()) {
             val chosenBar = bars[safeSelectedIdx]
             val chosenAmt = barValues[safeSelectedIdx]
@@ -718,8 +925,8 @@ private fun YearlyBarChartCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xFF07140E).copy(alpha = 0.62f))
-                    .border(1.dp, emerald.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                    .background(Color(0xFF07140E).copy(alpha = 0.66f))
+                    .border(1.dp, accentColor.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
                     .padding(horizontal = 12.dp, vertical = 9.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
@@ -734,14 +941,13 @@ private fun YearlyBarChartCard(
                     text = Formatters.formatEur(chosenAmt),
                     style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
                     fontWeight = FontWeight.Bold,
-                    color = mint
+                    color = accentColor
                 )
             }
         }
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // Permatomi švytintys smaragdiniai stulpeliai su ryškia viršutine briauna ir glow aplink pasirinktą mėnesį
         val chartHeight = 156.dp
         Box(
             modifier = Modifier
@@ -753,10 +959,10 @@ private fun YearlyBarChartCard(
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val y = size.height * (1f - avgFraction)
                     drawLine(
-                        color = gold.copy(alpha = 0.72f),
+                        color = gold.copy(alpha = 0.78f),
                         start = Offset(0f, y),
                         end = Offset(size.width, y),
-                        strokeWidth = 1.4.dp.toPx(),
+                        strokeWidth = 1.5.dp.toPx(),
                         pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
                     )
                 }
@@ -794,13 +1000,12 @@ private fun YearlyBarChartCard(
                             val barTop = size.height - barH
                             val cr = CornerRadius(8.dp.toPx(), 8.dp.toPx())
 
-                            // Švelnus švytėjimas aplink pasirinktą mėnesį
                             if (isSelected && amount > 0.0) {
                                 drawRoundRect(
                                     brush = Brush.verticalGradient(
                                         colors = listOf(
-                                            mint.copy(alpha = 0.35f),
-                                            emerald.copy(alpha = 0.14f),
+                                            accentColor.copy(alpha = 0.42f),
+                                            accentColor.copy(alpha = 0.14f),
                                             Color.Transparent
                                         ),
                                         startY = (barTop - 8.dp.toPx()).coerceAtLeast(0f),
@@ -812,19 +1017,18 @@ private fun YearlyBarChartCard(
                                 )
                             }
 
-                            // Permatomas švytintis smaragdinis stulpelis
                             drawRoundRect(
                                 brush = Brush.verticalGradient(
                                     colors = when {
                                         isSelected -> listOf(
-                                            Color(0xFF6EE7B7).copy(alpha = 0.95f),
-                                            emerald.copy(alpha = 0.72f),
-                                            Color(0xFF064E3B).copy(alpha = 0.34f)
+                                            accentColor.copy(alpha = 0.98f),
+                                            accentColor.copy(alpha = 0.72f),
+                                            accentColor.copy(alpha = 0.28f)
                                         )
                                         amount > 0.0 -> listOf(
-                                            mint.copy(alpha = 0.62f),
-                                            emerald.copy(alpha = 0.36f),
-                                            Color(0xFF064E3B).copy(alpha = 0.18f)
+                                            accentColor.copy(alpha = 0.68f),
+                                            accentColor.copy(alpha = 0.36f),
+                                            accentColor.copy(alpha = 0.14f)
                                         )
                                         else -> listOf(Color.White.copy(alpha = 0.08f), Color.Transparent)
                                     },
@@ -836,10 +1040,9 @@ private fun YearlyBarChartCard(
                                 cornerRadius = cr
                             )
 
-                            // Ryški švytinti viršutinė stulpelio briauna
                             if (amount > 0.0) {
                                 drawLine(
-                                    color = if (isSelected) Color(0xFFFFF6DE) else Color(0xFFA7F3D0).copy(alpha = 0.80f),
+                                    color = if (isSelected) Color.White else accentColor.copy(alpha = 0.95f),
                                     start = Offset(barLeft + 4.dp.toPx(), barTop + 1.dp.toPx()),
                                     end = Offset(barLeft + barW - 4.dp.toPx(), barTop + 1.dp.toPx()),
                                     strokeWidth = if (isSelected) 2.2.dp.toPx() else 1.5.dp.toPx(),
@@ -864,7 +1067,7 @@ private fun YearlyBarChartCard(
                     text = bar.shortLabel,
                     fontSize = 10.sp,
                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                    color = if (isSelected) mint else ForestColors.TextSecondary,
+                    color = if (isSelected) accentColor else ForestColors.TextSecondary,
                     textAlign = TextAlign.Center,
                     maxLines = 1,
                     overflow = TextOverflow.Clip,
@@ -877,7 +1080,7 @@ private fun YearlyBarChartCard(
     }
 }
 
-// ---------- B) Mano infliacija (švytintis puslankio lankas + 5 mini stikliniai brūkšneliai) ----------
+// ---------- 1 SKILTIS (APŽVALGA): Mano infliacija ----------
 
 @Composable
 private fun InflationCard(
@@ -933,13 +1136,11 @@ private fun InflationCard(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // Kairė: švytintis puslankio lankas (smaragdas -> šampaninis auksas) | Dešinė: pilna esama informacija
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Švytintis puslankio indikatorius (Canvas)
             Box(
                 modifier = Modifier.size(width = 128.dp, height = 112.dp),
                 contentAlignment = Alignment.Center
@@ -956,7 +1157,6 @@ private fun InflationCard(
                     val fullSweep = 230f
                     val activeSweep = fullSweep * gaugeSweepFraction * revealProgress
 
-                    // Stiklinis foninis lankas
                     drawArc(
                         color = Color.White.copy(alpha = 0.09f),
                         startAngle = startAngle,
@@ -968,7 +1168,6 @@ private fun InflationCard(
                     )
 
                     if (activeSweep > 1f) {
-                        // Švytėjimo sluoksnis (glow)
                         drawArc(
                             brush = Brush.horizontalGradient(
                                 colors = listOf(mint.copy(alpha = 0.28f), gold.copy(alpha = 0.30f))
@@ -980,7 +1179,6 @@ private fun InflationCard(
                             size = arcSize,
                             style = Stroke(width = glowW, cap = StrokeCap.Round)
                         )
-                        // Ryškus gradientinis lankas (#34D399 -> #E6C27A)
                         drawArc(
                             brush = Brush.horizontalGradient(
                                 colors = listOf(EMERALD_BRIGHT, GOLD_MAIN, GOLD_LIGHT)
@@ -1019,7 +1217,6 @@ private fun InflationCard(
                 }
             }
 
-            // Dešinė: pilna esama informacija ir 5 mini stikliniai progreso brūkšneliai
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(5.dp)
@@ -1109,7 +1306,6 @@ private fun InflationCard(
                     }
                 }
 
-                // Krepšelis: X/5 prekių su 5 mini stikliniais progreso brūkšneliais
                 val totalSegments = stats.minRequired.coerceAtLeast(5)
                 val filledCount = if (stats.source == InflationSource.USER_BASKET) {
                     stats.basketItems.size.coerceIn(0, totalSegments)
@@ -1155,7 +1351,6 @@ private fun InflationCard(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // Pilno pločio stiklinė kapsulė su auksiniu akcentu „Įvesti / tvarkyti krepšelį“
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1194,7 +1389,7 @@ private fun InflationCard(
     }
 }
 
-// ---------- C) Išleista per mėnesį / metus ----------
+// ---------- 1 SKILTIS (APŽVALGA): Išleista per mėnesį / metus ----------
 
 @Composable
 private fun MonthlySpendingCard(
@@ -1203,9 +1398,7 @@ private fun MonthlySpendingCard(
     revealProgress: Float
 ) {
     val strings = LocalAppStrings.current
-    val gold = ForestColors.ChampagneGold
     val mint = ForestColors.Mint
-    val emerald = ForestColors.Emerald
 
     val cardTitle = when (range) {
         StatsRange.MONTH -> strings.cardSpentMonth
@@ -1258,12 +1451,12 @@ private fun MonthlySpendingCard(
             )
             stats.percentChange?.let { pct ->
                 val isIncrease = pct > 0.0
-                val pillColor = if (isIncrease) gold else mint
+                val pillColor = if (isIncrease) CASHFLOW_EXPENSE_ORANGE else CASHFLOW_INCOME_EMERALD
                 Box(
                     modifier = Modifier
                         .clip(CircleShape)
-                        .background(pillColor.copy(alpha = 0.16f))
-                        .border(1.dp, pillColor.copy(alpha = 0.45f), CircleShape)
+                        .background(pillColor.copy(alpha = 0.18f))
+                        .border(1.dp, pillColor.copy(alpha = 0.50f), CircleShape)
                         .padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
                     Text(
@@ -1288,7 +1481,7 @@ private fun MonthlySpendingCard(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Plona švytinti horizontali smaragdo–aukso progreso juostelė
+        // Plona kontrastinga progreso juosta (elektrinė mėlyna -> žydra -> oranžinė)
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1305,24 +1498,27 @@ private fun MonthlySpendingCard(
             )
             val fillW = (size.width * barRatio * revealProgress).coerceAtLeast(h)
             drawRoundRect(
-                brush = Brush.horizontalGradient(listOf(mint.copy(alpha = 0.35f), gold.copy(alpha = 0.35f))),
+                brush = Brush.horizontalGradient(
+                    listOf(VIVID_CHART_PALETTE[0].copy(alpha = 0.36f), CASHFLOW_EXPENSE_ORANGE.copy(alpha = 0.36f))
+                ),
                 topLeft = Offset(0f, 0f),
                 size = Size(fillW, size.height),
                 cornerRadius = CornerRadius(size.height / 2f, size.height / 2f)
             )
             drawRoundRect(
-                brush = Brush.horizontalGradient(listOf(emerald, mint, gold)),
+                brush = Brush.horizontalGradient(
+                    listOf(VIVID_CHART_PALETTE[0], CASHFLOW_NET_CYAN, CASHFLOW_EXPENSE_ORANGE)
+                ),
                 topLeft = Offset(0f, y),
                 size = Size(fillW, h),
                 cornerRadius = r
             )
         }
 
-        // Stiklinė smaragdinė kapsulė „Likutis: ... (sutaupyta ... %)“
         if (stats.incomeInPeriod > 0.0) {
             Spacer(modifier = Modifier.height(12.dp))
             val isPositive = stats.netBalance >= 0.0
-            val balanceColor = if (isPositive) mint else ForestColors.Coral
+            val balanceColor = if (isPositive) mint else VIVID_CHART_PALETTE[4]
             val balanceText = if (isPositive) {
                 val pct = (stats.savingsPercent ?: 0).coerceAtLeast(0)
                 "Likutis: +${Formatters.formatEur(stats.netBalance)} (sutaupyta $pct %)"
@@ -1334,7 +1530,7 @@ private fun MonthlySpendingCard(
                     .fillMaxWidth()
                     .clip(CircleShape)
                     .background(balanceColor.copy(alpha = 0.14f))
-                    .border(1.dp, balanceColor.copy(alpha = 0.42f), CircleShape)
+                    .border(1.dp, balanceColor.copy(alpha = 0.45f), CircleShape)
                     .padding(horizontal = 14.dp, vertical = 8.dp)
             ) {
                 Text(
@@ -1348,7 +1544,302 @@ private fun MonthlySpendingCard(
     }
 }
 
-// ---------- D) Išlaidos pagal kategorijas (vienas stiklinis blokas su švytinčiomis proporcijų juostelėmis) ----------
+// ---------- 1 SKILTIS (APŽVALGA): Pajamos (#10B981), Išlaidos (#F97316), Likutis (#38BDF8) ----------
+
+@Composable
+private fun SixMonthCashflowCard(
+    stats: SixMonthCashflowStats,
+    revealProgress: Float
+) {
+    val strings = LocalAppStrings.current
+    val axisColor = Color.White.copy(alpha = 0.14f)
+    var selectedIdx by remember(stats.months.size) { mutableStateOf<Int?>(null) }
+
+    GlassCard(
+        cornerRadius = 22.dp,
+        contentPadding = PaddingValues(18.dp)
+    ) {
+        Text(
+            text = strings.cardCashflowTitle,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = ForestColors.TextPrimary
+        )
+
+        val points = stats.months
+        val inspected = selectedIdx?.takeIf { it in points.indices }?.let { points[it] }
+        if (inspected != null) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(CircleShape)
+                    .background(Color(0xFF07140E).copy(alpha = 0.72f))
+                    .border(1.dp, CASHFLOW_NET_CYAN.copy(alpha = 0.48f), CircleShape)
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = inspected.shortLabel,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = CASHFLOW_NET_CYAN
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "+${Formatters.formatEur(inspected.income)}",
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                        fontWeight = FontWeight.SemiBold,
+                        color = CASHFLOW_INCOME_EMERALD
+                    )
+                    Text(
+                        text = "-${Formatters.formatEur(inspected.expenses)}",
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                        fontWeight = FontWeight.SemiBold,
+                        color = CASHFLOW_EXPENSE_ORANGE
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        if (points.isEmpty()) {
+            Text(
+                text = "Nėra duomenų.",
+                style = MaterialTheme.typography.bodySmall,
+                color = ForestColors.TextSecondary
+            )
+        } else {
+            val maxVal = max(
+                points.maxOfOrNull { max(it.income, it.expenses) } ?: 0.0,
+                1.0
+            )
+
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(164.dp)
+            ) {
+                val count = points.size
+                val slotWidth = size.width / count
+                val barWidth = (slotWidth * 0.28f).coerceAtMost(18.dp.toPx())
+                val gap = 4.dp.toPx()
+                val bottomY = size.height - 2.dp.toPx()
+                val maxBarH = size.height - 18.dp.toPx()
+                val radius = CornerRadius(barWidth / 2f, barWidth / 2f)
+
+                drawLine(
+                    color = axisColor,
+                    start = Offset(0f, bottomY),
+                    end = Offset(size.width, bottomY),
+                    strokeWidth = 1.dp.toPx()
+                )
+
+                val trendCoords = mutableListOf<Offset>()
+
+                points.forEachIndexed { idx, pt ->
+                    val centerX = slotWidth * idx + slotWidth / 2f
+                    val incH = (((pt.income / maxVal) * maxBarH).toFloat() * revealProgress)
+                        .coerceAtLeast(if (pt.income > 0) 6f * revealProgress else 0f)
+                    val expH = (((pt.expenses / maxVal) * maxBarH).toFloat() * revealProgress)
+                        .coerceAtLeast(if (pt.expenses > 0) 6f * revealProgress else 0f)
+                    val isDimmed = selectedIdx != null && selectedIdx != idx
+                    val alphaMul = if (isDimmed) 0.30f else 1f
+
+                    // Pajamos – švytinti smaragdinė (#10B981)
+                    if (incH > 1f) {
+                        val incLeft = centerX - gap / 2f - barWidth
+                        val incTop = bottomY - incH
+                        // Glow sluoksnis
+                        drawRoundRect(
+                            color = CASHFLOW_INCOME_EMERALD.copy(alpha = 0.22f * alphaMul),
+                            topLeft = Offset(incLeft - 2.dp.toPx(), (incTop - 2.dp.toPx()).coerceAtLeast(0f)),
+                            size = Size(barWidth + 4.dp.toPx(), incH + 2.dp.toPx()),
+                            cornerRadius = radius
+                        )
+                        drawRoundRect(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    Color(0xFF34D399).copy(alpha = 0.96f * alphaMul),
+                                    CASHFLOW_INCOME_EMERALD.copy(alpha = 0.72f * alphaMul),
+                                    Color(0xFF064E3B).copy(alpha = 0.30f * alphaMul)
+                                ),
+                                startY = incTop,
+                                endY = bottomY
+                            ),
+                            topLeft = Offset(incLeft, incTop),
+                            size = Size(barWidth, incH),
+                            cornerRadius = radius
+                        )
+                        drawRoundRect(
+                            color = Color(0xFFA7F3D0).copy(alpha = 0.55f * alphaMul),
+                            topLeft = Offset(incLeft, incTop),
+                            size = Size(barWidth, incH),
+                            cornerRadius = radius,
+                            style = Stroke(width = 0.9.dp.toPx())
+                        )
+                    }
+
+                    // Išlaidos – ryški oranžinė / gintarinė (#F97316)
+                    if (expH > 1f) {
+                        val expLeft = centerX + gap / 2f
+                        val expTop = bottomY - expH
+                        // Glow sluoksnis
+                        drawRoundRect(
+                            color = CASHFLOW_EXPENSE_ORANGE.copy(alpha = 0.24f * alphaMul),
+                            topLeft = Offset(expLeft - 2.dp.toPx(), (expTop - 2.dp.toPx()).coerceAtLeast(0f)),
+                            size = Size(barWidth + 4.dp.toPx(), expH + 2.dp.toPx()),
+                            cornerRadius = radius
+                        )
+                        drawRoundRect(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    Color(0xFFFB923C).copy(alpha = 0.96f * alphaMul),
+                                    CASHFLOW_EXPENSE_ORANGE.copy(alpha = 0.75f * alphaMul),
+                                    Color(0xFF7C2D12).copy(alpha = 0.30f * alphaMul)
+                                ),
+                                startY = expTop,
+                                endY = bottomY
+                            ),
+                            topLeft = Offset(expLeft, expTop),
+                            size = Size(barWidth, expH),
+                            cornerRadius = radius
+                        )
+                        drawRoundRect(
+                            color = Color(0xFFFED7AA).copy(alpha = 0.55f * alphaMul),
+                            topLeft = Offset(expLeft, expTop),
+                            size = Size(barWidth, expH),
+                            cornerRadius = radius,
+                            style = Stroke(width = 0.9.dp.toPx())
+                        )
+                    }
+
+                    val netNormalized = ((pt.net / maxVal).toFloat() * 0.42f + 0.50f).coerceIn(0.12f, 0.92f)
+                    val animatedY = bottomY - (netNormalized * maxBarH * revealProgress)
+                    trendCoords.add(Offset(centerX, animatedY))
+                }
+
+                // Likučio kreivė – ryški žydra (#38BDF8) su šviečiančiais mazgais
+                if (trendCoords.size >= 2) {
+                    val bezier = Path().apply {
+                        moveTo(trendCoords.first().x, trendCoords.first().y)
+                        for (i in 0 until trendCoords.lastIndex) {
+                            val p0 = trendCoords[i]
+                            val p1 = trendCoords[i + 1]
+                            val midX = (p0.x + p1.x) / 2f
+                            cubicTo(midX, p0.y, midX, p1.y, p1.x, p1.y)
+                        }
+                    }
+                    drawPath(
+                        path = bezier,
+                        color = CASHFLOW_NET_CYAN.copy(alpha = 0.32f),
+                        style = Stroke(width = 8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    )
+                    drawPath(
+                        path = bezier,
+                        color = CASHFLOW_NET_CYAN,
+                        style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    )
+                    trendCoords.forEachIndexed { idx, pt ->
+                        val active = selectedIdx == idx
+                        drawCircle(
+                            color = CASHFLOW_NET_CYAN.copy(alpha = if (active) 0.55f else 0.32f),
+                            radius = if (active) 8.dp.toPx() else 5.5.dp.toPx(),
+                            center = pt
+                        )
+                        drawCircle(
+                            color = Color.White,
+                            radius = if (active) 3.2.dp.toPx() else 2.4.dp.toPx(),
+                            center = pt
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Row(modifier = Modifier.fillMaxWidth()) {
+                points.forEachIndexed { idx, pt ->
+                    val netInt = pt.net.roundToInt()
+                    val isSelected = selectedIdx == idx
+                    val netColor = when {
+                        isSelected -> CASHFLOW_NET_CYAN
+                        netInt > 0 -> CASHFLOW_NET_CYAN
+                        netInt < 0 -> VIVID_CHART_PALETTE[4]
+                        else -> ForestColors.TextSecondary
+                    }
+                    val netLabel = when {
+                        netInt > 0 -> "+$netInt €"
+                        netInt < 0 -> "$netInt €"
+                        else -> "0 €"
+                    }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (isSelected) CASHFLOW_NET_CYAN.copy(alpha = 0.14f) else Color.Transparent)
+                            .pressScaleClickable(pressedScale = 0.94f) {
+                                selectedIdx = if (selectedIdx == idx) null else idx
+                            }
+                            .padding(vertical = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = pt.shortLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                            color = if (isSelected) CASHFLOW_NET_CYAN else ForestColors.TextSecondary,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = netLabel,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = netColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Clip
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                LegendSquare(color = CASHFLOW_INCOME_EMERALD, label = strings.legendIncome)
+                LegendSquare(color = CASHFLOW_EXPENSE_ORANGE, label = strings.legendExpense)
+                LegendSquare(color = CASHFLOW_NET_CYAN, label = "Likutis")
+            }
+        }
+    }
+}
+
+@Composable
+private fun LegendSquare(color: Color, label: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier
+                .size(10.dp)
+                .clip(CircleShape)
+                .background(color)
+        )
+        Spacer(modifier = Modifier.width(5.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = ForestColors.TextSecondary
+        )
+    }
+}
+
+// ---------- 2 SKILTIS (KATEGORIJOS): Išlaidos pagal kategorijas su unikaliomis ryškiomis spalvomis ----------
 
 @Composable
 private fun CategoryMoMCard(
@@ -1358,8 +1849,6 @@ private fun CategoryMoMCard(
 ) {
     val totalCatSum = remember(rows) { rows.sumOf { it.currentAmount }.coerceAtLeast(1.0) }
     val maxCatAmt = remember(rows) { (rows.maxOfOrNull { it.currentAmount } ?: 1.0).coerceAtLeast(1.0) }
-    val gold = ForestColors.ChampagneGold
-    val mint = ForestColors.Mint
 
     GlassCard(
         cornerRadius = 22.dp,
@@ -1386,28 +1875,37 @@ private fun CategoryMoMCard(
             if (idx > 0) {
                 HorizontalDivider(
                     color = Color.White.copy(alpha = 0.08f),
-                    modifier = Modifier.padding(vertical = 9.dp)
+                    modifier = Modifier.padding(vertical = 10.dp)
                 )
             }
             val barFraction = ((row.currentAmount / maxCatAmt).toFloat().coerceIn(0.05f, 1f)) * revealProgress
             val sharePct = ((row.currentAmount / totalCatSum) * 100.0).roundToInt()
-            val accentColor = LUXURY_EMERALD_GOLD_PALETTE[idx % LUXURY_EMERALD_GOLD_PALETTE.size]
+            val accentColor = VIVID_CHART_PALETTE[idx % VIVID_CHART_PALETTE.size]
 
-            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    CategoryIconCircle(
-                        category = row.category,
-                        size = 34.dp,
-                        iconSize = 17.dp
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(accentColor.copy(alpha = 0.16f))
+                            .border(1.2.dp, accentColor.copy(alpha = 0.65f), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CategoryIconCircle(
+                            category = row.category,
+                            size = 28.dp,
+                            iconSize = 15.dp
+                        )
+                    }
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
                         text = row.category,
                         style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium,
+                        fontWeight = FontWeight.SemiBold,
                         color = ForestColors.TextPrimary,
                         modifier = Modifier.weight(1f),
                         maxLines = 1,
@@ -1418,19 +1916,20 @@ private fun CategoryMoMCard(
                         text = Formatters.formatEur(row.currentAmount),
                         style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
                         fontWeight = FontWeight.Bold,
-                        color = ForestColors.TextPrimary
+                        color = Color.White
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = "$sharePct %",
                         style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                        color = gold
+                        fontWeight = FontWeight.Bold,
+                        color = accentColor
                     )
                     if (showComparison && row.percentChange != null) {
                         val rounded = row.percentChange.roundToInt()
                         val (badgeText, badgeColor) = when {
-                            rounded < 0 -> "↓ $rounded %" to mint
-                            rounded > 0 -> "↑ +$rounded %" to ForestColors.Coral
+                            rounded < 0 -> "↓ $rounded %" to CASHFLOW_INCOME_EMERALD
+                            rounded > 0 -> "↑ +$rounded %" to VIVID_CHART_PALETTE[4]
                             else -> "0 %" to ForestColors.TextSecondary
                         }
                         Spacer(modifier = Modifier.width(6.dp))
@@ -1438,7 +1937,7 @@ private fun CategoryMoMCard(
                             modifier = Modifier
                                 .clip(CircleShape)
                                 .background(badgeColor.copy(alpha = 0.16f))
-                                .border(0.8.dp, badgeColor.copy(alpha = 0.35f), CircleShape)
+                                .border(0.8.dp, badgeColor.copy(alpha = 0.40f), CircleShape)
                                 .padding(horizontal = 7.dp, vertical = 2.dp)
                         ) {
                             Text(
@@ -1451,30 +1950,34 @@ private fun CategoryMoMCard(
                     }
                 }
 
-                // Plona švytinti proporcijos juostelė
+                // Švytinti tos pačios unikalios spalvos proporcijos juosta
                 Canvas(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(6.dp)
+                        .height(8.dp)
                 ) {
-                    val h = 4.dp.toPx()
+                    val h = 5.dp.toPx()
                     val y = (size.height - h) / 2f
                     val r = CornerRadius(h / 2f, h / 2f)
                     drawRoundRect(
-                        color = Color.White.copy(alpha = 0.07f),
+                        color = Color.White.copy(alpha = 0.08f),
                         topLeft = Offset(0f, y),
                         size = Size(size.width, h),
                         cornerRadius = r
                     )
                     val w = (size.width * barFraction).coerceAtLeast(h)
+                    // Glow sluoksnis
                     drawRoundRect(
-                        color = accentColor.copy(alpha = 0.28f),
+                        color = accentColor.copy(alpha = 0.34f),
                         topLeft = Offset(0f, 0f),
                         size = Size(w, size.height),
                         cornerRadius = CornerRadius(size.height / 2f, size.height / 2f)
                     )
+                    // Ryški juosta
                     drawRoundRect(
-                        brush = Brush.horizontalGradient(listOf(accentColor, gold.copy(alpha = 0.85f))),
+                        brush = Brush.horizontalGradient(
+                            listOf(accentColor, accentColor.copy(alpha = 0.78f))
+                        ),
                         topLeft = Offset(0f, y),
                         size = Size(w, h),
                         cornerRadius = r
@@ -1485,7 +1988,7 @@ private fun CategoryMoMCard(
     }
 }
 
-// ---------- E) Krepšelio sudėtis (švytinčios smaragdo / turkio / šampaninio aukso kapsulinės juostos) ----------
+// ---------- 2 SKILTIS (KATEGORIJOS): Krepšelio sudėtis su ryškiomis atskiriamomis spalvomis ----------
 
 @Composable
 private fun BasketCompositionCard(
@@ -1494,8 +1997,6 @@ private fun BasketCompositionCard(
 ) {
     val strings = LocalAppStrings.current
     var highlightedName by remember(stats.categories) { mutableStateOf<String?>(null) }
-    val gold = ForestColors.ChampagneGold
-    val mint = ForestColors.Mint
 
     GlassCard(
         cornerRadius = 22.dp,
@@ -1522,7 +2023,7 @@ private fun BasketCompositionCard(
                 color = ForestColors.TextSecondary
             )
         } else {
-            // Viršutinė interaktyvi smaragdo / turkio / šampaninio aukso kapsulinė juosta
+            // Viršutinė interaktyvi daugiaspalvė švytinti kapsulinė juosta
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1535,10 +2036,10 @@ private fun BasketCompositionCard(
             ) {
                 stats.categories.forEachIndexed { idx, cat ->
                     val weight = cat.sharePercent.toFloat().coerceAtLeast(1.8f)
-                    val segColor = LUXURY_EMERALD_GOLD_PALETTE[idx % LUXURY_EMERALD_GOLD_PALETTE.size]
+                    val segColor = VIVID_CHART_PALETTE[idx % VIVID_CHART_PALETTE.size]
                     val isDimmed = highlightedName != null && highlightedName != cat.name
                     val segAlpha by animateFloatAsState(
-                        targetValue = if (isDimmed) 0.26f else 0.95f,
+                        targetValue = if (isDimmed) 0.25f else 0.96f,
                         animationSpec = spring(stiffness = Spring.StiffnessMedium),
                         label = "basketSegAlpha_$idx"
                     )
@@ -1549,7 +2050,7 @@ private fun BasketCompositionCard(
                             .clip(CircleShape)
                             .background(
                                 Brush.horizontalGradient(
-                                    listOf(segColor.copy(alpha = segAlpha), segColor.copy(alpha = segAlpha * 0.72f))
+                                    listOf(segColor.copy(alpha = segAlpha), segColor.copy(alpha = segAlpha * 0.78f))
                                 )
                             )
                             .pressScaleClickable(pressedScale = 0.96f) {
@@ -1563,19 +2064,19 @@ private fun BasketCompositionCard(
 
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 stats.categories.forEachIndexed { idx, cat ->
-                    val segColor = LUXURY_EMERALD_GOLD_PALETTE[idx % LUXURY_EMERALD_GOLD_PALETTE.size]
+                    val segColor = VIVID_CHART_PALETTE[idx % VIVID_CHART_PALETTE.size]
                     val isSelected = highlightedName == cat.name
                     val barFraction = ((cat.sharePercent.toFloat() / 100f).coerceIn(0.04f, 1f)) * revealProgress
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
-                            .background(if (isSelected) gold.copy(alpha = 0.10f) else Color.Transparent)
+                            .background(if (isSelected) segColor.copy(alpha = 0.14f) else Color.Transparent)
                             .pressScaleClickable(pressedScale = 0.98f) {
                                 highlightedName = if (highlightedName == cat.name) null else cat.name
                             }
                             .padding(horizontal = 4.dp, vertical = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -1583,7 +2084,7 @@ private fun BasketCompositionCard(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(10.dp)
+                                    .size(11.dp)
                                     .clip(CircleShape)
                                     .background(segColor)
                             )
@@ -1592,7 +2093,7 @@ private fun BasketCompositionCard(
                                 text = cat.name,
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (isSelected) gold else ForestColors.TextPrimary,
+                                color = if (isSelected) segColor else ForestColors.TextPrimary,
                                 modifier = Modifier.weight(1f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -1601,27 +2102,27 @@ private fun BasketCompositionCard(
                                 text = "${cat.sharePercent.roundToInt()} %",
                                 style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
                                 fontWeight = FontWeight.Bold,
-                                color = ForestColors.TextPrimary
+                                color = Color.White
                             )
                             cat.percentagePointDelta?.let { delta ->
                                 val roundedDelta = delta.roundToInt()
                                 val deltaColor = when {
-                                    roundedDelta > 0 -> gold
-                                    roundedDelta < 0 -> mint
+                                    roundedDelta > 0 -> CASHFLOW_EXPENSE_ORANGE
+                                    roundedDelta < 0 -> CASHFLOW_INCOME_EMERALD
                                     else -> ForestColors.TextSecondary
                                 }
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Box(
                                     modifier = Modifier
                                         .clip(CircleShape)
-                                        .background(deltaColor.copy(alpha = 0.14f))
-                                        .border(0.8.dp, deltaColor.copy(alpha = 0.34f), CircleShape)
+                                        .background(deltaColor.copy(alpha = 0.16f))
+                                        .border(0.8.dp, deltaColor.copy(alpha = 0.42f), CircleShape)
                                         .padding(horizontal = 7.dp, vertical = 2.dp)
                                 ) {
                                     Text(
                                         text = "${if (roundedDelta > 0) "+" else ""}$roundedDelta p. p.",
                                         style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                        fontWeight = FontWeight.SemiBold,
+                                        fontWeight = FontWeight.Bold,
                                         color = deltaColor,
                                         maxLines = 1
                                     )
@@ -1629,24 +2130,33 @@ private fun BasketCompositionCard(
                             }
                         }
 
-                        // Plona švytinti smaragdo / turkio / aukso kapsulinė juosta
-                        Box(
+                        // Švytinti tos pačios spalvos kapsulinė juosta
+                        Canvas(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(4.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.06f))
+                                .height(7.dp)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(barFraction)
-                                    .fillMaxHeight()
-                                    .clip(CircleShape)
-                                    .background(
-                                        Brush.horizontalGradient(
-                                            listOf(segColor.copy(alpha = 0.95f), segColor.copy(alpha = 0.50f))
-                                        )
-                                    )
+                            val h = 4.5.dp.toPx()
+                            val y = (size.height - h) / 2f
+                            val r = CornerRadius(h / 2f, h / 2f)
+                            drawRoundRect(
+                                color = Color.White.copy(alpha = 0.07f),
+                                topLeft = Offset(0f, y),
+                                size = Size(size.width, h),
+                                cornerRadius = r
+                            )
+                            val w = (size.width * barFraction).coerceAtLeast(h)
+                            drawRoundRect(
+                                color = segColor.copy(alpha = 0.30f),
+                                topLeft = Offset(0f, 0f),
+                                size = Size(w, size.height),
+                                cornerRadius = CornerRadius(size.height / 2f, size.height / 2f)
+                            )
+                            drawRoundRect(
+                                color = segColor,
+                                topLeft = Offset(0f, y),
+                                size = Size(w, h),
+                                cornerRadius = r
                             )
                         }
                     }
@@ -1656,7 +2166,7 @@ private fun BasketCompositionCard(
     }
 }
 
-// ---------- F) Išlaidos pagal parduotuves (prabangi smaragdo/turkio/aukso paletė + interaktyvus žiedas) ----------
+// ---------- 3 SKILTIS (PARDUOTUVĖS): Segmentuotas ryškių spalvų žiedas su išorinėmis % žymomis ----------
 
 @Composable
 private fun StoreSpendingCard(
@@ -1668,9 +2178,9 @@ private fun StoreSpendingCard(
     val strings = LocalAppStrings.current
     val haptic = LocalHapticFeedback.current
     val gold = ForestColors.ChampagneGold
-    val emerald = ForestColors.Emerald
     var focusedIndex by remember(stats.stores) { mutableStateOf<Int?>(null) }
     val focusedStore = focusedIndex?.takeIf { it in stats.stores.indices }?.let { stats.stores[it] }
+    val density = LocalDensity.current
 
     GlassCard(
         cornerRadius = 22.dp,
@@ -1684,7 +2194,7 @@ private fun StoreSpendingCard(
             color = ForestColors.TextPrimary
         )
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
         if (stats.stores.isEmpty()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1702,7 +2212,6 @@ private fun StoreSpendingCard(
                 )
             }
         } else {
-            // Interaktyvus žiedas su 2.8° tarpais, StrokeCap.Round ir švytėjimu (glow)
             val segments = remember(stats.stores) {
                 var cursor = -90f
                 stats.stores.mapIndexed { idx, store ->
@@ -1713,14 +2222,23 @@ private fun StoreSpendingCard(
                 }
             }
 
+            val labelPaint = remember(density) {
+                Paint().apply {
+                    isAntiAlias = true
+                    textAlign = Paint.Align.CENTER
+                    textSize = with(density) { 11.sp.toPx() }
+                    typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                }
+            }
+
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 4.dp),
+                    .padding(vertical = 2.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Box(
-                    modifier = Modifier.size(214.dp),
+                    modifier = Modifier.size(270.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Canvas(
@@ -1733,8 +2251,8 @@ private fun StoreSpendingCard(
                                     val dx = offset.x - cx
                                     val dy = offset.y - cy
                                     val dist = hypot(dx, dy)
-                                    val innerR = size.width * 0.25f
-                                    val outerR = size.width * 0.50f
+                                    val innerR = size.width * 0.21f
+                                    val outerR = size.width * 0.44f
                                     if (dist in innerR..outerR) {
                                         var deg = (atan2(dy, dx) * 180.0 / PI).toFloat()
                                         if (deg < -90f) deg += 360f
@@ -1752,20 +2270,21 @@ private fun StoreSpendingCard(
                                 }
                             }
                     ) {
-                        val baseStroke = 20.dp.toPx()
-                        val expandedStroke = 26.dp.toPx()
-                        val glowStroke = 32.dp.toPx()
-                        val pad = 20.dp.toPx()
-                        val diameter = size.minDimension - pad * 2f
-                        val topLeft = Offset(pad, pad)
+                        val baseStroke = 21.dp.toPx()
+                        val expandedStroke = 27.dp.toPx()
+                        val glowStroke = 34.dp.toPx()
+                        val pad = 42.dp.toPx() // Vieta išorinėms % žymoms aplink žiedą
+                        val diameter = (size.minDimension - pad * 2f).coerceAtLeast(100.dp.toPx())
+                        val topLeft = Offset((size.width - diameter) / 2f, (size.height - diameter) / 2f)
                         val arcSize = Size(diameter, diameter)
+                        val cx = size.width / 2f
+                        val cy = size.height / 2f
+                        val ringRadius = diameter / 2f
 
                         // Vidinis šampaninio aukso stiklinis lankelis
                         drawCircle(
-                            brush = Brush.sweepGradient(
-                                listOf(gold.copy(alpha = 0.32f), emerald.copy(alpha = 0.22f), gold.copy(alpha = 0.32f))
-                            ),
-                            radius = diameter / 2f - baseStroke / 2f - 5.dp.toPx(),
+                            color = gold.copy(alpha = 0.26f),
+                            radius = ringRadius - baseStroke / 2f - 5.dp.toPx(),
                             style = Stroke(width = 1.dp.toPx())
                         )
 
@@ -1780,18 +2299,18 @@ private fun StoreSpendingCard(
                             style = Stroke(width = baseStroke)
                         )
 
-                        val gapDeg = 3.0f
+                        val gapDeg = 2.5f
                         segments.forEach { (idx, startAngle, sweep) ->
-                            val segColor = LUXURY_EMERALD_GOLD_PALETTE[idx % LUXURY_EMERALD_GOLD_PALETTE.size]
+                            val segColor = VIVID_CHART_PALETTE[idx % VIVID_CHART_PALETTE.size]
                             val isSelected = focusedIndex == idx
                             val isDimmed = focusedIndex != null && !isSelected
                             val animatedSweep = ((sweep - gapDeg).coerceAtLeast(1.5f)) * revealProgress
                             val strokeW = if (isSelected) expandedStroke else baseStroke
-                            val alpha = if (isDimmed) 0.26f else 0.94f
+                            val alpha = if (isDimmed) 0.25f else 0.96f
 
                             if (!isDimmed && animatedSweep > 1f) {
                                 drawArc(
-                                    color = segColor.copy(alpha = if (isSelected) 0.34f else 0.20f),
+                                    color = segColor.copy(alpha = if (isSelected) 0.38f else 0.22f),
                                     startAngle = startAngle + gapDeg / 2f,
                                     sweepAngle = animatedSweep,
                                     useCenter = false,
@@ -1811,25 +2330,46 @@ private fun StoreSpendingCard(
                                     style = Stroke(width = strokeW, cap = StrokeCap.Round)
                                 )
                             }
+
+                            // Išorinė % žyma prie didesnių segmentų (>= 6 %) arba pasirinkto segmento
+                            val pctInt = (stats.stores[idx].shareOfTotal * 100f).roundToInt()
+                            if (revealProgress > 0.65f && (pctInt >= 6 || isSelected)) {
+                                val midAngleRad = Math.toRadians((startAngle + sweep / 2f).toDouble())
+                                val labelRadius = ringRadius + baseStroke / 2f + 16.dp.toPx()
+                                val lx = cx + (cos(midAngleRad) * labelRadius).toFloat()
+                                val ly = cy + (sin(midAngleRad) * labelRadius).toFloat()
+                                labelPaint.color = if (isDimmed) {
+                                    segColor.copy(alpha = 0.45f).toArgb()
+                                } else {
+                                    segColor.toArgb()
+                                }
+                                drawContext.canvas.nativeCanvas.drawText(
+                                    "$pctInt %",
+                                    lx,
+                                    ly + labelPaint.textSize * 0.35f,
+                                    labelPaint
+                                )
+                            }
                         }
                     }
 
-                    // Centrinė suma (arba pasirinktos parduotuvės suma)
+                    // Centrinė suma (arba pasirinktos parduotuvės duomenys)
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
-                            .padding(horizontal = 28.dp)
+                            .padding(horizontal = 66.dp)
                             .clip(CircleShape)
                             .clickable(enabled = focusedStore != null) {
                                 focusedStore?.let(onStoreClick)
                             }
                     ) {
                         if (focusedStore != null) {
+                            val focusedColor = VIVID_CHART_PALETTE[(focusedIndex ?: 0) % VIVID_CHART_PALETTE.size]
                             Text(
                                 text = focusedStore.storeName,
                                 style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = gold,
+                                fontWeight = FontWeight.Bold,
+                                color = focusedColor,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -1837,35 +2377,39 @@ private fun StoreSpendingCard(
                                 text = Formatters.formatEur(focusedStore.totalAmount),
                                 style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
                                 fontWeight = FontWeight.ExtraBold,
-                                color = Color.White
+                                color = Color.White,
+                                maxLines = 1
                             )
                             Text(
                                 text = "${(focusedStore.shareOfTotal * 100f).roundToInt()} % · ${formatKartai(focusedStore.tripCount)}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = ForestColors.TextSecondary
+                                color = ForestColors.TextSecondary,
+                                maxLines = 1
                             )
                         } else {
                             Text(
                                 text = Formatters.formatEur(stats.totalAmount),
                                 style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
                                 fontWeight = FontWeight.ExtraBold,
-                                color = Color.White
+                                color = Color.White,
+                                maxLines = 1
                             )
                             Text(
                                 text = formatApsipirkimai(stats.totalTrips),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = ForestColors.TextSecondary
+                                color = ForestColors.TextSecondary,
+                                maxLines = 1
                             )
                         }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
-            // Pilnas parduotuvių sąrašas su prabangios paletės taškais, sumomis ir procentais
+            // Pilnas parduotuvių sąrašas su tiksliai segmentus atitinkančiais ryškiais taškais
             stats.stores.forEachIndexed { idx, store ->
-                val storeColor = LUXURY_EMERALD_GOLD_PALETTE[idx % LUXURY_EMERALD_GOLD_PALETTE.size]
+                val storeColor = VIVID_CHART_PALETTE[idx % VIVID_CHART_PALETTE.size]
                 val isSelected = focusedIndex == idx
                 if (idx > 0) {
                     HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
@@ -1874,7 +2418,7 @@ private fun StoreSpendingCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
-                        .background(if (isSelected) gold.copy(alpha = 0.12f) else Color.Transparent)
+                        .background(if (isSelected) storeColor.copy(alpha = 0.14f) else Color.Transparent)
                         .pressScaleClickable(pressedScale = 0.98f) {
                             focusedIndex = idx
                             onStoreClick(store)
@@ -1884,7 +2428,7 @@ private fun StoreSpendingCard(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(11.dp)
+                            .size(12.dp)
                             .clip(CircleShape)
                             .background(storeColor)
                     )
@@ -1893,6 +2437,7 @@ private fun StoreSpendingCard(
                         Text(
                             text = store.storeName,
                             style = MaterialTheme.typography.titleSmall,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
                             color = ForestColors.TextPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -1909,12 +2454,13 @@ private fun StoreSpendingCard(
                             text = Formatters.formatEur(store.totalAmount),
                             style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
                             fontWeight = FontWeight.Bold,
-                            color = ForestColors.TextPrimary
+                            color = Color.White
                         )
                         Text(
                             text = "${(store.shareOfTotal * 100f).roundToInt()} %",
                             style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                            color = gold
+                            fontWeight = FontWeight.Bold,
+                            color = storeColor
                         )
                     }
                 }
@@ -1933,7 +2479,7 @@ private fun StoreSpendingCard(
                     .fillMaxWidth()
                     .clip(CircleShape)
                     .background(gold.copy(alpha = 0.14f))
-                    .border(1.dp, gold.copy(alpha = 0.40f), CircleShape)
+                    .border(1.dp, gold.copy(alpha = 0.44f), CircleShape)
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
@@ -1955,285 +2501,7 @@ private fun StoreSpendingCard(
     }
 }
 
-// ---------- G) Pajamos ir išlaidos per 6 mėnesius (smaragdinės + auksinės kolonos ir balanso kreivė) ----------
-
-@Composable
-private fun SixMonthCashflowCard(
-    stats: SixMonthCashflowStats,
-    revealProgress: Float
-) {
-    val strings = LocalAppStrings.current
-    val axisColor = Color.White.copy(alpha = 0.12f)
-    val mint = ForestColors.Mint
-    val gold = ForestColors.ChampagneGold
-    var selectedIdx by remember(stats.months.size) { mutableStateOf<Int?>(null) }
-
-    GlassCard(
-        cornerRadius = 22.dp,
-        contentPadding = PaddingValues(18.dp)
-    ) {
-        Text(
-            text = strings.cardCashflowTitle,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            color = ForestColors.TextPrimary
-        )
-
-        val points = stats.months
-        val inspected = selectedIdx?.takeIf { it in points.indices }?.let { points[it] }
-        if (inspected != null) {
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(CircleShape)
-                    .background(Color(0xFF07140E).copy(alpha = 0.68f))
-                    .border(1.dp, gold.copy(alpha = 0.40f), CircleShape)
-                    .padding(horizontal = 14.dp, vertical = 7.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = inspected.shortLabel,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = gold
-                )
-                Text(
-                    text = "+${Formatters.formatEur(inspected.income)}  ·  -${Formatters.formatEur(inspected.expenses)}",
-                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                    color = ForestColors.TextPrimary
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        if (points.isEmpty()) {
-            Text(
-                text = "Nėra duomenų.",
-                style = MaterialTheme.typography.bodySmall,
-                color = ForestColors.TextSecondary
-            )
-        } else {
-            val maxVal = max(
-                points.maxOfOrNull { max(it.income, it.expenses) } ?: 0.0,
-                1.0
-            )
-
-            Canvas(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(158.dp)
-            ) {
-                val count = points.size
-                val slotWidth = size.width / count
-                val barWidth = (slotWidth * 0.28f).coerceAtMost(18.dp.toPx())
-                val gap = 4.dp.toPx()
-                val bottomY = size.height - 2.dp.toPx()
-                val maxBarH = size.height - 16.dp.toPx()
-                val radius = CornerRadius(barWidth / 2f, barWidth / 2f)
-
-                drawLine(
-                    color = axisColor,
-                    start = Offset(0f, bottomY),
-                    end = Offset(size.width, bottomY),
-                    strokeWidth = 1.dp.toPx()
-                )
-
-                val trendCoords = mutableListOf<Offset>()
-
-                points.forEachIndexed { idx, pt ->
-                    val centerX = slotWidth * idx + slotWidth / 2f
-                    val incH = (((pt.income / maxVal) * maxBarH).toFloat() * revealProgress)
-                        .coerceAtLeast(if (pt.income > 0) 6f * revealProgress else 0f)
-                    val expH = (((pt.expenses / maxVal) * maxBarH).toFloat() * revealProgress)
-                        .coerceAtLeast(if (pt.expenses > 0) 6f * revealProgress else 0f)
-                    val isDimmed = selectedIdx != null && selectedIdx != idx
-                    val alphaMul = if (isDimmed) 0.34f else 1f
-
-                    // Pajamų kapsulinė kolona: smaragdinis gradientas (#34D399 -> #064E3B 0.25) su šviečiančiu kraštu
-                    if (incH > 1f) {
-                        val incLeft = centerX - gap / 2f - barWidth
-                        val incTop = bottomY - incH
-                        drawRoundRect(
-                            brush = Brush.verticalGradient(
-                                colors = listOf(
-                                    EMERALD_BRIGHT.copy(alpha = 0.92f * alphaMul),
-                                    Color(0xFF064E3B).copy(alpha = 0.25f * alphaMul)
-                                ),
-                                startY = incTop,
-                                endY = bottomY
-                            ),
-                            topLeft = Offset(incLeft, incTop),
-                            size = Size(barWidth, incH),
-                            cornerRadius = radius
-                        )
-                        drawRoundRect(
-                            color = Color(0xFFA7F3D0).copy(alpha = 0.45f * alphaMul),
-                            topLeft = Offset(incLeft, incTop),
-                            size = Size(barWidth, incH),
-                            cornerRadius = radius,
-                            style = Stroke(width = 0.9.dp.toPx())
-                        )
-                    }
-
-                    // Išlaidų kapsulinė kolona: šampaninio aukso gradientas (#F3D999 -> #7A5F28 0.25) su šviečiančiu kraštu
-                    if (expH > 1f) {
-                        val expLeft = centerX + gap / 2f
-                        val expTop = bottomY - expH
-                        drawRoundRect(
-                            brush = Brush.verticalGradient(
-                                colors = listOf(
-                                    GOLD_LIGHT.copy(alpha = 0.92f * alphaMul),
-                                    GOLD_DEEP.copy(alpha = 0.25f * alphaMul)
-                                ),
-                                startY = expTop,
-                                endY = bottomY
-                            ),
-                            topLeft = Offset(expLeft, expTop),
-                            size = Size(barWidth, expH),
-                            cornerRadius = radius
-                        )
-                        drawRoundRect(
-                            color = Color(0xFFFFF6DE).copy(alpha = 0.45f * alphaMul),
-                            topLeft = Offset(expLeft, expTop),
-                            size = Size(barWidth, expH),
-                            cornerRadius = radius,
-                            style = Stroke(width = 0.9.dp.toPx())
-                        )
-                    }
-
-                    val netNormalized = ((pt.net / maxVal).toFloat() * 0.42f + 0.50f).coerceIn(0.12f, 0.92f)
-                    val animatedY = bottomY - (netNormalized * maxBarH * revealProgress)
-                    trendCoords.add(Offset(centerX, animatedY))
-                }
-
-                // Glotni švytinti auksinė/smaragdinė balanso kreivė su šviečiančiais mazgų taškais
-                if (trendCoords.size >= 2) {
-                    val bezier = Path().apply {
-                        moveTo(trendCoords.first().x, trendCoords.first().y)
-                        for (i in 0 until trendCoords.lastIndex) {
-                            val p0 = trendCoords[i]
-                            val p1 = trendCoords[i + 1]
-                            val midX = (p0.x + p1.x) / 2f
-                            cubicTo(midX, p0.y, midX, p1.y, p1.x, p1.y)
-                        }
-                    }
-                    drawPath(
-                        path = bezier,
-                        brush = Brush.horizontalGradient(listOf(mint.copy(alpha = 0.30f), gold.copy(alpha = 0.34f))),
-                        style = Stroke(width = 8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-                    )
-                    drawPath(
-                        path = bezier,
-                        brush = Brush.horizontalGradient(listOf(mint, GOLD_LIGHT, gold)),
-                        style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-                    )
-                    trendCoords.forEachIndexed { idx, pt ->
-                        val active = selectedIdx == idx
-                        drawCircle(
-                            color = gold.copy(alpha = if (active) 0.50f else 0.28f),
-                            radius = if (active) 7.5.dp.toPx() else 5.dp.toPx(),
-                            center = pt
-                        )
-                        drawCircle(
-                            color = Color(0xFFFFF8E5),
-                            radius = if (active) 3.dp.toPx() else 2.2.dp.toPx(),
-                            center = pt
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Row(modifier = Modifier.fillMaxWidth()) {
-                points.forEachIndexed { idx, pt ->
-                    val netInt = pt.net.roundToInt()
-                    val isSelected = selectedIdx == idx
-                    val netColor = when {
-                        isSelected -> gold
-                        netInt > 0 -> mint
-                        netInt < 0 -> ForestColors.Coral
-                        else -> ForestColors.TextSecondary
-                    }
-                    val netLabel = when {
-                        netInt > 0 -> "+$netInt"
-                        netInt < 0 -> "$netInt"
-                        else -> "0"
-                    }
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (isSelected) gold.copy(alpha = 0.14f) else Color.Transparent)
-                            .pressScaleClickable(pressedScale = 0.94f) {
-                                selectedIdx = if (selectedIdx == idx) null else idx
-                            }
-                            .padding(vertical = 4.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text(
-                            text = pt.shortLabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                            color = if (isSelected) gold else ForestColors.TextSecondary,
-                            maxLines = 1
-                        )
-                        Text(
-                            text = netLabel,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                            color = netColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Clip
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                LegendSquare(color = EMERALD_BRIGHT, label = strings.legendIncome)
-                LegendSquare(color = GOLD_MAIN, label = strings.legendExpense)
-                Text(
-                    text = strings.legendNetBottom,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = ForestColors.TextSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun LegendSquare(color: Color, label: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            modifier = Modifier
-                .size(10.dp)
-                .clip(CircleShape)
-                .background(color)
-        )
-        Spacer(modifier = Modifier.width(5.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodySmall,
-            color = ForestColors.TextSecondary
-        )
-    }
-}
-
-// ---------- H) Nuolaidos ir lojalumo pinigai (išsaugota visa detali informacija + parduotuvių proporcijos) ----------
+// ---------- 4 SKILTIS (LOJALUMAS): Nuolaidos ir lojalumo pinigai (100 % detalių išsaugota) ----------
 
 @Composable
 private fun DiscountsLoyaltyCard(
@@ -2255,7 +2523,6 @@ private fun DiscountsLoyaltyCard(
         goldAccentBorder = true,
         contentPadding = PaddingValues(18.dp)
     ) {
-        // Subtilus švytintis šampaninio aukso akcento brūkšnelis viršuje
         Box(
             modifier = Modifier
                 .fillMaxWidth(0.36f)
@@ -2276,16 +2543,36 @@ private fun DiscountsLoyaltyCard(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-            SummaryAmountRow(
-                label = strings.savedDiscounts,
-                value = Formatters.formatEur(stats.totalDiscountSaved),
-                valueColor = gold
+        // Ryškus šampaninio aukso bendras sutaupytas skaičius
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(gold.copy(alpha = 0.12f))
+                .border(1.dp, gold.copy(alpha = 0.36f), RoundedCornerShape(16.dp))
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = strings.savedDiscounts,
+                style = MaterialTheme.typography.labelMedium,
+                color = ForestColors.TextSecondary
             )
+            Text(
+                text = Formatters.formatEur(stats.totalDiscountSaved),
+                style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"),
+                fontWeight = FontWeight.ExtraBold,
+                color = gold
+            )
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
             SummaryAmountRow(
                 label = strings.loyaltyUsed,
                 value = Formatters.formatEur(stats.totalLoyaltyUsed),
-                valueColor = gold
+                valueColor = CASHFLOW_EXPENSE_ORANGE
             )
             SummaryAmountRow(
                 label = strings.loyaltyEarned,
@@ -2308,22 +2595,34 @@ private fun DiscountsLoyaltyCard(
                 }
                 val storeTotal = store.discountSaved + store.loyaltyUsed + store.loyaltyEarned
                 val storeRatio = ((storeTotal / maxStoreBenefit).toFloat().coerceIn(0.06f, 1f)) * revealProgress
+                val storeAccent = VIVID_CHART_PALETTE[idx % VIVID_CHART_PALETTE.size]
 
-                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = store.storeName,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = ForestColors.TextPrimary,
-                            modifier = Modifier.weight(1f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(9.dp)
+                                    .clip(CircleShape)
+                                    .background(storeAccent)
+                            )
+                            Text(
+                                text = store.storeName,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = ForestColors.TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                         Text(
                             text = Formatters.formatEur(storeTotal),
                             style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
@@ -2332,22 +2631,33 @@ private fun DiscountsLoyaltyCard(
                         )
                     }
 
-                    // Plona auksinė proporcijos juostelė po parduotuvės pavadinimu
-                    Box(
+                    // Spalvota švytinti proporcijos juostelė po kiekviena parduotuve
+                    Canvas(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(4.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.07f))
+                            .height(7.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(storeRatio)
-                                .fillMaxHeight()
-                                .clip(CircleShape)
-                                .background(
-                                    Brush.horizontalGradient(listOf(GOLD_LIGHT, gold, GOLD_DEEP.copy(alpha = 0.5f)))
-                                )
+                        val h = 4.5.dp.toPx()
+                        val y = (size.height - h) / 2f
+                        val r = CornerRadius(h / 2f, h / 2f)
+                        drawRoundRect(
+                            color = Color.White.copy(alpha = 0.07f),
+                            topLeft = Offset(0f, y),
+                            size = Size(size.width, h),
+                            cornerRadius = r
+                        )
+                        val w = (size.width * storeRatio).coerceAtLeast(h)
+                        drawRoundRect(
+                            color = storeAccent.copy(alpha = 0.30f),
+                            topLeft = Offset(0f, 0f),
+                            size = Size(w, size.height),
+                            cornerRadius = CornerRadius(size.height / 2f, size.height / 2f)
+                        )
+                        drawRoundRect(
+                            brush = Brush.horizontalGradient(listOf(storeAccent, gold)),
+                            topLeft = Offset(0f, y),
+                            size = Size(w, h),
+                            cornerRadius = r
                         )
                     }
 
@@ -2383,7 +2693,7 @@ private fun DiscountsLoyaltyCard(
                                 text = Formatters.formatEur(store.loyaltyUsed),
                                 style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                                 fontWeight = FontWeight.SemiBold,
-                                color = gold
+                                color = CASHFLOW_EXPENSE_ORANGE
                             )
                         }
                     }

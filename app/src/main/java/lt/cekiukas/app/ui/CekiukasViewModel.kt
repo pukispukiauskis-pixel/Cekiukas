@@ -48,6 +48,7 @@ import lt.cekiukas.app.data.model.ProductPriceNormalizer
 import lt.cekiukas.app.data.remote.ApkInstallResult
 import lt.cekiukas.app.data.remote.AppReleaseInfo
 import lt.cekiukas.app.data.remote.AppUpdateService
+import lt.cekiukas.app.data.remote.GeminiFinanceAssistantService
 import lt.cekiukas.app.data.remote.GeminiReceiptResult
 import lt.cekiukas.app.data.remote.GeminiReceiptService
 import lt.cekiukas.app.data.remote.ReceiptDraft
@@ -261,6 +262,18 @@ class CekiukasViewModel(
     private val backupExportService: BackupExportService,
     private val externalImportParser: ExternalImportParser
 ) : ViewModel() {
+
+    private val financeAssistantService = GeminiFinanceAssistantService(securePreferences)
+
+    suspend fun askFinanceAssistant(
+        question: String,
+        financialContext: String,
+        history: List<Pair<Boolean, String>>
+    ): Result<String> = financeAssistantService.askQuestion(
+        question = question,
+        financialContext = financialContext,
+        history = history
+    )
 
     private val _anchorMonth = MutableStateFlow(
         BudgetPeriods.anchorMonthFor(LocalDate.now(), securePreferences.getPeriodStartDay())
