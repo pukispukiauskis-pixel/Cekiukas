@@ -8,9 +8,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
@@ -85,12 +87,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -117,6 +122,7 @@ import lt.cekiukas.app.ui.components.CekiukasEmblem
 import lt.cekiukas.app.ui.components.GlassCard
 import lt.cekiukas.app.ui.components.InteractiveReceiptCalendarDialog
 import lt.cekiukas.app.ui.components.LocalParallaxTilt
+import lt.cekiukas.app.ui.components.pressScaleClickable
 import lt.cekiukas.app.ui.resolvePrimaryCategory
 import lt.cekiukas.app.ui.theme.ForestColors
 import lt.cekiukas.app.util.Formatters
@@ -126,8 +132,11 @@ import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 data class RecurringConfirmItem(
     val entry: RecurringEntryEntity,
@@ -342,12 +351,11 @@ fun HomeScreen(
                 }
             }
 
-            // 2. PAGRINDINĖ BIUDŽETO KORTELĖ („Liko šį mėnesį“ + smaragdinė Bezier tempo kreivė)
+            // 2. CENTRINIS 3D SKYSTASIS STIKLO BIUDŽETO RUTULYS su šampaninio aukso orbitiniu žiedu
             item(key = "budget_hero") {
                 StaggeredFloatIn(index = 1) {
-                    EmeraldBudgetHeroCard(
+                    LiquidBudgetOrbCard(
                         budget = state.budget,
-                        sparklinePoints = sparklinePoints,
                         onAddIncomeClick = { showIncomeDialog = true },
                         modifier = cardParallaxModifier
                     )
@@ -401,7 +409,7 @@ fun HomeScreen(
                         Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
-                                .clickable(onClick = onOpenAllReceipts)
+                                .pressScaleClickable(onClick = onOpenAllReceipts)
                                 .padding(horizontal = 6.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -409,12 +417,12 @@ fun HomeScreen(
                                 text = "Rodyti visus ($totalReceiptsBadgeCount)",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
-                                color = ForestColors.Mint
+                                color = ForestColors.ChampagneGold
                             )
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                                 contentDescription = null,
-                                tint = ForestColors.Mint,
+                                tint = ForestColors.ChampagneGold,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -660,13 +668,13 @@ private fun EmeraldHomeTopBar(
                 modifier = Modifier
                     .size(28.dp)
                     .clip(CircleShape)
-                    .clickable(onClick = onPreviousPeriod),
+                    .pressScaleClickable(pressedScale = 0.88f, onClick = onPreviousPeriod),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                     contentDescription = "Ankstesnis mėnuo",
-                    tint = ForestColors.TextSecondary,
+                    tint = ForestColors.ChampagneGold,
                     modifier = Modifier.size(18.dp)
                 )
             }
@@ -679,20 +687,20 @@ private fun EmeraldHomeTopBar(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .clip(RoundedCornerShape(10.dp))
-                    .clickable(onClick = onMonthClick)
+                    .pressScaleClickable(pressedScale = 0.94f, onClick = onMonthClick)
                     .padding(horizontal = 4.dp, vertical = 4.dp)
             )
             Box(
                 modifier = Modifier
                     .size(28.dp)
                     .clip(CircleShape)
-                    .clickable(onClick = onNextPeriod),
+                    .pressScaleClickable(pressedScale = 0.88f, onClick = onNextPeriod),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = "Kitas mėnuo",
-                    tint = ForestColors.TextSecondary,
+                    tint = ForestColors.ChampagneGold,
                     modifier = Modifier.size(18.dp)
                 )
             }
@@ -722,7 +730,7 @@ private fun EmeraldHomeTopBar(
                             .padding(top = 6.dp, end = 6.dp)
                             .size(8.dp)
                             .clip(CircleShape)
-                            .background(ForestColors.Emerald)
+                            .background(ForestColors.ChampagneGold)
                     )
                 }
             }
@@ -741,35 +749,76 @@ private fun EmeraldHomeTopBar(
     }
 }
 
-// ---------- 2. Pagrindinė biudžeto kortelė („Liko šį mėnesį“) ----------
+// ---------- 2. Centrinis 3D skysto stiklo biudžeto rutulys (su šampaninio aukso orbitiniu žiedu) ----------
 
 @Composable
-private fun EmeraldBudgetHeroCard(
+private fun LiquidBudgetOrbCard(
     budget: BudgetSummary,
-    sparklinePoints: List<Float>,
     onAddIncomeClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val isNegative = budget.remaining < 0.0
     val emerald = ForestColors.Emerald
     val mint = ForestColors.Mint
+    val gold = ForestColors.ChampagneGold
+    val coral = ForestColors.Coral
     val isDark = ForestColors.IsDark
 
+    val targetFill = when {
+        isNegative -> 0.16f
+        budget.available > 0.0 -> budget.remainingFraction.coerceIn(0.10f, 0.92f)
+        else -> 0.56f
+    }
+    val animatedFill by animateFloatAsState(
+        targetValue = targetFill,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessVeryLow),
+        label = "orbFill"
+    )
+
+    val waveTransition = rememberInfiniteTransition(label = "liquidOrbWave")
+    val wavePhase1 by waveTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2.0 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 3_600, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "wavePhase1"
+    )
+    val wavePhase2 by waveTransition.animateFloat(
+        initialValue = (2.0 * PI).toFloat(),
+        targetValue = 0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 5_200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "wavePhase2"
+    )
+    val orbitAngle by waveTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 14_000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "orbitAngle"
+    )
+
     val remainingDisplay = Formatters.formatEur(budget.remaining)
-    val subtitleText = if (budget.available > 0.0) {
-        "Išleista ${Formatters.formatEur(budget.spent)} iš ${Formatters.formatEur(budget.available)} · " +
-            "${Formatters.formatEur(budget.perDay)}/d."
+    val spentSubtitle = if (budget.available > 0.0) {
+        "Išleista ${Formatters.formatEur(budget.spent)} iš ${Formatters.formatEur(budget.available)}"
     } else {
-        "Išleista ${Formatters.formatEur(budget.spent)} · ~${Formatters.formatEur(budget.perDay)}/d."
+        "Išleista ${Formatters.formatEur(budget.spent)}"
     }
 
     GlassCard(
-        modifier = modifier,
-        cornerRadius = 20.dp,
+        modifier = modifier.fillMaxWidth(),
+        cornerRadius = 24.dp,
         glowBorder = true,
-        contentPadding = PaddingValues(18.dp)
+        goldAccentBorder = true,
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp)
     ) {
-        // Viršutinė eilutė: švytintis taškelis + „Liko šį mėnesį“ | + Pajamos
+        // Viršutinė eilutė: dienos tempas kairėje + „+ Pajamos“ mygtukas dešinėje
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -777,239 +826,337 @@ private fun EmeraldBudgetHeroCard(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(10.dp)
-                        .shadow(
-                            elevation = 8.dp,
-                            shape = CircleShape,
-                            ambientColor = if (isNegative) ForestColors.Coral else emerald,
-                            spotColor = if (isNegative) ForestColors.Coral else emerald
-                        )
+                        .size(8.dp)
                         .clip(CircleShape)
-                        .background(if (isNegative) ForestColors.Coral else mint)
+                        .background(if (isNegative) coral else mint)
                 )
                 Text(
-                    text = "Liko šį mėnesį",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Medium,
+                    text = "~${Formatters.formatEur(budget.perDay)}/d. · ${budget.daysLeft} d.",
+                    style = MaterialTheme.typography.labelMedium,
                     color = ForestColors.TextSecondary
                 )
             }
 
             Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(emerald.copy(alpha = if (isDark) 0.16f else 0.12f))
-                    .border(1.dp, emerald.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
-                    .clickable(onClick = onAddIncomeClick)
-                    .padding(horizontal = 9.dp, vertical = 4.dp),
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                gold.copy(alpha = if (isDark) 0.22f else 0.16f),
+                                emerald.copy(alpha = if (isDark) 0.16f else 0.12f)
+                            )
+                        )
+                    )
+                    .border(
+                        width = 1.dp,
+                        brush = Brush.linearGradient(
+                            colors = listOf(gold.copy(alpha = 0.65f), emerald.copy(alpha = 0.35f))
+                        ),
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                    .pressScaleClickable(onClick = onAddIncomeClick)
+                    .padding(horizontal = 11.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Icon(
                     imageVector = Icons.Default.Add,
                     contentDescription = null,
-                    tint = mint,
-                    modifier = Modifier.size(14.dp)
+                    tint = gold,
+                    modifier = Modifier.size(15.dp)
                 )
                 Text(
                     text = "Pajamos",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = mint
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = gold
                 )
             }
         }
 
         Spacer(modifier = Modifier.height(6.dp))
 
-        // Didelis ryškus likučio skaičius
-        Text(
-            text = remainingDisplay,
-            style = MaterialTheme.typography.displaySmall.copy(
-                fontSize = if (remainingDisplay.length > 11) 30.sp else 36.sp,
-                letterSpacing = (-0.8).sp
-            ),
-            fontWeight = FontWeight.ExtraBold,
-            color = if (isNegative) ForestColors.Coral else ForestColors.TextPrimary,
-            maxLines = 1
-        )
+        // Centrinis 3D skysto stiklo rutulys su plonu šampaninio aukso orbitiniu žiedu
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(238.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            val liquidPrimary = if (isNegative) coral else emerald
+            val liquidBright = if (isNegative) Color(0xFFFF9AA2) else mint
+            val orbBgTop = if (isDark) Color(0xFF0E251B).copy(alpha = 0.72f) else Color(0xFFE7F5EE)
+            val orbBgBottom = if (isDark) Color(0xFF050E0A).copy(alpha = 0.88f) else Color(0xFFD5EDE1)
 
-        Spacer(modifier = Modifier.height(4.dp))
+            Canvas(
+                modifier = Modifier
+                    .size(236.dp)
+                    .graphicsLayer { clip = false }
+            ) {
+                val cx = size.width / 2f
+                val cy = size.height / 2f
+                val orbRadius = size.minDimension * 0.415f
 
-        // Subtitras
-        Text(
-            text = subtitleText,
-            style = MaterialTheme.typography.bodySmall,
-            color = ForestColors.TextSecondary
-        )
+                // Švelnus išorinis smaragdo-aukso švytėjimas už rutulio
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            liquidPrimary.copy(alpha = if (isDark) 0.28f else 0.16f),
+                            gold.copy(alpha = if (isDark) 0.10f else 0.05f),
+                            Color.Transparent
+                        ),
+                        center = Offset(cx, cy),
+                        radius = orbRadius * 1.28f
+                    ),
+                    radius = orbRadius * 1.28f,
+                    center = Offset(cx, cy)
+                )
+
+                // Galinė pasvirusio šampaninio aukso orbitinio žiedo pusė
+                rotate(degrees = -18f, pivot = Offset(cx, cy)) {
+                    val rx = orbRadius * 1.15f
+                    val ry = orbRadius * 0.44f
+                    drawOval(
+                        brush = Brush.linearGradient(
+                            colors = listOf(
+                                gold.copy(alpha = 0.18f),
+                                Color(0xFFFFF3D6).copy(alpha = 0.65f),
+                                gold.copy(alpha = 0.24f)
+                            )
+                        ),
+                        topLeft = Offset(cx - rx, cy - ry),
+                        size = Size(rx * 2f, ry * 2f),
+                        style = Stroke(width = 1.4.dp.toPx())
+                    )
+                }
+
+                // Plonas apskritas šampaninio aukso kontūrinis žiedas aplink sferą
+                drawCircle(
+                    brush = Brush.sweepGradient(
+                        colors = listOf(
+                            gold.copy(alpha = 0.25f),
+                            Color(0xFFFFF5DB).copy(alpha = 0.85f),
+                            gold.copy(alpha = 0.55f),
+                            emerald.copy(alpha = 0.30f),
+                            gold.copy(alpha = 0.25f)
+                        ),
+                        center = Offset(cx, cy)
+                    ),
+                    radius = orbRadius + 5.dp.toPx(),
+                    center = Offset(cx, cy),
+                    style = Stroke(width = 1.3.dp.toPx())
+                )
+
+                // Skriejantis šampaninio aukso šviesos žybsnis orbitoje
+                val radAngle = orbitAngle * (PI / 180.0)
+                val glintX = cx + ((orbRadius + 5.dp.toPx()) * cos(radAngle)).toFloat()
+                val glintY = cy + ((orbRadius + 5.dp.toPx()) * sin(radAngle)).toFloat()
+                drawCircle(
+                    color = gold.copy(alpha = 0.38f),
+                    radius = 7.dp.toPx(),
+                    center = Offset(glintX, glintY)
+                )
+                drawCircle(
+                    color = Color(0xFFFFF8E7),
+                    radius = 2.6.dp.toPx(),
+                    center = Offset(glintX, glintY)
+                )
+
+                // Sferos vidus su banguojančiu skysčio paviršiumi
+                val spherePath = Path().apply {
+                    addOval(
+                        androidx.compose.ui.geometry.Rect(
+                            left = cx - orbRadius,
+                            top = cy - orbRadius,
+                            right = cx + orbRadius,
+                            bottom = cy + orbRadius
+                        )
+                    )
+                }
+
+                clipPath(spherePath) {
+                    // Tamsus 3D stiklinės sferos pagrindas
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(orbBgTop, orbBgBottom),
+                            center = Offset(cx - orbRadius * 0.25f, cy - orbRadius * 0.30f),
+                            radius = orbRadius * 1.35f
+                        ),
+                        radius = orbRadius,
+                        center = Offset(cx, cy)
+                    )
+
+                    val orbTop = cy - orbRadius
+                    val orbBottom = cy + orbRadius
+                    val liquidBaseY = orbBottom - (orbRadius * 2f) * animatedFill
+
+                    // 2-oji (galinė) švelnesnė banga
+                    val backWave = Path().apply {
+                        val amp = 6.dp.toPx()
+                        moveTo(cx - orbRadius, orbBottom)
+                        var x = cx - orbRadius
+                        while (x <= cx + orbRadius + 4f) {
+                            val normX = (x - (cx - orbRadius)) / (orbRadius * 2f)
+                            val y = liquidBaseY - 3.dp.toPx() + sin(normX * 2.1f * PI + wavePhase2).toFloat() * amp
+                            lineTo(x, y)
+                            x += 4f
+                        }
+                        lineTo(cx + orbRadius, orbBottom)
+                        close()
+                    }
+                    drawPath(
+                        path = backWave,
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                liquidBright.copy(alpha = 0.30f),
+                                liquidPrimary.copy(alpha = 0.48f)
+                            ),
+                            startY = liquidBaseY - 12.dp.toPx(),
+                            endY = orbBottom
+                        )
+                    )
+
+                    // 1-oji (priekinė) ryškesnė smaragdinė banga
+                    val frontWave = Path().apply {
+                        val amp = 7.dp.toPx()
+                        moveTo(cx - orbRadius, orbBottom)
+                        var x = cx - orbRadius
+                        while (x <= cx + orbRadius + 4f) {
+                            val normX = (x - (cx - orbRadius)) / (orbRadius * 2f)
+                            val y = liquidBaseY + sin(normX * 2.4f * PI + wavePhase1).toFloat() * amp
+                            lineTo(x, y)
+                            x += 4f
+                        }
+                        lineTo(cx + orbRadius, orbBottom)
+                        close()
+                    }
+                    drawPath(
+                        path = frontWave,
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                liquidBright.copy(alpha = 0.56f),
+                                liquidPrimary.copy(alpha = 0.72f),
+                                Color(0xFF043B28).copy(alpha = 0.88f)
+                            ),
+                            startY = liquidBaseY - 8.dp.toPx(),
+                            endY = orbBottom
+                        )
+                    )
+
+                    // Šviesi menisko (skysčio paviršiaus) atspindžio linija
+                    val crestPath = Path().apply {
+                        val amp = 7.dp.toPx()
+                        var first = true
+                        var x = cx - orbRadius
+                        while (x <= cx + orbRadius + 4f) {
+                            val normX = (x - (cx - orbRadius)) / (orbRadius * 2f)
+                            val y = liquidBaseY + sin(normX * 2.4f * PI + wavePhase1).toFloat() * amp
+                            if (first) {
+                                moveTo(x, y)
+                                first = false
+                            } else {
+                                lineTo(x, y)
+                            }
+                            x += 4f
+                        }
+                    }
+                    drawPath(
+                        path = crestPath,
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                Color(0xFFFFF4D6).copy(alpha = 0.70f),
+                                liquidBright.copy(alpha = 0.85f),
+                                Color.Transparent
+                            )
+                        ),
+                        style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round)
+                    )
+
+                    // Viršutinis kairysis 3D stiklo atspindžio blyksnis (specular glass highlight)
+                    drawOval(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = if (isDark) 0.24f else 0.45f),
+                                Color.Transparent
+                            ),
+                            center = Offset(cx - orbRadius * 0.34f, cy - orbRadius * 0.44f),
+                            radius = orbRadius * 0.62f
+                        ),
+                        topLeft = Offset(cx - orbRadius * 0.78f, cy - orbRadius * 0.84f),
+                        size = Size(orbRadius * 1.05f, orbRadius * 0.68f)
+                    )
+                }
+
+                // Sferos stiklinė briauna
+                drawCircle(
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.42f),
+                            gold.copy(alpha = 0.30f),
+                            liquidPrimary.copy(alpha = 0.25f),
+                            Color.White.copy(alpha = 0.08f)
+                        ),
+                        start = Offset(cx - orbRadius, cy - orbRadius),
+                        end = Offset(cx + orbRadius, cy + orbRadius)
+                    ),
+                    radius = orbRadius,
+                    center = Offset(cx, cy),
+                    style = Stroke(width = 1.5.dp.toPx())
+                )
+            }
+
+            // Rutulio viduryje esantys ryškūs biudžeto skaičiai
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.padding(horizontal = 36.dp)
+            ) {
+                Text(
+                    text = "Liko šį mėnesį",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = if (isDark) Color(0xFFD6F5E6) else ForestColors.TextSecondary
+                )
+                Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                    text = remainingDisplay,
+                    style = MaterialTheme.typography.headlineLarge.copy(
+                        fontSize = if (remainingDisplay.length > 10) 24.sp else 28.sp,
+                        letterSpacing = (-0.6).sp
+                    ),
+                    fontWeight = FontWeight.ExtraBold,
+                    color = if (isNegative) coral else Color.White,
+                    maxLines = 1
+                )
+                Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                    text = spentSubtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (isDark) Color(0xFFE6F4EC).copy(alpha = 0.88f) else ForestColors.TextSecondary,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
 
         if (!budget.hasAnyIncome) {
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Pridėkite mėnesio pajamas, kad matytumėte tikslų likutį →",
+                text = "Pridėkite mėnesio pajamas, kad rutulys rodytų tikslų likutį →",
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.SemiBold,
-                color = mint,
-                modifier = Modifier.clickable(onClick = onAddIncomeClick)
-            )
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        // Sklandi šviečianti smaragdinė išlaidų tempo Bezier kreivė su šviesos taškeliais
-        BudgetPaceSparkline(
-            points = sparklinePoints,
-            lineColor = if (isNegative) ForestColors.Coral else mint,
-            glowColor = if (isNegative) ForestColors.Coral else emerald,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(68.dp)
-        )
-    }
-}
-
-@Composable
-private fun BudgetPaceSparkline(
-    points: List<Float>,
-    lineColor: Color,
-    glowColor: Color,
-    modifier: Modifier = Modifier
-) {
-    val pulseTransition = rememberInfiniteTransition(label = "sparklineDotPulse")
-    val pulseScale by pulseTransition.animateFloat(
-        initialValue = 0.85f,
-        targetValue = 1.42f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1_750, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulseScale"
-    )
-    val pulseAlpha by pulseTransition.animateFloat(
-        initialValue = 0.48f,
-        targetValue = 0.14f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1_750, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulseAlpha"
-    )
-
-    val fillTopColor = if (glowColor == ForestColors.Coral) glowColor else Color(0xFF2ED188)
-
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        val padTop = 10.dp.toPx()
-        val padBottom = 6.dp.toPx()
-        val drawH = (h - padTop - padBottom).coerceAtLeast(8f)
-
-        val series = if (points.size >= 2) points else listOf(0.18f, 0.22f, 0.20f, 0.25f)
-        val maxVal = (series.maxOrNull() ?: 1f).coerceAtLeast(0.01f)
-        val minVal = (series.minOrNull() ?: 0f).coerceAtMost(maxVal * 0.9f)
-        val span = (maxVal - minVal).coerceAtLeast(0.01f)
-
-        val coords = series.mapIndexed { idx, value ->
-            val x = if (series.size == 1) w / 2f else (idx.toFloat() / (series.size - 1)) * w
-            val norm = ((value - minVal) / span).coerceIn(0f, 1f)
-            val y = padTop + drawH * (1f - norm * 0.85f - 0.07f)
-            Offset(x, y)
-        }
-
-        val strokePath = Path().apply {
-            moveTo(coords.first().x, coords.first().y)
-            for (i in 0 until coords.lastIndex) {
-                val p0 = coords[i]
-                val p1 = coords[i + 1]
-                val midX = (p0.x + p1.x) / 2f
-                cubicTo(midX, p0.y, midX, p1.y, p1.x, p1.y)
-            }
-        }
-
-        val fillPath = Path().apply {
-            addPath(strokePath)
-            lineTo(coords.last().x, h)
-            lineTo(coords.first().x, h)
-            close()
-        }
-
-        // Pusiau permatomas vertikalus gradiento užpildas (#2ED188 0.35 -> Transparent)
-        drawPath(
-            path = fillPath,
-            brush = Brush.verticalGradient(
-                colors = listOf(
-                    fillTopColor.copy(alpha = 0.35f),
-                    fillTopColor.copy(alpha = 0.11f),
-                    Color.Transparent
-                ),
-                startY = padTop * 0.5f,
-                endY = h
-            )
-        )
-
-        // Platus švytintis išorinis sluoksnis (glow)
-        drawPath(
-            path = strokePath,
-            color = fillTopColor.copy(alpha = 0.24f),
-            style = Stroke(width = 11.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-        )
-        drawPath(
-            path = strokePath,
-            color = lineColor.copy(alpha = 0.38f),
-            style = Stroke(width = 5.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-        )
-
-        // Ryški pagrindinė šviečianti linija
-        drawPath(
-            path = strokePath,
-            brush = Brush.horizontalGradient(
-                colors = listOf(glowColor, Color(0xFF2ED188), Color(0xFF6EE7B7))
-            ),
-            style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-        )
-
-        // Tarpiniai šviesos taškeliai + pulsuojantis paskutinio taško ratilas
-        val dotIndices = buildSet {
-            add(coords.lastIndex)
-            if (coords.size >= 5) {
-                add(coords.size / 3)
-                add((coords.size * 2) / 3)
-            }
-        }
-        dotIndices.forEach { idx ->
-            val pt = coords[idx]
-            val isLast = idx == coords.lastIndex
-            if (isLast) {
-                drawCircle(
-                    color = fillTopColor.copy(alpha = pulseAlpha),
-                    radius = 10.dp.toPx() * pulseScale,
-                    center = pt
-                )
-                drawCircle(
-                    color = lineColor.copy(alpha = 0.45f),
-                    radius = 6.dp.toPx(),
-                    center = pt
-                )
-            } else {
-                drawCircle(
-                    color = fillTopColor.copy(alpha = 0.24f),
-                    radius = 5.dp.toPx(),
-                    center = pt
-                )
-            }
-            drawCircle(
-                color = lineColor,
-                radius = if (isLast) 3.8.dp.toPx() else 2.5.dp.toPx(),
-                center = pt
-            )
-            drawCircle(
-                color = Color.White,
-                radius = if (isLast) 1.8.dp.toPx() else 1.1.dp.toPx(),
-                center = pt
+                color = gold,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .pressScaleClickable(onClick = onAddIncomeClick)
+                    .padding(vertical = 2.dp)
             )
         }
     }
@@ -1024,7 +1171,7 @@ private fun AiInsightCapsule(
     onMicClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val emerald = ForestColors.Emerald
+    val gold = ForestColors.ChampagneGold
     val mint = ForestColors.Mint
     val isDark = ForestColors.IsDark
 
@@ -1032,6 +1179,7 @@ private fun AiInsightCapsule(
         modifier = modifier.fillMaxWidth(),
         onClick = onInsightClick,
         cornerRadius = 18.dp,
+        goldAccentBorder = true,
         contentPadding = PaddingValues(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)
     ) {
         Row(
@@ -1041,7 +1189,7 @@ private fun AiInsightCapsule(
             Icon(
                 imageVector = Icons.Default.AutoAwesome,
                 contentDescription = null,
-                tint = mint,
+                tint = gold,
                 modifier = Modifier.size(18.dp)
             )
             Spacer(modifier = Modifier.width(10.dp))
@@ -1057,17 +1205,17 @@ private fun AiInsightCapsule(
             Spacer(modifier = Modifier.width(8.dp))
             Box(
                 modifier = Modifier
-                    .size(34.dp)
+                    .size(36.dp)
                     .clip(CircleShape)
-                    .background(emerald.copy(alpha = if (isDark) 0.22f else 0.14f))
+                    .background(gold.copy(alpha = if (isDark) 0.18f else 0.14f))
                     .border(
                         width = 1.dp,
                         brush = Brush.linearGradient(
-                            colors = listOf(Color.White.copy(alpha = 0.30f), emerald.copy(alpha = 0.45f))
+                            colors = listOf(Color(0xFFFFF3D6).copy(alpha = 0.45f), gold.copy(alpha = 0.45f))
                         ),
                         shape = CircleShape
                     )
-                    .clickable(onClick = onMicClick),
+                    .pressScaleClickable(pressedScale = 0.88f, onClick = onMicClick),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -1081,7 +1229,7 @@ private fun AiInsightCapsule(
     }
 }
 
-// ---------- 4. Greiti veiksmai (3 plytelės vienoje eilutėje) ----------
+// ---------- 4. Greiti veiksmai (3 plytelės vienoje eilutėje – Smaragdas + Šampaninis auksas) ----------
 
 @Composable
 private fun QuickActionTilesRow(
@@ -1095,7 +1243,7 @@ private fun QuickActionTilesRow(
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         QuickActionTile(
-            title = "Skenuoti čekį",
+            title = "Skenuoti",
             subtitle = "DI analizė",
             icon = Icons.Default.PhotoCamera,
             highlighted = true,
@@ -1130,26 +1278,26 @@ private fun QuickActionTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val shape = RoundedCornerShape(18.dp)
-    val emerald = ForestColors.Emerald
-    val mint = ForestColors.Mint
+    val shape = RoundedCornerShape(20.dp)
+    val gold = ForestColors.ChampagneGold
     val isDark = ForestColors.IsDark
 
     if (highlighted) {
-        // Ryški smaragdinė „Skenuoti čekį“ plytelė su ryškiai baltu tekstu/ikona ir žaliu švytėjimu
+        // Ryški smaragdinė „Skenuoti“ plytelė su baltu tekstu/ikona, švytėjimu ir haptic įsispaudimu
         val scanBg = Brush.linearGradient(
-            colors = listOf(Color(0xFF34D399), Color(0xFF059669))
+            colors = listOf(Color(0xFF34D399), Color(0xFF10B981), Color(0xFF047857))
         )
         val scanBorder = Brush.linearGradient(
             colors = listOf(
-                Color.White.copy(alpha = 0.48f),
-                Color(0xFF6EE7B7).copy(alpha = 0.30f),
+                Color.White.copy(alpha = 0.55f),
+                Color(0xFF6EE7B7).copy(alpha = 0.35f),
                 Color.White.copy(alpha = 0.08f)
             )
         )
         Column(
             modifier = modifier
-                .height(108.dp)
+                .height(106.dp)
+                .pressScaleClickable(pressedScale = 0.94f, strongHaptic = true, onClick = onClick)
                 .shadow(
                     elevation = 14.dp,
                     shape = shape,
@@ -1159,16 +1307,15 @@ private fun QuickActionTile(
                 .clip(shape)
                 .background(scanBg)
                 .border(1.dp, scanBorder, shape)
-                .clickable(onClick = onClick)
                 .padding(horizontal = 10.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             Box(
                 modifier = Modifier
                     .size(34.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color.White.copy(alpha = 0.20f))
-                    .border(1.dp, Color.White.copy(alpha = 0.32f), RoundedCornerShape(10.dp)),
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(Color.White.copy(alpha = 0.22f))
+                    .border(1.dp, Color.White.copy(alpha = 0.36f), RoundedCornerShape(11.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -1190,17 +1337,19 @@ private fun QuickActionTile(
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                    color = Color.White.copy(alpha = 0.85f),
+                    color = Color.White.copy(alpha = 0.88f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
         }
     } else {
+        // Tamsaus skysto stiklo plytelė su šampaninio aukso akcentu
         GlassCard(
-            modifier = modifier.height(108.dp),
+            modifier = modifier.height(106.dp),
             onClick = onClick,
-            cornerRadius = 18.dp,
+            cornerRadius = 20.dp,
+            goldAccentBorder = true,
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp)
         ) {
             Column(
@@ -1210,19 +1359,19 @@ private fun QuickActionTile(
                 Box(
                     modifier = Modifier
                         .size(34.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(emerald.copy(alpha = if (isDark) 0.18f else 0.12f))
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(gold.copy(alpha = if (isDark) 0.16f else 0.14f))
                         .border(
                             1.dp,
-                            Color.White.copy(alpha = if (isDark) 0.18f else 0.30f),
-                            RoundedCornerShape(10.dp)
+                            gold.copy(alpha = if (isDark) 0.42f else 0.35f),
+                            RoundedCornerShape(11.dp)
                         ),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = icon,
                         contentDescription = title,
-                        tint = mint,
+                        tint = gold,
                         modifier = Modifier.size(19.dp)
                     )
                 }

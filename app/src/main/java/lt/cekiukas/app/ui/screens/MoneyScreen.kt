@@ -1,12 +1,20 @@
 package lt.cekiukas.app.ui.screens
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.graphicsLayer
 import lt.cekiukas.app.ui.YearlyMonthBar
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -76,10 +84,11 @@ import lt.cekiukas.app.ui.StatsRange
 import lt.cekiukas.app.ui.StoreSpendingStats
 import lt.cekiukas.app.ui.StoreSummary
 import lt.cekiukas.app.ui.components.CategoryIconCircle
-import lt.cekiukas.app.ui.components.ForestCard
 import lt.cekiukas.app.ui.components.ForestDatePickerDialog
+import lt.cekiukas.app.ui.components.GlassCard
 import lt.cekiukas.app.ui.components.PeriodSwitcher
 import lt.cekiukas.app.ui.components.ScreenHeader
+import lt.cekiukas.app.ui.components.pressScaleClickable
 import lt.cekiukas.app.ui.theme.ForestColors
 import lt.cekiukas.app.ui.theme.LocalAppStrings
 import lt.cekiukas.app.util.Formatters
@@ -314,7 +323,10 @@ private fun RangeSegmentedPill(
     onSelect: (StatsRange) -> Unit
 ) {
     val strings = LocalAppStrings.current
-    val pillShape = RoundedCornerShape(22.dp)
+    val emerald = ForestColors.Emerald
+    val gold = ForestColors.ChampagneGold
+    val isDark = ForestColors.IsDark
+    val pillShape = RoundedCornerShape(24.dp)
     val options = listOf(
         StatsRange.MONTH to strings.rangeMonth,
         StatsRange.YEAR to strings.rangeYear
@@ -323,20 +335,57 @@ private fun RangeSegmentedPill(
         modifier = Modifier
             .fillMaxWidth()
             .clip(pillShape)
-            .background(ForestColors.Card)
-            .border(1.dp, ForestColors.CardBorder, pillShape)
+            .background(
+                if (isDark) Color(0xFF0E2018).copy(alpha = 0.72f) else Color(0xEEFFFFFF)
+            )
+            .border(
+                width = 1.dp,
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        gold.copy(alpha = 0.42f),
+                        emerald.copy(alpha = 0.25f),
+                        Color.White.copy(alpha = 0.06f)
+                    )
+                ),
+                shape = pillShape
+            )
             .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         options.forEach { (range, rangeLabel) ->
             val isActive = selected == range ||
                 (range == StatsRange.MONTH && selected != StatsRange.YEAR)
+            val textColor by animateColorAsState(
+                targetValue = if (isActive) Color.White else ForestColors.TextSecondary,
+                label = "rangePillText"
+            )
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(if (isActive) ForestColors.Mint else Color.Transparent)
-                    .clickable { onSelect(range) }
+                    .clip(RoundedCornerShape(20.dp))
+                    .then(
+                        if (isActive) {
+                            Modifier
+                                .background(
+                                    Brush.horizontalGradient(
+                                        colors = listOf(Color(0xFF10B981), Color(0xFF059669))
+                                    )
+                                )
+                                .border(
+                                    1.dp,
+                                    Brush.linearGradient(
+                                        colors = listOf(
+                                            Color(0xFFFFF3D6).copy(alpha = 0.55f),
+                                            emerald.copy(alpha = 0.35f)
+                                        )
+                                    ),
+                                    RoundedCornerShape(20.dp)
+                                )
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .pressScaleClickable(pressedScale = 0.96f) { onSelect(range) }
                     .padding(vertical = 10.dp),
                 contentAlignment = Alignment.Center
             ) {
@@ -344,7 +393,7 @@ private fun RangeSegmentedPill(
                     text = rangeLabel,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
-                    color = if (isActive) ForestColors.OnAccent else ForestColors.TextSecondary,
+                    color = textColor,
                     maxLines = 1
                 )
             }
@@ -393,9 +442,15 @@ private fun YearlyBarChartCard(
     val avgMonthly = totalSum / nonZeroMonths
     val maxVal = (barValues.maxOrNull() ?: 0.0).coerceAtLeast(1.0)
     val safeSelectedIdx = selectedBarIndex.coerceIn(0, (bars.size - 1).coerceAtLeast(0))
-    val avgLineColor = ForestColors.Amber
+    val gold = ForestColors.ChampagneGold
+    val emerald = ForestColors.Emerald
+    val mint = ForestColors.Mint
 
-    ForestCard(contentPadding = PaddingValues(18.dp)) {
+    GlassCard(
+        cornerRadius = 20.dp,
+        goldAccentBorder = true,
+        contentPadding = PaddingValues(18.dp)
+    ) {
         Text(
             text = "Metų išlaidos (${bars.size} mėn.)",
             style = MaterialTheme.typography.titleMedium,
@@ -411,7 +466,7 @@ private fun YearlyBarChartCard(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Kategorijų filtras
+        // Kategorijų filtras su haptic paspaudimu
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -424,16 +479,26 @@ private fun YearlyBarChartCard(
                 Box(
                     modifier = Modifier
                         .clip(shape)
-                        .background(if (active) ForestColors.Mint else ForestColors.Background)
-                        .border(1.dp, if (active) ForestColors.Mint else ForestColors.CardBorder, shape)
-                        .clickable { selectedCategory = cat }
+                        .background(
+                            if (active) {
+                                Brush.horizontalGradient(listOf(gold.copy(alpha = 0.28f), emerald.copy(alpha = 0.28f)))
+                            } else {
+                                Brush.horizontalGradient(listOf(Color(0xFF0A1711).copy(alpha = 0.65f), Color(0xFF0A1711).copy(alpha = 0.65f)))
+                            }
+                        )
+                        .border(
+                            1.dp,
+                            if (active) gold.copy(alpha = 0.72f) else ForestColors.CardBorder,
+                            shape
+                        )
+                        .pressScaleClickable(pressedScale = 0.94f) { selectedCategory = cat }
                         .padding(horizontal = 10.dp, vertical = 6.dp)
                 ) {
                     Text(
                         text = cat,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                        color = if (active) ForestColors.OnAccent else ForestColors.TextSecondary,
+                        color = if (active) gold else ForestColors.TextSecondary,
                         maxLines = 1
                     )
                 }
@@ -442,54 +507,50 @@ private fun YearlyBarChartCard(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        // Pasirinkto stulpelio tiksli suma
+        // Pasirinkto stulpelio tiksli suma stikliniame kaspine
         if (bars.isNotEmpty()) {
             val chosenBar = bars[safeSelectedIdx]
             val chosenAmt = barValues[safeSelectedIdx]
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = ForestColors.Background,
-                modifier = Modifier.fillMaxWidth()
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0xFF091610).copy(alpha = 0.65f))
+                    .border(1.dp, gold.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = chosenBar.fullLabel,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = ForestColors.TextPrimary
-                    )
-                    Text(
-                        text = Formatters.formatEur(chosenAmt),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = ForestColors.Mint
-                    )
-                }
+                Text(
+                    text = chosenBar.fullLabel,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = ForestColors.TextPrimary
+                )
+                Text(
+                    text = Formatters.formatEur(chosenAmt),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = gold
+                )
             }
         }
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // Paspaudžiama stulpelinė diagrama su vidurkio punktyrine linija
-        val chartHeight = 148.dp
+        // Futuristinė švytinti stulpelinė diagrama (smaragdo + šampaninio aukso stulpeliai)
+        val chartHeight = 152.dp
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(chartHeight)
         ) {
-            // Punktyrinė vidurkio linija
             if (avgMonthly > 0.0) {
                 val avgFraction = (avgMonthly / maxVal).toFloat().coerceIn(0.05f, 0.95f)
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val y = size.height * (1f - avgFraction)
                     drawLine(
-                        color = avgLineColor.copy(alpha = 0.7f),
+                        color = gold.copy(alpha = 0.72f),
                         start = Offset(0f, y),
                         end = Offset(size.width, y),
                         strokeWidth = 1.4.dp.toPx(),
@@ -500,32 +561,49 @@ private fun YearlyBarChartCard(
 
             Row(
                 modifier = Modifier.fillMaxSize(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalAlignment = Alignment.Bottom
             ) {
                 bars.forEachIndexed { idx, _ ->
                     val amount = barValues[idx]
-                    val fraction = (amount / maxVal).toFloat().coerceIn(0f, 1f)
+                    val targetFraction = (amount / maxVal).toFloat().coerceIn(0f, 1f)
+                    val animFraction by animateFloatAsState(
+                        targetValue = targetFraction.coerceAtLeast(if (amount > 0.0) 0.07f else 0.02f),
+                        animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessLow),
+                        label = "yearBar$idx"
+                    )
                     val isSelected = idx == safeSelectedIdx
+                    val barShape = RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp, bottomStart = 2.dp, bottomEnd = 2.dp)
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
-                            .clickable { selectedBarIndex = idx },
+                            .clip(barShape)
+                            .pressScaleClickable(pressedScale = 0.95f) { selectedBarIndex = idx },
                         contentAlignment = Alignment.BottomCenter
                     ) {
                         Box(
                             modifier = Modifier
-                                .fillMaxWidth(0.76f)
-                                .fillMaxHeight(fraction.coerceAtLeast(if (amount > 0.0) 0.06f else 0.02f))
-                                .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
+                                .fillMaxWidth(0.78f)
+                                .fillMaxHeight(animFraction)
+                                .clip(barShape)
                                 .background(
                                     when {
-                                        isSelected -> ForestColors.Mint
-                                        amount > 0.0 -> ForestColors.Mint.copy(alpha = 0.36f)
-                                        else -> ForestColors.CardBorder
+                                        isSelected -> Brush.verticalGradient(
+                                            colors = listOf(Color(0xFFFFF0C8), gold, gold.copy(alpha = 0.35f))
+                                        )
+                                        amount > 0.0 -> Brush.verticalGradient(
+                                            colors = listOf(mint.copy(alpha = 0.72f), emerald.copy(alpha = 0.24f))
+                                        )
+                                        else -> Brush.verticalGradient(
+                                            colors = listOf(ForestColors.CardBorder.copy(alpha = 0.4f), Color.Transparent)
+                                        )
                                     }
+                                )
+                                .border(
+                                    width = if (isSelected) 1.dp else 0.6.dp,
+                                    color = if (isSelected) Color(0xFFFFF5DB).copy(alpha = 0.8f) else mint.copy(alpha = 0.28f),
+                                    shape = barShape
                                 )
                         )
                     }
@@ -537,7 +615,7 @@ private fun YearlyBarChartCard(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             bars.forEachIndexed { idx, bar ->
                 val isSelected = idx == safeSelectedIdx
@@ -545,13 +623,13 @@ private fun YearlyBarChartCard(
                     text = bar.shortLabel,
                     fontSize = 10.sp,
                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                    color = if (isSelected) ForestColors.Mint else ForestColors.TextSecondary,
+                    color = if (isSelected) gold else ForestColors.TextSecondary,
                     textAlign = TextAlign.Center,
                     maxLines = 1,
                     overflow = TextOverflow.Clip,
                     modifier = Modifier
                         .weight(1f)
-                        .clickable { selectedBarIndex = idx }
+                        .pressScaleClickable(pressedScale = 0.92f) { selectedBarIndex = idx }
                 )
             }
         }
@@ -566,8 +644,12 @@ private fun InflationCard(
     onOpenBasket: () -> Unit
 ) {
     val strings = LocalAppStrings.current
-    ForestCard(
+    val gold = ForestColors.ChampagneGold
+    val emerald = ForestColors.Emerald
+    GlassCard(
         onClick = onOpenBasket,
+        cornerRadius = 20.dp,
+        goldAccentBorder = true,
         contentPadding = PaddingValues(18.dp)
     ) {
         Row(
@@ -706,21 +788,36 @@ private fun InflationCard(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        OutlinedButton(
-            onClick = onOpenBasket,
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.fillMaxWidth()
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(gold.copy(alpha = 0.16f), emerald.copy(alpha = 0.14f))
+                    )
+                )
+                .border(
+                    1.dp,
+                    Brush.linearGradient(listOf(gold.copy(alpha = 0.50f), emerald.copy(alpha = 0.30f))),
+                    RoundedCornerShape(14.dp)
+                )
+                .pressScaleClickable(onClick = onOpenBasket)
+                .padding(vertical = 11.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
                 imageVector = Icons.Default.Edit,
                 contentDescription = null,
-                tint = ForestColors.Mint,
+                tint = gold,
                 modifier = Modifier.size(16.dp)
             )
             Spacer(modifier = Modifier.width(6.dp))
             Text(
                 text = strings.manageBasketBtn,
-                color = ForestColors.Mint,
+                style = MaterialTheme.typography.labelLarge,
+                color = gold,
                 fontWeight = FontWeight.SemiBold
             )
         }
@@ -747,7 +844,10 @@ private fun MonthlySpendingCard(
         strings.paidMoneyOnly
     }
 
-    ForestCard(contentPadding = PaddingValues(18.dp)) {
+    GlassCard(
+        cornerRadius = 20.dp,
+        contentPadding = PaddingValues(18.dp)
+    ) {
         Text(
             text = cardTitle,
             style = MaterialTheme.typography.titleMedium,
@@ -833,7 +933,13 @@ private fun CategoryMoMCard(
     rows: List<CategoryMoMRow>,
     showComparison: Boolean
 ) {
-    ForestCard(contentPadding = PaddingValues(18.dp)) {
+    val maxCatAmt = remember(rows) { (rows.maxOfOrNull { it.currentAmount } ?: 1.0).coerceAtLeast(1.0) }
+    val gold = ForestColors.ChampagneGold
+
+    GlassCard(
+        cornerRadius = 20.dp,
+        contentPadding = PaddingValues(18.dp)
+    ) {
         Text(
             text = "Išlaidos pagal kategorijas",
             style = MaterialTheme.typography.titleMedium,
@@ -848,61 +954,86 @@ private fun CategoryMoMCard(
             style = MaterialTheme.typography.bodySmall,
             color = ForestColors.TextSecondary
         )
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
         rows.forEachIndexed { idx, row ->
             if (idx > 0) {
                 HorizontalDivider(
-                    color = ForestColors.CardBorder,
+                    color = ForestColors.CardBorder.copy(alpha = 0.45f),
                     modifier = Modifier.padding(vertical = 8.dp)
                 )
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                CategoryIconCircle(
-                    category = row.category,
-                    size = 32.dp,
-                    iconSize = 16.dp
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Text(
-                    text = row.category,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = ForestColors.TextPrimary,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = Formatters.formatEur(row.currentAmount),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = ForestColors.TextPrimary
-                )
-                if (showComparison && row.percentChange != null) {
-                    val pct = row.percentChange
-                    val rounded = pct.roundToInt()
-                    val (badgeText, badgeColor) = when {
-                        rounded < 0 -> "↓ $rounded %" to ForestColors.Mint
-                        rounded > 0 -> "↑ +$rounded %" to ForestColors.Coral
-                        else -> "0 %" to ForestColors.TextSecondary
-                    }
+            val shareFraction = (row.currentAmount / maxCatAmt).toFloat().coerceIn(0.04f, 1f)
+            val catColor = CategoryCatalog.colorFor(row.category)
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CategoryIconCircle(
+                        category = row.category,
+                        size = 34.dp,
+                        iconSize = 17.dp
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = row.category,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = ForestColors.TextPrimary,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = badgeColor.copy(alpha = 0.16f)
-                    ) {
-                        Text(
-                            text = badgeText,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = badgeColor,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                        )
+                    Text(
+                        text = Formatters.formatEur(row.currentAmount),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = ForestColors.TextPrimary
+                    )
+                    if (showComparison && row.percentChange != null) {
+                        val pct = row.percentChange
+                        val rounded = pct.roundToInt()
+                        val (badgeText, badgeColor) = when {
+                            rounded < 0 -> "↓ $rounded %" to ForestColors.Mint
+                            rounded > 0 -> "↑ +$rounded %" to ForestColors.Coral
+                            else -> "0 %" to ForestColors.TextSecondary
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = badgeColor.copy(alpha = 0.16f)
+                        ) {
+                            Text(
+                                text = badgeText,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = badgeColor,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                            )
+                        }
                     }
+                }
+                // Švytinti proporcinė kategorijos juostelė
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(Color.White.copy(alpha = 0.06f))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(shareFraction)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(
+                                Brush.horizontalGradient(
+                                    colors = listOf(catColor.copy(alpha = 0.9f), gold.copy(alpha = 0.7f))
+                                )
+                            )
+                    )
                 }
             }
         }
@@ -914,7 +1045,13 @@ private fun CategoryMoMCard(
 @Composable
 private fun BasketCompositionCard(stats: BasketCompositionStats) {
     val strings = LocalAppStrings.current
-    ForestCard(contentPadding = PaddingValues(18.dp)) {
+    var highlightedName by remember(stats.categories) { mutableStateOf<String?>(null) }
+    val gold = ForestColors.ChampagneGold
+
+    GlassCard(
+        cornerRadius = 20.dp,
+        contentPadding = PaddingValues(18.dp)
+    ) {
         Text(
             text = strings.cardBasketTitle,
             style = MaterialTheme.typography.titleMedium,
@@ -935,33 +1072,58 @@ private fun BasketCompositionCard(stats: BasketCompositionStats) {
                 color = ForestColors.TextSecondary
             )
         } else {
-            // Stora horizontali daugiaspalvė užapvalinta juosta
+            // Interaktyvi švytinti stiklinė segmentų juosta (palietus segmentą – sklandus išryškinimas)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(16.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(ForestColors.CardBorder),
+                    .height(18.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(Color.White.copy(alpha = 0.06f))
+                    .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(9.dp))
+                    .padding(2.dp),
                 horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 stats.categories.forEach { cat ->
                     val weight = cat.sharePercent.toFloat().coerceAtLeast(1.5f)
+                    val isDimmed = highlightedName != null && highlightedName != cat.name
+                    val segAlpha by animateFloatAsState(
+                        targetValue = if (isDimmed) 0.30f else 0.92f,
+                        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+                        label = "basketSegAlpha_${cat.name}"
+                    )
+                    val baseColor = CategoryCatalog.basketGroupColor(cat.name)
                     Box(
                         modifier = Modifier
                             .weight(weight)
                             .fillMaxHeight()
-                            .background(CategoryCatalog.basketGroupColor(cat.name))
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(baseColor.copy(alpha = segAlpha), baseColor.copy(alpha = segAlpha * 0.65f))
+                                )
+                            )
+                            .pressScaleClickable(pressedScale = 0.96f) {
+                                highlightedName = if (highlightedName == cat.name) null else cat.name
+                            }
                     )
                 }
             }
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 stats.categories.forEach { cat ->
                     val squareColor = CategoryCatalog.basketGroupColor(cat.name)
+                    val isSelected = highlightedName == cat.name
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (isSelected) gold.copy(alpha = 0.12f) else Color.Transparent)
+                            .pressScaleClickable(pressedScale = 0.98f) {
+                                highlightedName = if (highlightedName == cat.name) null else cat.name
+                            }
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
@@ -974,7 +1136,8 @@ private fun BasketCompositionCard(stats: BasketCompositionStats) {
                         Text(
                             text = cat.name,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = ForestColors.TextPrimary,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                            color = if (isSelected) gold else ForestColors.TextPrimary,
                             modifier = Modifier.weight(1f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -1009,7 +1172,7 @@ private fun BasketCompositionCard(stats: BasketCompositionStats) {
     }
 }
 
-// ---------- 4) Išlaidos pagal parduotuves ----------
+// ---------- 4) Išlaidos pagal parduotuves (su švytinčiu stiklo žiedu centre) ----------
 
 @Composable
 private fun StoreSpendingCard(
@@ -1018,8 +1181,18 @@ private fun StoreSpendingCard(
     onStoreClick: (StoreSummary) -> Unit
 ) {
     val strings = LocalAppStrings.current
-    val trackBorderColor = ForestColors.CardBorder
-    ForestCard(contentPadding = PaddingValues(18.dp)) {
+    val gold = ForestColors.ChampagneGold
+    val emerald = ForestColors.Emerald
+    var focusedStoreName by remember(stats.stores) { mutableStateOf<String?>(null) }
+    val focusedStore = remember(stats.stores, focusedStoreName) {
+        stats.stores.firstOrNull { it.storeName == focusedStoreName }
+    }
+
+    GlassCard(
+        cornerRadius = 20.dp,
+        goldAccentBorder = true,
+        contentPadding = PaddingValues(18.dp)
+    ) {
         Text(
             text = strings.cardStoresTitle,
             style = MaterialTheme.typography.titleMedium,
@@ -1050,15 +1223,34 @@ private fun StoreSpendingCard(
                     .padding(vertical = 4.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Box(modifier = Modifier.size(196.dp), contentAlignment = Alignment.Center) {
+                Box(
+                    modifier = Modifier
+                        .size(206.dp)
+                        .pressScaleClickable(pressedScale = 0.97f) {
+                            if (focusedStoreName != null) focusedStoreName = null
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
                     Canvas(modifier = Modifier.fillMaxSize()) {
-                        val strokeWidth = 28.dp.toPx()
-                        val diameter = size.minDimension - strokeWidth
-                        val topLeft = Offset(strokeWidth / 2f, strokeWidth / 2f)
+                        val strokeWidth = 24.dp.toPx()
+                        val glowStroke = 34.dp.toPx()
+                        val pad = 18.dp.toPx()
+                        val diameter = size.minDimension - pad * 2f
+                        val topLeft = Offset(pad, pad)
                         val arcSize = Size(diameter, diameter)
 
+                        // Vidinis šampaninio aukso stiklinis kontūras
+                        drawCircle(
+                            brush = Brush.sweepGradient(
+                                listOf(gold.copy(alpha = 0.35f), emerald.copy(alpha = 0.25f), gold.copy(alpha = 0.35f))
+                            ),
+                            radius = diameter / 2f - strokeWidth / 2f - 4.dp.toPx(),
+                            style = Stroke(width = 1.dp.toPx())
+                        )
+
+                        // Fono žiedas
                         drawArc(
-                            color = trackBorderColor,
+                            color = Color.White.copy(alpha = 0.06f),
                             startAngle = 0f,
                             sweepAngle = 360f,
                             useCenter = false,
@@ -1069,32 +1261,77 @@ private fun StoreSpendingCard(
 
                         var startAngle = -90f
                         stats.stores.forEach { store ->
-                            val sweep = (store.shareOfTotal * 360f).coerceAtLeast(2f)
+                            val sweep = (store.shareOfTotal * 360f).coerceAtLeast(3f)
+                            val isFocused = focusedStoreName == null || focusedStoreName == store.storeName
+                            val segColor = Color(store.colorHex)
+                            val activeAlpha = if (isFocused) 0.92f else 0.25f
+                            val drawSweep = (sweep - 3.5f).coerceAtLeast(1.5f)
+
+                            // Švytėjimo sluoksnis
+                            if (isFocused) {
+                                drawArc(
+                                    color = segColor.copy(alpha = 0.22f),
+                                    startAngle = startAngle,
+                                    sweepAngle = drawSweep,
+                                    useCenter = false,
+                                    topLeft = topLeft,
+                                    size = arcSize,
+                                    style = Stroke(width = glowStroke, cap = StrokeCap.Round)
+                                )
+                            }
+                            // Pagrindinis stiklinis segmentas
                             drawArc(
-                                color = Color(store.colorHex),
+                                color = segColor.copy(alpha = activeAlpha),
                                 startAngle = startAngle,
-                                sweepAngle = (sweep - 1.5f).coerceAtLeast(1f),
+                                sweepAngle = drawSweep,
                                 useCenter = false,
                                 topLeft = topLeft,
                                 size = arcSize,
-                                style = Stroke(width = strokeWidth, cap = StrokeCap.Butt)
+                                style = Stroke(
+                                    width = if (focusedStoreName == store.storeName) strokeWidth + 4.dp.toPx() else strokeWidth,
+                                    cap = StrokeCap.Round
+                                )
                             )
                             startAngle += sweep
                         }
                     }
 
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = Formatters.formatEur(stats.totalAmount),
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = ForestColors.TextPrimary
-                        )
-                        Text(
-                            text = formatApsipirkimai(stats.totalTrips),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = ForestColors.TextSecondary
-                        )
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.padding(horizontal = 24.dp)
+                    ) {
+                        if (focusedStore != null) {
+                            Text(
+                                text = focusedStore.storeName,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = gold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = Formatters.formatEur(focusedStore.totalAmount),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = ForestColors.TextPrimary
+                            )
+                            Text(
+                                text = "${(focusedStore.shareOfTotal * 100f).roundToInt()} % · ${formatKartai(focusedStore.tripCount)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ForestColors.TextSecondary
+                            )
+                        } else {
+                            Text(
+                                text = Formatters.formatEur(stats.totalAmount),
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = ForestColors.TextPrimary
+                            )
+                            Text(
+                                text = formatApsipirkimai(stats.totalTrips),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ForestColors.TextSecondary
+                            )
+                        }
                     }
                 }
             }
@@ -1103,15 +1340,20 @@ private fun StoreSpendingCard(
 
             stats.stores.forEachIndexed { idx, store ->
                 val storeColor = Color(store.colorHex)
+                val isFocused = focusedStoreName == store.storeName
                 if (idx > 0) {
-                    HorizontalDivider(color = ForestColors.CardBorder)
+                    HorizontalDivider(color = ForestColors.CardBorder.copy(alpha = 0.45f))
                 }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable { onStoreClick(store) }
-                        .padding(horizontal = 4.dp, vertical = 10.dp),
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (isFocused) gold.copy(alpha = 0.12f) else Color.Transparent)
+                        .pressScaleClickable(pressedScale = 0.98f) {
+                            focusedStoreName = store.storeName
+                            onStoreClick(store)
+                        }
+                        .padding(horizontal = 6.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
@@ -1146,7 +1388,7 @@ private fun StoreSpendingCard(
                         Text(
                             text = "${(store.shareOfTotal * 100f).roundToInt()} %",
                             style = MaterialTheme.typography.labelSmall,
-                            color = ForestColors.TextSecondary
+                            color = gold
                         )
                     }
                 }
@@ -1160,54 +1402,85 @@ private fun StoreSpendingCard(
             )
 
             Spacer(modifier = Modifier.height(12.dp))
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = ForestColors.Amber.copy(alpha = 0.14f),
-                modifier = Modifier.fillMaxWidth()
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(gold.copy(alpha = 0.14f))
+                    .border(1.dp, gold.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Šį mėnesį pritaikyta nuolaidų:",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.Medium,
-                        color = ForestColors.TextPrimary
-                    )
-                    Text(
-                        text = Formatters.formatEur(totalRealDiscounts),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = ForestColors.Amber
-                    )
-                }
+                Text(
+                    text = "Šį mėnesį pritaikyta nuolaidų:",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium,
+                    color = ForestColors.TextPrimary
+                )
+                Text(
+                    text = Formatters.formatEur(totalRealDiscounts),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = gold
+                )
             }
         }
     }
 }
 
-// ---------- 5) Pajamos ir išlaidos per 6 mėnesius ----------
+// ---------- 5) Pajamos ir išlaidos per 6 mėnesius (stikliniai stulpeliai + švytinti auksinė balanso kreivė) ----------
 
 @Composable
 private fun SixMonthCashflowCard(stats: SixMonthCashflowStats) {
     val strings = LocalAppStrings.current
-    val axisColor = ForestColors.CardBorder
+    val axisColor = Color.White.copy(alpha = 0.12f)
     val incomeBarColor = ForestColors.Mint
+    val emerald = ForestColors.Emerald
     val expenseBarColor = ForestColors.Coral
-    ForestCard(contentPadding = PaddingValues(18.dp)) {
+    val gold = ForestColors.ChampagneGold
+    var selectedIdx by remember(stats.months.size) { mutableStateOf<Int?>(null) }
+
+    GlassCard(
+        cornerRadius = 20.dp,
+        contentPadding = PaddingValues(18.dp)
+    ) {
         Text(
             text = strings.cardCashflowTitle,
             style = MaterialTheme.typography.titleMedium,
             color = ForestColors.TextPrimary
         )
 
+        val points = stats.months
+        val inspected = selectedIdx?.takeIf { it in points.indices }?.let { points[it] }
+        if (inspected != null) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFF091610).copy(alpha = 0.65f))
+                    .border(1.dp, gold.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = inspected.shortLabel,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = gold
+                )
+                Text(
+                    text = "+${Formatters.formatEur(inspected.income)}  ·  -${Formatters.formatEur(inspected.expenses)}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = ForestColors.TextPrimary
+                )
+            }
+        }
+
         Spacer(modifier = Modifier.height(16.dp))
 
-        val points = stats.months
         if (points.isEmpty()) {
             Text(
                 text = "Nėra duomenų.",
@@ -1223,15 +1496,15 @@ private fun SixMonthCashflowCard(stats: SixMonthCashflowStats) {
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(145.dp)
+                    .height(152.dp)
             ) {
                 val count = points.size
                 val slotWidth = size.width / count
                 val barWidth = (slotWidth * 0.28f).coerceAtMost(18.dp.toPx())
                 val gap = 4.dp.toPx()
                 val bottomY = size.height - 2.dp.toPx()
-                val maxBarH = size.height - 10.dp.toPx()
-                val radius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+                val maxBarH = size.height - 14.dp.toPx()
+                val radius = CornerRadius(5.dp.toPx(), 5.dp.toPx())
 
                 drawLine(
                     color = axisColor,
@@ -1240,14 +1513,25 @@ private fun SixMonthCashflowCard(stats: SixMonthCashflowStats) {
                     strokeWidth = 1.dp.toPx()
                 )
 
+                val trendCoords = mutableListOf<Offset>()
+
                 points.forEachIndexed { idx, pt ->
                     val centerX = slotWidth * idx + slotWidth / 2f
-                    val incH = ((pt.income / maxVal) * maxBarH).toFloat().coerceAtLeast(if (pt.income > 0) 4f else 0f)
-                    val expH = ((pt.expenses / maxVal) * maxBarH).toFloat().coerceAtLeast(if (pt.expenses > 0) 4f else 0f)
+                    val incH = ((pt.income / maxVal) * maxBarH).toFloat().coerceAtLeast(if (pt.income > 0) 6f else 0f)
+                    val expH = ((pt.expenses / maxVal) * maxBarH).toFloat().coerceAtLeast(if (pt.expenses > 0) 6f else 0f)
+                    val isDimmed = selectedIdx != null && selectedIdx != idx
+                    val alphaMul = if (isDimmed) 0.35f else 1f
 
                     if (incH > 0f) {
                         drawRoundRect(
-                            color = incomeBarColor,
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    incomeBarColor.copy(alpha = 0.92f * alphaMul),
+                                    emerald.copy(alpha = 0.32f * alphaMul)
+                                ),
+                                startY = bottomY - incH,
+                                endY = bottomY
+                            ),
                             topLeft = Offset(centerX - gap / 2f - barWidth, bottomY - incH),
                             size = Size(barWidth, incH),
                             cornerRadius = radius
@@ -1255,10 +1539,56 @@ private fun SixMonthCashflowCard(stats: SixMonthCashflowStats) {
                     }
                     if (expH > 0f) {
                         drawRoundRect(
-                            color = expenseBarColor,
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    expenseBarColor.copy(alpha = 0.90f * alphaMul),
+                                    expenseBarColor.copy(alpha = 0.28f * alphaMul)
+                                ),
+                                startY = bottomY - expH,
+                                endY = bottomY
+                            ),
                             topLeft = Offset(centerX + gap / 2f, bottomY - expH),
                             size = Size(barWidth, expH),
                             cornerRadius = radius
+                        )
+                    }
+
+                    // Šampaninio aukso kreivės taškas (pajamų ir išlaidų balanso tendencija)
+                    val netNormalized = ((pt.net / maxVal).toFloat() * 0.45f + 0.50f).coerceIn(0.10f, 0.92f)
+                    trendCoords.add(Offset(centerX, bottomY - netNormalized * maxBarH))
+                }
+
+                if (trendCoords.size >= 2) {
+                    val bezier = Path().apply {
+                        moveTo(trendCoords.first().x, trendCoords.first().y)
+                        for (i in 0 until trendCoords.lastIndex) {
+                            val p0 = trendCoords[i]
+                            val p1 = trendCoords[i + 1]
+                            val midX = (p0.x + p1.x) / 2f
+                            cubicTo(midX, p0.y, midX, p1.y, p1.x, p1.y)
+                        }
+                    }
+                    drawPath(
+                        path = bezier,
+                        color = gold.copy(alpha = 0.28f),
+                        style = Stroke(width = 7.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    )
+                    drawPath(
+                        path = bezier,
+                        color = gold.copy(alpha = 0.92f),
+                        style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    )
+                    trendCoords.forEachIndexed { idx, pt ->
+                        val active = selectedIdx == idx
+                        drawCircle(
+                            color = gold.copy(alpha = if (active) 0.45f else 0.22f),
+                            radius = if (active) 7.dp.toPx() else 4.5.dp.toPx(),
+                            center = pt
+                        )
+                        drawCircle(
+                            color = Color(0xFFFFF6DE),
+                            radius = if (active) 3.dp.toPx() else 2.dp.toPx(),
+                            center = pt
                         )
                     }
                 }
@@ -1267,9 +1597,11 @@ private fun SixMonthCashflowCard(stats: SixMonthCashflowStats) {
             Spacer(modifier = Modifier.height(8.dp))
 
             Row(modifier = Modifier.fillMaxWidth()) {
-                points.forEach { pt ->
+                points.forEachIndexed { idx, pt ->
                     val netInt = pt.net.roundToInt()
+                    val isSelected = selectedIdx == idx
                     val netColor = when {
+                        isSelected -> gold
                         netInt > 0 -> ForestColors.Mint
                         netInt < 0 -> ForestColors.Coral
                         else -> ForestColors.TextSecondary
@@ -1280,13 +1612,21 @@ private fun SixMonthCashflowCard(stats: SixMonthCashflowStats) {
                         else -> "0"
                     }
                     Column(
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (isSelected) gold.copy(alpha = 0.14f) else Color.Transparent)
+                            .pressScaleClickable(pressedScale = 0.94f) {
+                                selectedIdx = if (selectedIdx == idx) null else idx
+                            }
+                            .padding(vertical = 3.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
                             text = pt.shortLabel,
                             style = MaterialTheme.typography.labelSmall,
-                            color = ForestColors.TextSecondary,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                            color = if (isSelected) gold else ForestColors.TextSecondary,
                             maxLines = 1
                         )
                         Text(
@@ -1303,7 +1643,6 @@ private fun SixMonthCashflowCard(stats: SixMonthCashflowStats) {
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Legenda apačioje: ■ Pajamos  ■ Išlaidos  Apačioje – likutis, €
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1329,7 +1668,7 @@ private fun LegendSquare(color: Color, label: String) {
         Box(
             modifier = Modifier
                 .size(10.dp)
-                .clip(RoundedCornerShape(2.dp))
+                .clip(RoundedCornerShape(3.dp))
                 .background(color)
         )
         Spacer(modifier = Modifier.width(5.dp))
@@ -1346,7 +1685,11 @@ private fun LegendSquare(color: Color, label: String) {
 @Composable
 private fun DiscountsLoyaltyCard(stats: DiscountsLoyaltyStats) {
     val strings = LocalAppStrings.current
-    ForestCard(contentPadding = PaddingValues(18.dp)) {
+    GlassCard(
+        cornerRadius = 20.dp,
+        goldAccentBorder = true,
+        contentPadding = PaddingValues(18.dp)
+    ) {
         Text(
             text = strings.cardDiscountsTitle,
             style = MaterialTheme.typography.titleMedium,

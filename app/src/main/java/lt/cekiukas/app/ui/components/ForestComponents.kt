@@ -5,6 +5,7 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -26,6 +27,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -81,6 +83,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
@@ -95,9 +100,11 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -205,13 +212,53 @@ fun rememberParallaxTiltState(): ParallaxTilt {
     return ParallaxTilt(x = smoothX, y = smoothY)
 }
 
-// ---------- Gyvas plaukiojantis smaragdinis „Aurora“ fonas ir stiklinė kortelė ----------
+// ---------- Lytėjimo (Haptic) ir spyruoklinio įsispaudimo (Spring Scale) modifikatorius ----------
+
+/**
+ * Suteikia mygtukui ar kortelei gyvą `spring` įsispaudimo (`scale`) animaciją ir trumpą
+ * taktilinį atsaką (`HapticFeedbackType.TextHandleMove` arba `LongPress`).
+ */
+fun Modifier.pressScaleClickable(
+    enabled: Boolean = true,
+    pressedScale: Float = 0.96f,
+    strongHaptic: Boolean = false,
+    onClick: () -> Unit
+): Modifier = composed {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val haptic = LocalHapticFeedback.current
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed && enabled) pressedScale else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "pressScale"
+    )
+    this
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+        .clickable(
+            interactionSource = interactionSource,
+            indication = null,
+            enabled = enabled
+        ) {
+            haptic.performHapticFeedback(
+                if (strongHaptic) HapticFeedbackType.LongPress else HapticFeedbackType.TextHandleMove
+            )
+            onClick()
+        }
+}
+
+// ---------- Gyvas plaukiojantis smaragdo ir šampaninio aukso „Aurora“ fonas ----------
 
 private val CardShape = RoundedCornerShape(16.dp)
 
 /**
- * Gilus obsidiano fonas (#050B08) su 3 lėtai plaukiojančiais ir kvėpuojančiais smaragdo/mėtos
- * radialiniais šviesos šaltiniais (`rememberInfiniteTransition` 8–12 s) bei 3D giroskopo Parallax (±18.dp).
+ * Gilus obsidiano-smaragdo fonas (#040806) su 3 lėtai plaukiojančiais radialiniais šviesos šaltiniais
+ * (smaragdas #10B981 / #34D399 ir šiltas šampaninis auksas #E6C27A, 8–12 s ciklai) bei 3D giroskopo Parallax (±18.dp).
  */
 @Composable
 fun EmeraldAuroraBackground(
@@ -221,6 +268,7 @@ fun EmeraldAuroraBackground(
     val bgColor = ForestColors.Background
     val emerald = ForestColors.Emerald
     val mint = ForestColors.Mint
+    val gold = ForestColors.ChampagneGold
     val isDark = ForestColors.IsDark
     val tilt = LocalParallaxTilt.current
     val density = LocalDensity.current
@@ -228,9 +276,9 @@ fun EmeraldAuroraBackground(
 
     val infiniteTransition = rememberInfiniteTransition(label = "auroraOrbs")
 
-    // 1 burbulas (viršuje dešinėje – už pagrindinės biudžeto kortelės), 9.6 s ciklas
+    // 1 burbulas (viršuje dešinėje – smaragdinis švytėjimas už 3D biudžeto rutulio), 9.6 s ciklas
     val orb1DriftX by infiniteTransition.animateFloat(
-        initialValue = -0.07f,
+        initialValue = -0.08f,
         targetValue = 0.08f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = 9_600, easing = FastOutSlowInEasing),
@@ -249,7 +297,7 @@ fun EmeraldAuroraBackground(
     )
     val orb1RadiusScale by infiniteTransition.animateFloat(
         initialValue = 0.90f,
-        targetValue = 1.12f,
+        targetValue = 1.14f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = 8_400, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
@@ -257,7 +305,7 @@ fun EmeraldAuroraBackground(
         label = "orb1R"
     )
 
-    // 2 burbulas (viduryje kairėje – už „Skenuoti čekį“ plytelės), 11.4 s ciklas
+    // 2 burbulas (viduryje kairėje – šiltas šampaninis auksas #E6C27A už plytelių), 11.4 s ciklas
     val orb2DriftX by infiniteTransition.animateFloat(
         initialValue = 0.06f,
         targetValue = -0.07f,
@@ -286,7 +334,7 @@ fun EmeraldAuroraBackground(
         label = "orb2R"
     )
 
-    // 3 burbulas (apačioje po paskutinėmis išlaidomis), 8.8 s ciklas
+    // 3 burbulas (apačioje – smaragdinė-mėtinė šviesa po paskutinėmis išlaidomis), 8.8 s ciklas
     val orb3DriftX by infiniteTransition.animateFloat(
         initialValue = -0.08f,
         targetValue = 0.09f,
@@ -307,7 +355,7 @@ fun EmeraldAuroraBackground(
     )
     val orb3RadiusScale by infiniteTransition.animateFloat(
         initialValue = 0.88f,
-        targetValue = 1.10f,
+        targetValue = 1.12f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = 9_400, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
@@ -325,17 +373,17 @@ fun EmeraldAuroraBackground(
             val pxShiftY = tilt.y * maxBgShiftPx
 
             if (isDark) {
-                // 1. Viršuje dešinėje – už pagrindinės biudžeto kortelės
+                // 1. Viršuje dešinėje – ryškus smaragdas už 3D biudžeto rutulio
                 val c1 = Offset(
-                    x = size.width * (0.78f + orb1DriftX) + pxShiftX,
-                    y = size.height * (0.16f + orb1DriftY) + pxShiftY
+                    x = size.width * (0.76f + orb1DriftX) + pxShiftX,
+                    y = size.height * (0.17f + orb1DriftY) + pxShiftY
                 )
-                val r1 = size.width * 0.72f * orb1RadiusScale
+                val r1 = size.width * 0.74f * orb1RadiusScale
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            emerald.copy(alpha = 0.28f),
-                            mint.copy(alpha = 0.11f),
+                            emerald.copy(alpha = 0.30f),
+                            mint.copy(alpha = 0.12f),
                             Color.Transparent
                         ),
                         center = c1,
@@ -345,17 +393,17 @@ fun EmeraldAuroraBackground(
                     center = c1
                 )
 
-                // 2. Viduryje kairėje – už „Skenuoti čekį“ plytelės
+                // 2. Viduryje kairėje – šiltas šampaninis auksas (#E6C27A)
                 val c2 = Offset(
                     x = size.width * (0.18f + orb2DriftX) + pxShiftX * 0.9f,
-                    y = size.height * (0.49f + orb2DriftY) + pxShiftY * 0.9f
+                    y = size.height * (0.48f + orb2DriftY) + pxShiftY * 0.9f
                 )
-                val r2 = size.width * 0.68f * orb2RadiusScale
+                val r2 = size.width * 0.66f * orb2RadiusScale
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            mint.copy(alpha = 0.28f),
-                            emerald.copy(alpha = 0.10f),
+                            gold.copy(alpha = 0.24f),
+                            gold.copy(alpha = 0.08f),
                             Color.Transparent
                         ),
                         center = c2,
@@ -365,17 +413,17 @@ fun EmeraldAuroraBackground(
                     center = c2
                 )
 
-                // 3. Apačioje – po paskutinėmis išlaidomis ir plūduriuojančia kapsule
+                // 3. Apačioje – mėtinis smaragdas po paskutinėmis išlaidomis ir kapsule
                 val c3 = Offset(
-                    x = size.width * (0.60f + orb3DriftX) + pxShiftX * 0.8f,
-                    y = size.height * (0.86f + orb3DriftY) + pxShiftY * 0.8f
+                    x = size.width * (0.64f + orb3DriftX) + pxShiftX * 0.85f,
+                    y = size.height * (0.85f + orb3DriftY) + pxShiftY * 0.85f
                 )
-                val r3 = size.width * 0.70f * orb3RadiusScale
+                val r3 = size.width * 0.72f * orb3RadiusScale
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            emerald.copy(alpha = 0.26f),
-                            Color(0xFF059669).copy(alpha = 0.09f),
+                            mint.copy(alpha = 0.24f),
+                            emerald.copy(alpha = 0.10f),
                             Color.Transparent
                         ),
                         center = c3,
@@ -400,7 +448,7 @@ fun EmeraldAuroraBackground(
                 val r2 = size.width * 0.65f * orb2RadiusScale
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(mint.copy(alpha = 0.10f), Color.Transparent),
+                        colors = listOf(gold.copy(alpha = 0.12f), Color.Transparent),
                         center = c2,
                         radius = r2
                     ),
@@ -414,7 +462,7 @@ fun EmeraldAuroraBackground(
 }
 
 /**
- * Minimalistinė švytinti „Čekiuko“ emblema (lapelis-čekis) tamsaus smaragdo fone.
+ * Minimalistinė švytinti „Čekiuko“ emblema (lapelis-čekis) smaragdo ir šampaninio aukso rėmelyje.
  */
 @Composable
 fun CekiukasEmblem(
@@ -422,7 +470,7 @@ fun CekiukasEmblem(
     size: Dp = 34.dp
 ) {
     val emerald = ForestColors.Emerald
-    val mint = ForestColors.Mint
+    val gold = ForestColors.ChampagneGold
     val isDark = ForestColors.IsDark
     val shape = RoundedCornerShape(11.dp)
 
@@ -439,15 +487,15 @@ fun CekiukasEmblem(
             .background(
                 Brush.linearGradient(
                     colors = listOf(
-                        emerald.copy(alpha = if (isDark) 0.34f else 0.22f),
-                        Color(0xFF064E3B).copy(alpha = if (isDark) 0.78f else 0.15f)
+                        emerald.copy(alpha = if (isDark) 0.36f else 0.22f),
+                        Color(0xFF064E3B).copy(alpha = if (isDark) 0.80f else 0.15f)
                     )
                 )
             )
             .border(
                 width = 1.dp,
                 brush = Brush.linearGradient(
-                    colors = listOf(Color.White.copy(alpha = 0.36f), mint.copy(alpha = 0.45f), emerald.copy(alpha = 0.18f))
+                    colors = listOf(gold.copy(alpha = 0.75f), emerald.copy(alpha = 0.35f))
                 ),
                 shape = shape
             ),
@@ -472,10 +520,10 @@ fun CekiukasEmblem(
                 style = Stroke(width = 1.8.dp.toPx(), join = StrokeJoin.Round, cap = StrokeCap.Round)
             )
             drawLine(
-                color = if (isDark) Color(0xFFD1FAE5) else Color(0xFF047857),
+                color = if (isDark) gold else Color(0xFF047857),
                 start = Offset(w * 0.34f, h * 0.38f),
                 end = Offset(w * 0.66f, h * 0.38f),
-                strokeWidth = 1.5.dp.toPx(),
+                strokeWidth = 1.6.dp.toPx(),
                 cap = StrokeCap.Round
             )
             drawLine(
@@ -490,10 +538,12 @@ fun CekiukasEmblem(
 }
 
 /**
- * Tikro „skysto stiklo“ (Specular Liquid Glass) kortelė:
- * - Pusiau permatomas vertikaliai pereinantis gradientas (`#1A3A2C` 0.45 -> `#0B1912` 0.65),
- *   kad per kortelę realiai šviestų judantis Aurora fonas.
- * - Įstrižas šviesos atspindžio rėmelis (1.dp): balta 0.28 -> smaragdas 0.15 -> balta 0.04.
+ * Tikro „Smaragdas + šampaninis auksas“ skysto stiklo (Liquid Glass) kortelė:
+ * - Pusiau permatomas tamsus gradientas su Android 12+ `.blur()` foniniu sluoksniu (tekstas lieka 100 % ryškus!)
+ *   ir saugiu fallback senesnėms Android versijoms (`minSdk 26`).
+ * - `1.dp` įstrižas šviesos atspindžio rėmelis nuo šviesaus šampaninio aukso / balto viršuje kairėje
+ *   iki subtilaus krašto apačioje dešinėje.
+ * - Jei perduotas `onClick`, automatiškai taiko `pressScaleClickable` (spring įsispaudimas + haptic).
  */
 @Composable
 fun GlassCard(
@@ -501,18 +551,20 @@ fun GlassCard(
     onClick: (() -> Unit)? = null,
     cornerRadius: Dp = 18.dp,
     glowBorder: Boolean = false,
+    goldAccentBorder: Boolean = false,
     contentPadding: PaddingValues = PaddingValues(16.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
     val shape = RoundedCornerShape(cornerRadius)
     val isDark = ForestColors.IsDark
     val emerald = ForestColors.Emerald
+    val gold = ForestColors.ChampagneGold
 
     val bgBrush = if (isDark) {
         Brush.verticalGradient(
             colors = listOf(
-                Color(0xFF1A3A2C).copy(alpha = 0.45f),
-                Color(0xFF0B1912).copy(alpha = 0.65f)
+                Color(0xFF173629).copy(alpha = 0.46f),
+                Color(0xFF08140E).copy(alpha = 0.68f)
             )
         )
     } else {
@@ -526,27 +578,55 @@ fun GlassCard(
 
     val specularBorderBrush = if (isDark) {
         Brush.linearGradient(
-            colors = listOf(
-                Color.White.copy(alpha = if (glowBorder) 0.34f else 0.28f),
-                Color(0xFF34D399).copy(alpha = if (glowBorder) 0.24f else 0.15f),
-                Color.White.copy(alpha = 0.04f)
-            )
+            colors = if (goldAccentBorder || glowBorder) {
+                listOf(
+                    Color(0xFFFFF3D6).copy(alpha = 0.38f),
+                    gold.copy(alpha = 0.28f),
+                    emerald.copy(alpha = 0.14f),
+                    Color.White.copy(alpha = 0.04f)
+                )
+            } else {
+                listOf(
+                    Color(0xFFF6E6C2).copy(alpha = 0.28f),
+                    Color(0xFF34D399).copy(alpha = 0.16f),
+                    Color.White.copy(alpha = 0.04f)
+                )
+            }
         )
     } else {
         Brush.linearGradient(
             colors = listOf(
-                emerald.copy(alpha = if (glowBorder) 0.42f else 0.26f),
+                if (goldAccentBorder) gold.copy(alpha = 0.42f) else emerald.copy(alpha = 0.32f),
                 emerald.copy(alpha = 0.10f)
             )
         )
     }
 
-    val base = modifier
-        .clip(shape)
-        .background(bgBrush)
-        .border(1.dp, specularBorderBrush, shape)
-    val clickable = if (onClick != null) base.clickable(onClick = onClick) else base
-    Column(modifier = clickable.padding(contentPadding), content = content)
+    val interactiveMod = if (onClick != null) {
+        modifier.pressScaleClickable(onClick = onClick)
+    } else {
+        modifier
+    }
+
+    Box(
+        modifier = interactiveMod
+            .clip(shape)
+            .border(1.dp, specularBorderBrush, shape)
+    ) {
+        // Saugus stiklo fono sluoksnis: Android 12+ naudoja `.blur()`, senesnėse – švarų permatomą gradientą
+        val backdropMod = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            Modifier
+                .matchParentSize()
+                .background(bgBrush)
+                .blur(radius = 16.dp, edgeTreatment = BlurredEdgeTreatment.Rectangle)
+        } else {
+            Modifier
+                .matchParentSize()
+                .background(bgBrush)
+        }
+        Box(modifier = backdropMod)
+        Column(modifier = Modifier.padding(contentPadding), content = content)
+    }
 }
 
 /** Bendroji programėlės stiklinė kortelė (deleguoja į Liquid Glass `GlassCard`). */
@@ -1071,6 +1151,7 @@ private fun EmeraldBottomBarItem(
 ) {
     val emerald = ForestColors.Emerald
     val mint = ForestColors.Mint
+    val gold = ForestColors.ChampagneGold
     val isDark = ForestColors.IsDark
     val activePillBg by animateColorAsState(
         targetValue = if (selected) emerald.copy(alpha = if (isDark) 0.24f else 0.16f) else Color.Transparent,
@@ -1084,11 +1165,7 @@ private fun EmeraldBottomBarItem(
     Column(
         modifier = modifier
             .fillMaxHeight()
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick
-            ),
+            .pressScaleClickable(pressedScale = 0.92f, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
@@ -1103,7 +1180,7 @@ private fun EmeraldBottomBarItem(
                             width = 1.dp,
                             brush = Brush.linearGradient(
                                 colors = listOf(
-                                    Color.White.copy(alpha = 0.30f),
+                                    gold.copy(alpha = 0.55f),
                                     emerald.copy(alpha = 0.45f)
                                 )
                             ),

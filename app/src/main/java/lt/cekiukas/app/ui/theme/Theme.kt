@@ -29,6 +29,7 @@ data class CekiukasPalette(
     val bottomBar: Color,
     val mint: Color,
     val emerald: Color,
+    val champagneGold: Color,
     val amber: Color,
     val amberDark: Color,
     val coral: Color,
@@ -38,24 +39,25 @@ data class CekiukasPalette(
     val isDark: Boolean
 )
 
-/** Tamsi „Dark Forest Emerald Glassmorphism“ paletė (#050B08 + #10B981). */
+/** Tamsi „Smaragdas + šampaninis auksas“ Liquid Glass paletė (#040806 + #10B981 + #E6C27A). */
 val DarkForestPalette = CekiukasPalette(
-    background = Color(0xFF050B08),
+    background = Color(0xFF040806),
     card = Color(0xA60E2018),
-    cardBorder = Color(0x4734D399),
-    bottomBar = Color(0xD10E2018),
+    cardBorder = Color(0x47E6C27A),
+    bottomBar = Color(0xD10C1C15),
     mint = Color(0xFF34D399),
     emerald = Color(0xFF10B981),
-    amber = Color(0xFFF5B74F),
-    amberDark = Color(0xFF3B2C12),
+    champagneGold = Color(0xFFE6C27A),
+    amber = Color(0xFFE6C27A),
+    amberDark = Color(0xFF382B14),
     coral = Color(0xFFF07178),
-    textPrimary = Color(0xFFF0FDF4),
-    textSecondary = Color(0xFF86A898),
+    textPrimary = Color(0xFFF2FBF6),
+    textSecondary = Color(0xFF8CA89B),
     onAccent = Color(0xFF04120C),
     isDark = true
 )
 
-/** Švari šviesi „Light Forest Green“ paletė. */
+/** Švari šviesi „Light Forest Emerald-Gold“ paletė. */
 val LightForestPalette = CekiukasPalette(
     background = Color(0xFFF2F7F4),
     card = Color(0xF5FFFFFF),
@@ -63,7 +65,8 @@ val LightForestPalette = CekiukasPalette(
     bottomBar = Color(0xF5FFFFFF),
     mint = Color(0xFF059669),
     emerald = Color(0xFF10B981),
-    amber = Color(0xFFD4962A),
+    champagneGold = Color(0xFFB38728),
+    amber = Color(0xFFB38728),
     amberDark = Color(0xFFF5E6C8),
     coral = Color(0xFFD64545),
     textPrimary = Color(0xFF0D1F16),
@@ -88,6 +91,8 @@ object ForestColors {
         @Composable @ReadOnlyComposable get() = LocalCekiukasColors.current.mint
     val Emerald: Color
         @Composable @ReadOnlyComposable get() = LocalCekiukasColors.current.emerald
+    val ChampagneGold: Color
+        @Composable @ReadOnlyComposable get() = LocalCekiukasColors.current.champagneGold
     val Amber: Color
         @Composable @ReadOnlyComposable get() = LocalCekiukasColors.current.amber
     val AmberDark: Color
