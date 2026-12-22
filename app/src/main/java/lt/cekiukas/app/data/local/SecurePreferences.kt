@@ -7,13 +7,24 @@ import androidx.security.crypto.MasterKey
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import lt.cekiukas.app.data.model.CategoryCatalog
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.YearMonth
+import java.util.UUID
 import kotlin.math.roundToInt
+
+@Serializable
+data class SafeVaultEntry(
+    val id: String = UUID.randomUUID().toString(),
+    val monthKey: String,
+    val title: String,
+    val amount: Double,
+    val createdAt: Long = System.currentTimeMillis()
+)
 
 data class GeminiModelOption(
     val id: String,
@@ -102,6 +113,41 @@ class SecurePreferences(context: Context) {
 
     private val _settingsFlow = MutableStateFlow(readSettings())
     val settingsFlow: StateFlow<AppSettings> = _settingsFlow.asStateFlow()
+
+    private val _safeVaultEntriesFlow = MutableStateFlow(readSafeVaultEntries())
+    val safeVaultEntriesFlow: StateFlow<List<SafeVaultEntry>> = _safeVaultEntriesFlow.asStateFlow()
+
+    private fun readSafeVaultEntries(): List<SafeVaultEntry> {
+        val raw = prefs.getString(KEY_SAFE_VAULT_ENTRIES, "[]").orEmpty()
+        return runCatching {
+            json.decodeFromString<List<SafeVaultEntry>>(raw)
+                .filter { it.amount > 0.0 && it.monthKey.isNotBlank() }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun saveSafeVaultEntries(entries: List<SafeVaultEntry>) {
+        val encoded = runCatching { json.encodeToString(entries) }.getOrDefault("[]")
+        prefs.edit().putString(KEY_SAFE_VAULT_ENTRIES, encoded).apply()
+        _safeVaultEntriesFlow.value = entries
+    }
+
+    fun addSafeVaultEntry(monthKey: String, title: String, amount: Double) {
+        val cleanAmount = (amount * 100.0).roundToInt() / 100.0
+        if (cleanAmount <= 0.0 || monthKey.isBlank()) return
+        val cleanTitle = title.trim().ifBlank { "Rezervas" }
+        val entry = SafeVaultEntry(
+            id = UUID.randomUUID().toString(),
+            monthKey = monthKey.trim(),
+            title = cleanTitle,
+            amount = cleanAmount
+        )
+        saveSafeVaultEntries(_safeVaultEntriesFlow.value + entry)
+    }
+
+    fun removeSafeVaultEntry(entryId: String) {
+        val updated = _safeVaultEntriesFlow.value.filterNot { it.id == entryId }
+        saveSafeVaultEntries(updated)
+    }
 
     private fun prefKeyFor(provider: AiProvider): String = when (provider) {
         AiProvider.GEMINI -> KEY_GEMINI_API_KEY
@@ -439,6 +485,7 @@ class SecurePreferences(context: Context) {
         private const val KEY_EXPECTED_INFLATION = "expected_inflation_percent"
         private const val KEY_OFFICIAL_INFLATION = "official_annual_inflation_percent"
         private const val KEY_PINNED_SHELF = "pinned_shelf_products_json"
+        private const val KEY_SAFE_VAULT_ENTRIES = "protected_safe_vault_entries_json"
         const val DEFAULT_MODEL = "gemini-3.5-flash-lite"
 
         val FALLBACK_MODELS = listOf(

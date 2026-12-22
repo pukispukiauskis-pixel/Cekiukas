@@ -40,6 +40,7 @@ import lt.cekiukas.app.data.local.ReceiptEntity
 import lt.cekiukas.app.data.local.ReceiptItemEntity
 import lt.cekiukas.app.data.local.ReceiptWithItems
 import lt.cekiukas.app.data.local.RecurringEntryEntity
+import lt.cekiukas.app.data.local.SafeVaultEntry
 import lt.cekiukas.app.data.local.SecurePreferences
 import lt.cekiukas.app.data.local.ShoppingListItemEntity
 import lt.cekiukas.app.data.model.CategoryCatalog
@@ -283,6 +284,15 @@ class CekiukasViewModel(
     private val _selectedStore = MutableStateFlow<String?>(null)
 
     val settingsFlow: StateFlow<AppSettings> = securePreferences.settingsFlow
+    val safeVaultEntries: StateFlow<List<SafeVaultEntry>> = securePreferences.safeVaultEntriesFlow
+
+    fun lockInSafe(monthKey: String, title: String, amount: Double) {
+        securePreferences.addSafeVaultEntry(monthKey = monthKey, title = title, amount = amount)
+    }
+
+    fun unlockFromSafe(entryId: String) {
+        securePreferences.removeSafeVaultEntry(entryId)
+    }
 
     val allReceipts: StateFlow<List<ReceiptWithItems>> = repository.observeAllReceipts()
         .stateIn(

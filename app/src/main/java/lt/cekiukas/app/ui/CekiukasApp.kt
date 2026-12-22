@@ -111,6 +111,7 @@ fun CekiukasApp(
     val draft by viewModel.draft.collectAsStateWithLifecycle()
     val apiKeysByProvider by viewModel.apiKeysFlow.collectAsStateWithLifecycle()
     val settings by viewModel.settingsFlow.collectAsStateWithLifecycle()
+    val safeVaultEntries by viewModel.safeVaultEntries.collectAsStateWithLifecycle()
     val hasActiveApiKey = settings.aiEnabled && !apiKeysByProvider[settings.aiProvider].isNullOrBlank()
     val recurringEntries by viewModel.recurringEntries.collectAsStateWithLifecycle()
     val learnedRules by viewModel.categoryRules.collectAsStateWithLifecycle()
@@ -251,6 +252,15 @@ fun CekiukasApp(
                             viewModel.addIncome(title, amount, dateIso) {
                                 showToast("Pajamos išsaugotos")
                             }
+                        },
+                        safeVaultEntries = safeVaultEntries,
+                        onLockInSafe = { monthKey, title, amount ->
+                            viewModel.lockInSafe(monthKey, title, amount)
+                            showToast("Užrakinta seife: ${lt.cekiukas.app.util.Formatters.formatEur(amount)}")
+                        },
+                        onUnlockFromSafe = { entryId ->
+                            viewModel.unlockFromSafe(entryId)
+                            showToast("Lėšos atrakintos ir grąžintos į laisvą likutį")
                         }
                     )
                 }

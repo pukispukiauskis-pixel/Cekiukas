@@ -22,6 +22,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -56,6 +57,7 @@ import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Repeat
@@ -103,20 +105,24 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import lt.cekiukas.app.data.local.CategoryNode
 import lt.cekiukas.app.data.local.PendingReceiptEntity
 import lt.cekiukas.app.data.local.ReceiptWithItems
 import lt.cekiukas.app.data.local.RecurringEntryEntity
+import lt.cekiukas.app.data.local.SafeVaultEntry
 import lt.cekiukas.app.data.model.CategoryCatalog
 import lt.cekiukas.app.ui.BudgetSummary
 import lt.cekiukas.app.ui.CategoryLimitAlert
@@ -205,6 +211,9 @@ fun HomeScreen(
         attachmentImagePath: String?
     ) -> Unit = { _, _, _, _, _, _ -> },
     onAddIncome: (title: String, amount: Double, dateIso: String) -> Unit,
+    safeVaultEntries: List<SafeVaultEntry> = emptyList(),
+    onLockInSafe: (monthKey: String, title: String, amount: Double) -> Unit = { _, _, _ -> },
+    onUnlockFromSafe: (entryId: String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
@@ -219,6 +228,7 @@ fun HomeScreen(
     var showNotificationsDialog by remember { mutableStateOf(false) }
     var showRecurringConfirmDialog by remember { mutableStateOf(false) }
     var showAiAssistantSheet by remember { mutableStateOf(false) }
+    var showSafeVaultSheet by remember { mutableStateOf(false) }
 
     val voiceInputLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
@@ -286,6 +296,20 @@ fun HomeScreen(
             dueRecurringExpenses.size +
             (if (pendingReceipts.isNotEmpty()) 1 else 0) +
             (if (showBackupReminder) 1 else 0)
+    }
+
+    // Mėnesio raktas (YYYY-MM) ir aktyvaus mėnesio „Apsaugoto seifo“ įrašai
+    val currentMonthKey = remember(state.periodStart) {
+        "${state.periodStart.year}-${state.periodStart.monthValue.toString().padStart(2, '0')}"
+    }
+    val monthSafeEntries = remember(safeVaultEntries, currentMonthKey) {
+        safeVaultEntries.filter { it.monthKey == currentMonthKey }
+    }
+    val lockedSafeAmount = remember(monthSafeEntries) {
+        ((monthSafeEntries.sumOf { it.amount }) * 100.0).roundToInt() / 100.0
+    }
+    val freeRemainingAfterSafe = remember(state.budget.remaining, lockedSafeAmount) {
+        ((state.budget.remaining - lockedSafeAmount) * 100.0).roundToInt() / 100.0
     }
 
     // Mėnesio pavadinimas viršutinei stiklinei kapsulei („Gruodis 2026“)
@@ -367,11 +391,14 @@ fun HomeScreen(
                 }
             }
 
-            // 2. CENTRINIS 3D SKYSTO STIKLO BIUDŽETO RUTULYS (be kortelės ar rėmelio aplink)
+            // 2. CENTRINIS 3D SKYSTO STIKLO BIUDŽETO RUTULYS (su aukso palydovais ir „Apsaugotu seifu“)
             item(key = "budget_hero") {
                 StaggeredFloatIn(index = 1) {
                     FramelessLiquidBudgetOrb(
                         budget = state.budget,
+                        lockedSafeAmount = lockedSafeAmount,
+                        activeSafeGoalsCount = monthSafeEntries.size,
+                        onOrbClick = { showSafeVaultSheet = true },
                         onAddIncomeClick = { showIncomeDialog = true },
                         modifier = cardParallaxModifier
                     )
@@ -424,6 +451,20 @@ fun HomeScreen(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(start = 12.dp, end = 12.dp, bottom = 96.dp + navBarBottomPadding)
+        )
+    }
+
+    if (showSafeVaultSheet) {
+        ProtectedSafeVaultSheet(
+            monthLabel = monthPillLabel,
+            freeRemaining = freeRemainingAfterSafe,
+            lockedAmount = lockedSafeAmount,
+            entries = monthSafeEntries,
+            onLockFunds = { title, amount ->
+                onLockInSafe(currentMonthKey, title, amount)
+            },
+            onUnlockEntry = onUnlockFromSafe,
+            onDismiss = { showSafeVaultSheet = false }
         )
     }
 
@@ -718,20 +759,34 @@ private fun EmeraldHomeTopBar(
 @Composable
 private fun FramelessLiquidBudgetOrb(
     budget: BudgetSummary,
+    lockedSafeAmount: Double,
+    activeSafeGoalsCount: Int,
+    onOrbClick: () -> Unit,
     onAddIncomeClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val isNegative = budget.remaining < 0.0
+    val freeRemaining = ((budget.remaining - lockedSafeAmount) * 100.0).roundToInt() / 100.0
+    val freeBudgetBase = (budget.available - budget.reservedForBills).coerceAtLeast(0.0)
+    val freeRemainingFraction = if (freeBudgetBase > 0.0) {
+        (freeRemaining / freeBudgetBase).toFloat().coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    val isNegative = freeRemaining < 0.0
     val emerald = ForestColors.Emerald
     val mint = ForestColors.Mint
     val gold = ForestColors.ChampagneGold
     val coral = ForestColors.Coral
     val isDark = ForestColors.IsDark
     val tilt = LocalParallaxTilt.current
+    val haptic = LocalHapticFeedback.current
+    val wobbleScope = rememberCoroutineScope()
+    val orbWobbleScale = remember { Animatable(1f) }
+    val orbInteraction = remember { MutableInteractionSource() }
 
     val targetFill = when {
         isNegative -> 0.16f
-        budget.available > 0.0 -> budget.remainingFraction.coerceIn(0.14f, 0.88f)
+        freeBudgetBase > 0.0 -> freeRemainingFraction.coerceIn(0.14f, 0.88f)
         else -> 0.54f
     }
     val animatedFill by animateFloatAsState(
@@ -777,8 +832,21 @@ private fun FramelessLiquidBudgetOrb(
         ),
         label = "causticPulse"
     )
+    // Šampaninio aukso palydovų orbitos kampas (pilnas apsisukimas per 11 s)
+    val orbitAngle by orbTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 11_000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "orbitSatellitesAngle"
+    )
 
-    val remainingDisplay = Formatters.formatEur(budget.remaining)
+    val hasLockedSafe = lockedSafeAmount > 0.0
+    val satelliteCount = if (hasLockedSafe) activeSafeGoalsCount.coerceIn(1, 3) else 1
+
+    val remainingDisplay = Formatters.formatEur(freeRemaining)
     val spentSubtitle = if (budget.available > 0.0) {
         "Išleista ${Formatters.formatEur(budget.spent)} iš ${Formatters.formatEur(budget.available)}"
     } else {
@@ -811,6 +879,7 @@ private fun FramelessLiquidBudgetOrb(
             Row(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
+                    .zIndex(2f)
                     .padding(top = 4.dp)
                     .clip(CircleShape)
                     .background(
@@ -853,12 +922,39 @@ private fun FramelessLiquidBudgetOrb(
                 )
             }
 
-            // 6 SLUOKSNIŲ 3D SKAIDRAUS STIKLO RUTULYS (~230.dp skersmens)
-            Canvas(
+            // 6 SLUOKSNIŲ 3D SKAIDRAUS STIKLO RUTULYS SU AUKSO PALYDOVAIS (~230.dp skersmens)
+            Box(
                 modifier = Modifier
                     .size(width = 308.dp, height = 256.dp)
-                    .graphicsLayer { clip = false }
+                    .graphicsLayer {
+                        clip = false
+                        scaleX = orbWobbleScale.value
+                        scaleY = orbWobbleScale.value
+                    }
+                    .clickable(
+                        interactionSource = orbInteraction,
+                        indication = null
+                    ) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        wobbleScope.launch {
+                            orbWobbleScale.snapTo(0.94f)
+                            orbWobbleScale.animateTo(
+                                targetValue = 1f,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                                    stiffness = Spring.StiffnessMedium
+                                )
+                            )
+                        }
+                        onOrbClick()
+                    },
+                contentAlignment = Alignment.Center
             ) {
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { clip = false }
+                ) {
                 val cx = size.width / 2f
                 val cy = size.height / 2f
                 val orbRadius = 115.dp.toPx() // 230.dp skersmuo
@@ -889,7 +985,11 @@ private fun FramelessLiquidBudgetOrb(
                     center = Offset(cx, cy)
                 )
 
-                // Galinė įstrižos elipsės dalis (180°..360°), pasislėpusi UŽ rutulio
+                // Galinė įstrižos elipsės dalis (180°..360°) ir galiniai aukso palydovai, praskrendantys UŽ rutulio
+                val satAngles = List(satelliteCount) { idx ->
+                    (orbitAngle + idx * (360f / satelliteCount)) % 360f
+                }
+
                 rotate(degrees = ringTiltDeg, pivot = Offset(cx, cy)) {
                     drawArc(
                         color = Color(0xFFE6C27A).copy(alpha = 0.14f),
@@ -916,6 +1016,50 @@ private fun FramelessLiquidBudgetOrb(
                         size = ringSize,
                         style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
                     )
+
+                    // Galinė orbitos pusė (180°..360°): mažesni (scale ~0.75) ir prislopinti (alpha ~0.55) palydovai UŽ rutulio
+                    satAngles.forEach { deg ->
+                        val backAlpha = if (hasLockedSafe) 0.55f else 0.36f
+                        val backScale = 0.75f
+                        for (step in 5 downTo 1) {
+                            val tailDeg = (deg - step * 4.5f + 360f) % 360f
+                            if (tailDeg >= 180f) {
+                                val tRad = tailDeg * PI / 180.0
+                                val tx = cx + (ringRx * cos(tRad)).toFloat()
+                                val ty = cy + (ringRy * sin(tRad)).toFloat()
+                                val decay = (1f - step / 6.5f)
+                                drawCircle(
+                                    color = Color(0xFFE6C27A).copy(alpha = backAlpha * 0.55f * decay),
+                                    radius = (2.6.dp.toPx() * backScale * decay).coerceAtLeast(0.8.dp.toPx()),
+                                    center = Offset(tx, ty)
+                                )
+                            }
+                        }
+                        if (deg >= 180f) {
+                            val rad = deg * PI / 180.0
+                            val sx = cx + (ringRx * cos(rad)).toFloat()
+                            val sy = cy + (ringRy * sin(rad)).toFloat()
+                            val haloR = (if (hasLockedSafe) 9.5.dp.toPx() else 7.dp.toPx()) * backScale
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        Color(0xFFE6C27A).copy(alpha = backAlpha * 0.72f),
+                                        Color(0xFFE6C27A).copy(alpha = backAlpha * 0.18f),
+                                        Color.Transparent
+                                    ),
+                                    center = Offset(sx, sy),
+                                    radius = haloR
+                                ),
+                                radius = haloR,
+                                center = Offset(sx, sy)
+                            )
+                            drawCircle(
+                                color = Color(0xFFFFF8DC).copy(alpha = backAlpha),
+                                radius = (if (hasLockedSafe) 3.4.dp.toPx() else 2.5.dp.toPx()) * backScale,
+                                center = Offset(sx, sy)
+                            )
+                        }
+                    }
                 }
 
                 // Apskritimo kirpimo kontūras (vidus + skystis + atspindžiai)
@@ -1223,7 +1367,7 @@ private fun FramelessLiquidBudgetOrb(
                 )
 
                 // =====================================================================
-                // SLUOKSNIS E: Priekinė orbitos dalis (VIRŠ stiklo rutulio, metalinis auksas)
+                // SLUOKSNIS E: Priekinė orbitos dalis + ryškūs priekiniai aukso palydovai su švytinčia uodega
                 // =====================================================================
                 rotate(degrees = ringTiltDeg, pivot = Offset(cx, cy)) {
                     // Plonas švytintis glow sluoksnis (6.dp, alpha = 0.25f)
@@ -1254,6 +1398,59 @@ private fun FramelessLiquidBudgetOrb(
                         size = ringSize,
                         style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
                     )
+
+                    // Priekinė orbitos pusė (0°..180°): ryškūs švytintys palydovai (#FFF8DC + #E6C27A) su 6 taškų uodega
+                    satAngles.forEach { deg ->
+                        val frontAlpha = if (hasLockedSafe) 1.0f else 0.72f
+                        // Nykstanti 6 švytinčių taškelių uodega paskui palydovą pagal judėjimo kryptį
+                        for (step in 6 downTo 1) {
+                            val tailDeg = (deg - step * 4.4f + 360f) % 360f
+                            if (tailDeg < 180f) {
+                                val tRad = tailDeg * PI / 180.0
+                                val tx = cx + (ringRx * cos(tRad)).toFloat()
+                                val ty = cy + (ringRy * sin(tRad)).toFloat()
+                                val decay = (1f - step / 7.2f)
+                                val dotRadius = (if (hasLockedSafe) 3.1.dp.toPx() else 2.2.dp.toPx()) * decay
+                                drawCircle(
+                                    color = Color(0xFFE6C27A).copy(alpha = frontAlpha * 0.42f * decay),
+                                    radius = dotRadius * 1.9f,
+                                    center = Offset(tx, ty)
+                                )
+                                drawCircle(
+                                    color = Color(0xFFFFF8DC).copy(alpha = frontAlpha * 0.80f * decay),
+                                    radius = dotRadius.coerceAtLeast(0.8.dp.toPx()),
+                                    center = Offset(tx, ty)
+                                )
+                            }
+                        }
+
+                        if (deg < 180f) {
+                            val rad = deg * PI / 180.0
+                            val sx = cx + (ringRx * cos(rad)).toFloat()
+                            val sy = cy + (ringRy * sin(rad)).toFloat()
+                            val haloR = if (hasLockedSafe) 13.5.dp.toPx() else 9.5.dp.toPx()
+                            // Šampaninio aukso radialinė aureolė (#E6C27A)
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        Color(0xFFE6C27A).copy(alpha = if (hasLockedSafe) 0.82f else 0.52f),
+                                        Color(0xFFE6C27A).copy(alpha = if (hasLockedSafe) 0.28f else 0.14f),
+                                        Color.Transparent
+                                    ),
+                                    center = Offset(sx, sy),
+                                    radius = haloR
+                                ),
+                                radius = haloR,
+                                center = Offset(sx, sy)
+                            )
+                            // Ryškus branduolys (#FFF8DC)
+                            drawCircle(
+                                color = Color(0xFFFFF8DC).copy(alpha = frontAlpha),
+                                radius = if (hasLockedSafe) 3.8.dp.toPx() else 2.7.dp.toPx(),
+                                center = Offset(sx, sy)
+                            )
+                        }
+                    }
                 }
             }
 
@@ -1307,6 +1504,38 @@ private fun FramelessLiquidBudgetOrb(
                     minFontSize = 9.5.sp,
                     modifier = Modifier.fillMaxWidth()
                 )
+                if (lockedSafeAmount > 0.0) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier
+                            .widthIn(max = 178.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (isDark) Color(0xFF06110C).copy(alpha = 0.88f)
+                                else Color.White.copy(alpha = 0.90f)
+                            )
+                            .border(1.dp, gold.copy(alpha = 0.78f), CircleShape)
+                            .padding(horizontal = 9.dp, vertical = 3.5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Lock,
+                            contentDescription = null,
+                            tint = gold,
+                            modifier = Modifier.size(11.dp)
+                        )
+                        AutoResizeAmountText(
+                            text = "Seife: ${Formatters.formatEur(lockedSafeAmount)}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                            fontWeight = FontWeight.Bold,
+                            color = gold,
+                            maxFontSize = 10.5.sp,
+                            minFontSize = 9.sp
+                        )
+                    }
+                }
+            }
             }
         }
 
