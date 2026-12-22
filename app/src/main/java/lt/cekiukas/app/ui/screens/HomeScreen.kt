@@ -90,6 +90,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -681,7 +682,7 @@ private fun EmeraldHomeTopBar(
     }
 }
 
-// ---------- 2. Centrinis 3D skysto stiklo biudžeto rutulys (tiesiai ant Aurora fono, be kortelės) ----------
+// ---------- 2. Centrinis 3D skaidraus skysto stiklo biudžeto rutulys (6 sluoksnių Canvas) ----------
 
 @Composable
 private fun FramelessLiquidBudgetOrb(
@@ -695,11 +696,12 @@ private fun FramelessLiquidBudgetOrb(
     val gold = ForestColors.ChampagneGold
     val coral = ForestColors.Coral
     val isDark = ForestColors.IsDark
+    val tilt = LocalParallaxTilt.current
 
     val targetFill = when {
         isNegative -> 0.16f
-        budget.available > 0.0 -> budget.remainingFraction.coerceIn(0.12f, 0.90f)
-        else -> 0.56f
+        budget.available > 0.0 -> budget.remainingFraction.coerceIn(0.14f, 0.88f)
+        else -> 0.54f
     }
     val animatedFill by animateFloatAsState(
         targetValue = targetFill,
@@ -707,42 +709,42 @@ private fun FramelessLiquidBudgetOrb(
         label = "orbFill"
     )
 
-    val waveTransition = rememberInfiniteTransition(label = "liquidOrbWave")
-    val wavePhase1 by waveTransition.animateFloat(
+    val orbTransition = rememberInfiniteTransition(label = "liquidGlassOrb")
+    val wavePhase1 by orbTransition.animateFloat(
         initialValue = 0f,
         targetValue = (2.0 * PI).toFloat(),
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3_800, easing = LinearEasing),
+            animation = tween(durationMillis = 4_200, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "wavePhase1"
     )
-    val wavePhase2 by waveTransition.animateFloat(
+    val wavePhase2 by orbTransition.animateFloat(
         initialValue = (2.0 * PI).toFloat(),
         targetValue = 0f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 5_400, easing = LinearEasing),
+            animation = tween(durationMillis = 5_800, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "wavePhase2"
     )
-    val particlePhase by waveTransition.animateFloat(
+    val bubbleProgress by orbTransition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 7_200, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "particlePhase"
-    )
-    val orbitAngle by waveTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 15_000, easing = LinearEasing),
+            animation = tween(durationMillis = 6_400, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
-        label = "orbitAngle"
+        label = "bubbleRise"
+    )
+    val causticPulse by orbTransition.animateFloat(
+        initialValue = 0.72f,
+        targetValue = 1.15f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 3_600, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "causticPulse"
     )
 
     val remainingDisplay = Formatters.formatEur(budget.remaining)
@@ -752,10 +754,17 @@ private fun FramelessLiquidBudgetOrb(
         "Išleista ${Formatters.formatEur(budget.spent)}"
     }
 
-    val liquidPrimary = if (isNegative) coral else emerald
-    val liquidBright = if (isNegative) Color(0xFFFF9AA2) else mint
-    val orbBgTop = if (isDark) Color(0xFF102A1F).copy(alpha = 0.56f) else Color(0xFFE7F5EE)
-    val orbBgBottom = if (isDark) Color(0xFF040D09).copy(alpha = 0.80f) else Color(0xFFD5EDE1)
+    // Giroskopo pakreipimas skysčio paviršiui (±8°)
+    val liquidTiltDeg = (-tilt.x * 8f).coerceIn(-8f, 8f)
+
+    // Spalvų derinimas (smaragdas normaliai, švelni koralinė jei viršytas biudžetas)
+    val backWaveTop = if (isNegative) Color(0xFFE57373).copy(alpha = 0.28f) else Color(0xFF059669).copy(alpha = 0.28f)
+    val backWaveBottom = if (isNegative) Color(0xFF4A151B).copy(alpha = 0.45f) else Color(0xFF022C22).copy(alpha = 0.45f)
+    val frontWaveTop = if (isNegative) Color(0xFFFF8A80).copy(alpha = 0.42f) else Color(0xFF34D399).copy(alpha = 0.42f)
+    val frontWaveMid = if (isNegative) Color(0xFFE57373).copy(alpha = 0.25f) else Color(0xFF10B981).copy(alpha = 0.25f)
+    val frontWaveBottom = if (isNegative) Color(0xFF5C1920).copy(alpha = 0.50f) else Color(0xFF064E3B).copy(alpha = 0.50f)
+    val meniscusColor = if (isNegative) Color(0xFFFFCDD2).copy(alpha = 0.85f) else Color(0xFFA7F3D0).copy(alpha = 0.85f)
+    val causticColor = if (isNegative) Color(0xFFFFAB91) else Color(0xFF6EE7B7)
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -764,7 +773,7 @@ private fun FramelessLiquidBudgetOrb(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(248.dp),
+                .height(260.dp),
             contentAlignment = Alignment.Center
         ) {
             // Kompaktiškas stiklinis „+ Pajamos“ kapsulinis mygtukas viršuje dešinėje šalia rutulio
@@ -813,44 +822,60 @@ private fun FramelessLiquidBudgetOrb(
                 )
             }
 
-            // 3D Skysto stiklo rutulys (~220.dp skersmens) su galine ir priekine elipsinės orbitos dalimis
+            // 6 SLUOKSNIŲ 3D SKAIDRAUS STIKLO RUTULYS (~230.dp skersmens)
             Canvas(
                 modifier = Modifier
-                    .size(width = 296.dp, height = 244.dp)
+                    .size(width = 308.dp, height = 256.dp)
                     .graphicsLayer { clip = false }
             ) {
                 val cx = size.width / 2f
                 val cy = size.height / 2f
-                val orbRadius = 110.dp.toPx() // 220.dp skersmuo
+                val orbRadius = 115.dp.toPx() // 230.dp skersmuo
                 val ringRx = orbRadius * 1.28f
-                val ringRy = orbRadius * 0.38f
-                val ringTiltDeg = -20f
+                val ringRy = orbRadius * 0.36f
+                val ringTiltDeg = -22f
                 val ringTopLeft = Offset(cx - ringRx, cy - ringRy)
                 val ringSize = Size(ringRx * 2f, ringRy * 2f)
 
-                // Švelnus išorinis smaragdo + šampaninio aukso švytėjimas už rutulio
+                val specShiftX = tilt.x * 10.dp.toPx()
+                val specShiftY = tilt.y * 8.dp.toPx()
+                val bubbleShiftX = tilt.x * 8.dp.toPx()
+
+                // =====================================================================
+                // SLUOKSNIS A: Išorinis švytėjimas ir GALINĖ orbitos dalis (UŽ rutulio)
+                // =====================================================================
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(
-                            liquidPrimary.copy(alpha = if (isDark) 0.26f else 0.14f),
-                            gold.copy(alpha = if (isDark) 0.09f else 0.04f),
-                            Color.Transparent
+                        colorStops = arrayOf(
+                            0.0f to (if (isNegative) coral else Color(0xFF10B981)).copy(alpha = if (isDark) 0.25f else 0.14f),
+                            0.55f to Color(0xFFE6C27A).copy(alpha = if (isDark) 0.12f else 0.06f),
+                            1.0f to Color.Transparent
                         ),
                         center = Offset(cx, cy),
-                        radius = orbRadius * 1.32f
+                        radius = orbRadius * 1.38f
                     ),
-                    radius = orbRadius * 1.32f,
+                    radius = orbRadius * 1.38f,
                     center = Offset(cx, cy)
                 )
 
-                // 1) GALINĖ įstrižai pakreipto šampaninio aukso elipsinio žiedo pusė (UŽ rutulio)
+                // Galinė įstrižos elipsės dalis (180°..360°), pasislėpusi UŽ rutulio
                 rotate(degrees = ringTiltDeg, pivot = Offset(cx, cy)) {
                     drawArc(
-                        brush = Brush.linearGradient(
+                        color = Color(0xFFE6C27A).copy(alpha = 0.14f),
+                        startAngle = 180f,
+                        sweepAngle = 180f,
+                        useCenter = false,
+                        topLeft = ringTopLeft,
+                        size = ringSize,
+                        style = Stroke(width = 5.dp.toPx(), cap = StrokeCap.Round)
+                    )
+                    drawArc(
+                        brush = Brush.horizontalGradient(
                             colors = listOf(
-                                gold.copy(alpha = 0.22f),
-                                Color(0xFFFFF3D6).copy(alpha = 0.55f),
-                                gold.copy(alpha = 0.20f)
+                                Color(0xFF9A7B3E).copy(alpha = 0.50f),
+                                Color(0xFFE6C27A).copy(alpha = 0.65f),
+                                Color(0xFFFFF3C4).copy(alpha = 0.55f),
+                                Color(0xFF9A7B3E).copy(alpha = 0.45f)
                             )
                         ),
                         startAngle = 180f,
@@ -858,11 +883,11 @@ private fun FramelessLiquidBudgetOrb(
                         useCenter = false,
                         topLeft = ringTopLeft,
                         size = ringSize,
-                        style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round)
+                        style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
                     )
                 }
 
-                // 2) PATS RUTULYS (stiklo kūnas, 2 banguojančios smaragdinės bangos, auksinės dalelės, atspindžiai)
+                // Apskritimo kirpimo kontūras (vidus + skystis + atspindžiai)
                 val spherePath = Path().apply {
                     addOval(
                         androidx.compose.ui.geometry.Rect(
@@ -875,197 +900,312 @@ private fun FramelessLiquidBudgetOrb(
                 }
 
                 clipPath(spherePath) {
-                    // Skaidrus stiklo pagrindas
+                    // =====================================================================
+                    // SLUOKSNIS B: Labai skaidrus stiklo vidus (matomas Aurora fonas)
+                    // =====================================================================
                     drawCircle(
                         brush = Brush.radialGradient(
-                            colors = listOf(orbBgTop, orbBgBottom),
-                            center = Offset(cx - orbRadius * 0.25f, cy - orbRadius * 0.30f),
-                            radius = orbRadius * 1.35f
+                            colors = if (isDark) {
+                                listOf(
+                                    Color(0xFF0A241B).copy(alpha = 0.25f),
+                                    Color(0xFF04120D).copy(alpha = 0.55f)
+                                )
+                            } else {
+                                listOf(
+                                    Color(0xFFE8F7F0).copy(alpha = 0.35f),
+                                    Color(0xFFCDE9DB).copy(alpha = 0.58f)
+                                )
+                            },
+                            center = Offset(cx, cy),
+                            radius = orbRadius
                         ),
                         radius = orbRadius,
                         center = Offset(cx, cy)
                     )
 
+                    // =====================================================================
+                    // SLUOKSNIS C: Skaidrus švytintis skystis + meniskas + caustics + burbuliukai
+                    // =====================================================================
                     val orbBottom = cy + orbRadius
                     val liquidBaseY = orbBottom - (orbRadius * 2f) * animatedFill
 
-                    // Galinė persidengianti banga
-                    val backWave = Path().apply {
-                        val amp = 6.dp.toPx()
-                        moveTo(cx - orbRadius, orbBottom)
-                        var x = cx - orbRadius
-                        while (x <= cx + orbRadius + 4f) {
-                            val normX = (x - (cx - orbRadius)) / (orbRadius * 2f)
-                            val y = liquidBaseY - 3.dp.toPx() + sin(normX * 2.0f * PI + wavePhase2).toFloat() * amp
-                            lineTo(x, y)
-                            x += 4f
-                        }
-                        lineTo(cx + orbRadius, orbBottom)
-                        close()
-                    }
-                    drawPath(
-                        path = backWave,
-                        brush = Brush.verticalGradient(
-                            colors = listOf(
-                                liquidBright.copy(alpha = 0.34f),
-                                liquidPrimary.copy(alpha = 0.54f)
-                            ),
-                            startY = liquidBaseY - 12.dp.toPx(),
-                            endY = orbBottom
-                        )
-                    )
+                    // Giroskopu švelniai pasviręs skystis (±8°)
+                    rotate(degrees = liquidTiltDeg, pivot = Offset(cx, cy)) {
+                        val extendX = orbRadius * 1.36f
+                        val extendBottom = cy + orbRadius * 1.36f
 
-                    // Priekinė persidengianti smaragdinė banga
-                    val frontWave = Path().apply {
-                        val amp = 7.dp.toPx()
-                        moveTo(cx - orbRadius, orbBottom)
-                        var x = cx - orbRadius
-                        while (x <= cx + orbRadius + 4f) {
-                            val normX = (x - (cx - orbRadius)) / (orbRadius * 2f)
-                            val y = liquidBaseY + sin(normX * 2.3f * PI + wavePhase1).toFloat() * amp
-                            lineTo(x, y)
-                            x += 4f
-                        }
-                        lineTo(cx + orbRadius, orbBottom)
-                        close()
-                    }
-                    drawPath(
-                        path = frontWave,
-                        brush = Brush.verticalGradient(
-                            colors = listOf(
-                                liquidBright.copy(alpha = 0.62f),
-                                liquidPrimary.copy(alpha = 0.78f),
-                                Color(0xFF043A27).copy(alpha = 0.90f)
-                            ),
-                            startY = liquidBaseY - 8.dp.toPx(),
-                            endY = orbBottom
-                        )
-                    )
-
-                    // Šviesi skysčio paviršiaus briauna
-                    val crestPath = Path().apply {
-                        val amp = 7.dp.toPx()
-                        var first = true
-                        var x = cx - orbRadius
-                        while (x <= cx + orbRadius + 4f) {
-                            val normX = (x - (cx - orbRadius)) / (orbRadius * 2f)
-                            val y = liquidBaseY + sin(normX * 2.3f * PI + wavePhase1).toFloat() * amp
-                            if (first) {
-                                moveTo(x, y)
-                                first = false
-                            } else {
+                        // C1) Galinė permatoma banga (#059669 0.28 -> #022C22 0.45)
+                        val backWave = Path().apply {
+                            val amp = 6.dp.toPx()
+                            moveTo(cx - extendX, extendBottom)
+                            var x = cx - extendX
+                            while (x <= cx + extendX + 4f) {
+                                val normX = (x - (cx - orbRadius)) / (orbRadius * 2f)
+                                val y = liquidBaseY - 3.5.dp.toPx() +
+                                    sin(normX * 1.9f * PI + wavePhase2).toFloat() * amp
                                 lineTo(x, y)
+                                x += 4f
                             }
-                            x += 4f
+                            lineTo(cx + extendX, extendBottom)
+                            close()
+                        }
+                        drawPath(
+                            path = backWave,
+                            brush = Brush.verticalGradient(
+                                colors = listOf(backWaveTop, backWaveBottom),
+                                startY = liquidBaseY - 10.dp.toPx(),
+                                endY = orbBottom
+                            )
+                        )
+
+                        // C2) Priekinė permatoma banga (#34D399 0.42 -> #10B981 0.25 -> #064E3B 0.50)
+                        val frontWave = Path().apply {
+                            val amp = 7.dp.toPx()
+                            moveTo(cx - extendX, extendBottom)
+                            var x = cx - extendX
+                            while (x <= cx + extendX + 4f) {
+                                val normX = (x - (cx - orbRadius)) / (orbRadius * 2f)
+                                val y = liquidBaseY + sin(normX * 2.2f * PI + wavePhase1).toFloat() * amp
+                                lineTo(x, y)
+                                x += 4f
+                            }
+                            lineTo(cx + extendX, extendBottom)
+                            close()
+                        }
+                        drawPath(
+                            path = frontWave,
+                            brush = Brush.verticalGradient(
+                                colorStops = arrayOf(
+                                    0.0f to frontWaveTop,
+                                    0.48f to frontWaveMid,
+                                    1.0f to frontWaveBottom
+                                ),
+                                startY = liquidBaseY - 8.dp.toPx(),
+                                endY = orbBottom
+                            )
+                        )
+
+                        // C3) Šviesos lūžis (Caustics) apačioje skystyje (3 pulsuojančios Screen dėmės)
+                        val causticSpots = listOf(
+                            Triple(cx - orbRadius * 0.28f, orbBottom - orbRadius * 0.22f, orbRadius * 0.42f),
+                            Triple(cx + orbRadius * 0.08f, orbBottom - orbRadius * 0.14f, orbRadius * 0.48f),
+                            Triple(cx + orbRadius * 0.34f, orbBottom - orbRadius * 0.28f, orbRadius * 0.34f)
+                        )
+                        causticSpots.forEachIndexed { idx, (spotX, spotY, spotR) ->
+                            val localPulse = if (idx % 2 == 0) causticPulse else (1.85f - causticPulse).coerceIn(0.65f, 1.2f)
+                            val ySafe = spotY.coerceAtLeast(liquidBaseY + 14.dp.toPx())
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        causticColor.copy(alpha = 0.35f * localPulse.coerceIn(0.65f, 1.0f)),
+                                        causticColor.copy(alpha = 0.10f),
+                                        Color.Transparent
+                                    ),
+                                    center = Offset(spotX + bubbleShiftX * 0.6f, ySafe),
+                                    radius = spotR * localPulse
+                                ),
+                                radius = spotR * localPulse,
+                                center = Offset(spotX + bubbleShiftX * 0.6f, ySafe),
+                                blendMode = BlendMode.Screen
+                            )
+                        }
+
+                        // C4) Skysčio paviršiaus meniskas (2.dp švytinti mėtinė-balta linija su BlendMode.Screen)
+                        val meniscusPath = Path().apply {
+                            val amp = 7.dp.toPx()
+                            var first = true
+                            var x = cx - extendX
+                            while (x <= cx + extendX + 4f) {
+                                val normX = (x - (cx - orbRadius)) / (orbRadius * 2f)
+                                val y = liquidBaseY + sin(normX * 2.2f * PI + wavePhase1).toFloat() * amp
+                                if (first) {
+                                    moveTo(x, y)
+                                    first = false
+                                } else {
+                                    lineTo(x, y)
+                                }
+                                x += 4f
+                            }
+                        }
+                        // Minkštas menisko švytėjimas
+                        drawPath(
+                            path = meniscusPath,
+                            color = meniscusColor.copy(alpha = 0.35f),
+                            style = Stroke(width = 5.5.dp.toPx(), cap = StrokeCap.Round),
+                            blendMode = BlendMode.Screen
+                        )
+                        // Ryškus 2.dp šviesą atspindintis vandens paviršiaus meniskas
+                        drawPath(
+                            path = meniscusPath,
+                            color = meniscusColor,
+                            style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round),
+                            blendMode = BlendMode.Screen
+                        )
+
+                        // C5) 7 permatomi kylantys stikliniai burbuliukai skystyje
+                        val liquidDepth = (orbBottom - liquidBaseY).coerceAtLeast(18.dp.toPx())
+                        val bubbles = listOf(
+                            Triple(-0.48f, 0.05f, 3.6f),
+                            Triple(-0.26f, 0.38f, 2.8f),
+                            Triple(-0.08f, 0.72f, 4.2f),
+                            Triple(0.14f, 0.18f, 2.5f),
+                            Triple(0.32f, 0.56f, 3.8f),
+                            Triple(0.50f, 0.84f, 2.6f),
+                            Triple(0.04f, 0.46f, 2.2f)
+                        )
+                        bubbles.forEachIndexed { idx, (relX, phaseOffset, rDp) ->
+                            val cycle = (bubbleProgress + phaseOffset) % 1f // 0 apačioje -> 1 prie paviršiaus
+                            val sway = sin((cycle * 2.0 * PI) + idx).toFloat() * 4.dp.toPx()
+                            val bx = cx + relX * orbRadius + sway + bubbleShiftX
+                            val by = orbBottom - cycle * (liquidDepth - 10.dp.toPx()) - 6.dp.toPx()
+                            val br = rDp.dp.toPx()
+                            // Švelnus išnykimas pačiame paviršiuje ir apačioje
+                            val edgeFade = (minOf(cycle * 5f, (1f - cycle) * 4f)).coerceIn(0f, 1f)
+                            if (by > liquidBaseY + 6.dp.toPx() && edgeFade > 0.05f) {
+                                // Tuščiaviduris permatomas burbuliuko apskritimas (1.dp baltas kraštas)
+                                drawCircle(
+                                    color = Color.White.copy(alpha = 0.45f * edgeFade),
+                                    radius = br,
+                                    center = Offset(bx, by),
+                                    style = Stroke(width = 1.dp.toPx())
+                                )
+                                // Mažas baltas atspindžio taškelis viduje viršuje kairėje
+                                drawCircle(
+                                    color = Color.White.copy(alpha = 0.72f * edgeFade),
+                                    radius = (br * 0.28f).coerceAtLeast(0.8.dp.toPx()),
+                                    center = Offset(bx - br * 0.32f, by - br * 0.32f)
+                                )
+                            }
                         }
                     }
-                    drawPath(
-                        path = crestPath,
-                        brush = Brush.horizontalGradient(
-                            colors = listOf(
-                                Color.Transparent,
-                                Color(0xFFFFF5DC).copy(alpha = 0.72f),
-                                liquidBright.copy(alpha = 0.88f),
-                                Color.Transparent
-                            )
+
+                    // =====================================================================
+                    // SLUOKSNIS D: Stiklo korpusas, Fresnel briauna ir stiklo atspindžiai
+                    // =====================================================================
+
+                    // D1) Fresnel briauna (stiklo storio efektas: 0..72% skaidru -> kraštuose šviesus stiklas)
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colorStops = arrayOf(
+                                0.0f to Color.Transparent,
+                                0.72f to Color.Transparent,
+                                0.88f to Color(0xFFA7F3D0).copy(alpha = if (isDark) 0.22f else 0.16f),
+                                1.0f to Color.White.copy(alpha = if (isDark) 0.45f else 0.55f)
+                            ),
+                            center = Offset(cx, cy),
+                            radius = orbRadius
                         ),
-                        style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round)
+                        radius = orbRadius,
+                        center = Offset(cx, cy)
                     )
 
-                    // Kelios smulkios švytinčios auksinės dalelės skysčio viduje
-                    val goldParticles = listOf(
-                        Triple(-0.46f, 0.28f, 2.2f),
-                        Triple(-0.18f, 0.52f, 1.8f),
-                        Triple(0.24f, 0.34f, 2.5f),
-                        Triple(0.48f, 0.56f, 1.7f),
-                        Triple(-0.04f, 0.72f, 2.0f),
-                        Triple(0.32f, 0.74f, 1.5f)
+                    // D2) Viršutinis kairysis stiklo atspindys (išlenktas Specular Highlight pagal rutulio kreivę)
+                    val specCenter = Offset(
+                        x = cx - orbRadius * 0.38f + specShiftX,
+                        y = cy - orbRadius * 0.46f + specShiftY
                     )
-                    goldParticles.forEachIndexed { idx, (relX, relDepth, radiusDp) ->
-                        val driftY = ((particlePhase + idx * 0.19f) % 1f - 0.5f) * 14.dp.toPx()
-                        val px = cx + relX * orbRadius
-                        val py = (liquidBaseY + (orbBottom - liquidBaseY) * relDepth + driftY)
-                            .coerceIn(liquidBaseY + 6.dp.toPx(), orbBottom - 8.dp.toPx())
-                        drawCircle(
-                            color = gold.copy(alpha = 0.38f),
-                            radius = (radiusDp * 2.2f).dp.toPx(),
-                            center = Offset(px, py)
-                        )
-                        drawCircle(
-                            color = Color(0xFFFFF6DE).copy(alpha = 0.90f),
-                            radius = radiusDp.dp.toPx(),
-                            center = Offset(px, py)
+                    rotate(degrees = -34f, pivot = specCenter) {
+                        drawOval(
+                            brush = Brush.radialGradient(
+                                colorStops = arrayOf(
+                                    0.0f to Color.White.copy(alpha = if (isDark) 0.55f else 0.70f),
+                                    0.55f to Color.White.copy(alpha = if (isDark) 0.18f else 0.28f),
+                                    1.0f to Color.Transparent
+                                ),
+                                center = specCenter,
+                                radius = orbRadius * 0.48f
+                            ),
+                            topLeft = Offset(specCenter.x - orbRadius * 0.46f, specCenter.y - orbRadius * 0.22f),
+                            size = Size(orbRadius * 0.92f, orbRadius * 0.44f)
                         )
                     }
+                    // Papildomas ryškus mikro stiklo blyksnis viršutiniame kairiajame lanke
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(Color.White.copy(alpha = 0.65f), Color.Transparent),
+                            center = Offset(cx - orbRadius * 0.52f + specShiftX * 0.7f, cy - orbRadius * 0.52f + specShiftY * 0.7f),
+                            radius = 12.dp.toPx()
+                        ),
+                        radius = 12.dp.toPx(),
+                        center = Offset(cx - orbRadius * 0.52f + specShiftX * 0.7f, cy - orbRadius * 0.52f + specShiftY * 0.7f)
+                    )
 
-                    // Šiltas šampaninio aukso švytėjimas apačioje dešinėje
+                    // D3) Apatinis dešinysis šiltas šampaninio aukso atspindys (#E6C27A 0.28)
+                    val warmCenter = Offset(
+                        x = cx + orbRadius * 0.50f - specShiftX * 0.5f,
+                        y = cy + orbRadius * 0.54f - specShiftY * 0.5f
+                    )
                     drawCircle(
                         brush = Brush.radialGradient(
                             colors = listOf(
-                                gold.copy(alpha = if (isDark) 0.34f else 0.24f),
-                                gold.copy(alpha = 0.08f),
+                                Color(0xFFE6C27A).copy(alpha = 0.28f),
+                                Color(0xFFE6C27A).copy(alpha = 0.08f),
                                 Color.Transparent
                             ),
-                            center = Offset(cx + orbRadius * 0.48f, cy + orbRadius * 0.52f),
-                            radius = orbRadius * 0.78f
+                            center = warmCenter,
+                            radius = orbRadius * 0.62f
                         ),
-                        radius = orbRadius * 0.78f,
-                        center = Offset(cx + orbRadius * 0.48f, cy + orbRadius * 0.52f)
+                        radius = orbRadius * 0.62f,
+                        center = warmCenter
                     )
 
-                    // Skaidraus stiklo šviesos atspindys viršuje kairėje
-                    drawOval(
+                    // F1) Švelnus tamsus radialinis šešėlis po tekstu, kad skaičiai būtų 100 % ryškūs
+                    drawCircle(
                         brush = Brush.radialGradient(
                             colors = listOf(
-                                Color.White.copy(alpha = if (isDark) 0.30f else 0.55f),
-                                Color.White.copy(alpha = 0.06f),
+                                Color.Black.copy(alpha = if (isDark) 0.35f else 0.14f),
+                                Color.Black.copy(alpha = if (isDark) 0.14f else 0.04f),
                                 Color.Transparent
                             ),
-                            center = Offset(cx - orbRadius * 0.36f, cy - orbRadius * 0.46f),
-                            radius = orbRadius * 0.60f
+                            center = Offset(cx, cy),
+                            radius = orbRadius * 0.66f
                         ),
-                        topLeft = Offset(cx - orbRadius * 0.80f, cy - orbRadius * 0.86f),
-                        size = Size(orbRadius * 1.04f, orbRadius * 0.66f)
+                        radius = orbRadius * 0.66f,
+                        center = Offset(cx, cy)
                     )
                 }
 
-                // Stiklo rutulio kontūras su šviesos atspindžiu ir šampaninio aukso kraštu
+                // D4) Plonas 1.2.dp rutulio kontūras (ryškus baltas/auksinis viršuje kairėje ir apačioje dešinėje)
                 drawCircle(
                     brush = Brush.linearGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = 0.50f),
-                            Color(0xFFFFF2D1).copy(alpha = 0.22f),
-                            emerald.copy(alpha = 0.24f),
-                            gold.copy(alpha = 0.42f)
+                        colorStops = arrayOf(
+                            0.0f to Color.White.copy(alpha = 0.72f),
+                            0.24f to Color(0xFFFFF3C4).copy(alpha = 0.22f),
+                            0.50f to Color.White.copy(alpha = 0.04f),
+                            0.76f to Color(0xFFE6C27A).copy(alpha = 0.22f),
+                            1.0f to Color(0xFFE6C27A).copy(alpha = 0.62f)
                         ),
                         start = Offset(cx - orbRadius, cy - orbRadius),
                         end = Offset(cx + orbRadius, cy + orbRadius)
                     ),
                     radius = orbRadius,
                     center = Offset(cx, cy),
-                    style = Stroke(width = 1.6.dp.toPx())
+                    style = Stroke(width = 1.2.dp.toPx())
                 )
 
-                // 3) PRIEKINĖ įstrižai pakreipto šampaninio aukso elipsinio žiedo pusė (VIRŠ rutulio)
+                // =====================================================================
+                // SLUOKSNIS E: Priekinė orbitos dalis (VIRŠ stiklo rutulio, metalinis auksas)
+                // =====================================================================
                 rotate(degrees = ringTiltDeg, pivot = Offset(cx, cy)) {
-                    // Minkštas auksinis švytėjimas
+                    // Plonas švytintis glow sluoksnis (6.dp, alpha = 0.25f)
                     drawArc(
-                        color = gold.copy(alpha = 0.28f),
+                        color = Color(0xFFE6C27A).copy(alpha = 0.25f),
                         startAngle = 0f,
                         sweepAngle = 180f,
                         useCenter = false,
                         topLeft = ringTopLeft,
                         size = ringSize,
-                        style = Stroke(width = 5.5.dp.toPx(), cap = StrokeCap.Round)
+                        style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round)
                     )
-                    // Plonas ryškus šampaninio aukso žiedas
+                    // Metalinis šampaninio aukso gradientas (#FFF3C4 -> #E6C27A -> #9A7B3E), 2.5.dp
                     drawArc(
                         brush = Brush.horizontalGradient(
-                            colors = listOf(
-                                gold.copy(alpha = 0.35f),
-                                Color(0xFFFFF6DE).copy(alpha = 0.95f),
-                                gold.copy(alpha = 0.90f),
-                                gold.copy(alpha = 0.35f)
+                            colorStops = arrayOf(
+                                0.0f to Color(0xFF9A7B3E).copy(alpha = 0.75f),
+                                0.28f to Color(0xFFFFF3C4),
+                                0.56f to Color(0xFFE6C27A),
+                                0.84f to Color(0xFFFFF3C4).copy(alpha = 0.90f),
+                                1.0f to Color(0xFF9A7B3E).copy(alpha = 0.70f)
                             )
                         ),
                         startAngle = 0f,
@@ -1073,29 +1213,14 @@ private fun FramelessLiquidBudgetOrb(
                         useCenter = false,
                         topLeft = ringTopLeft,
                         size = ringSize,
-                        style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round)
+                        style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
                     )
-
-                    // Skriejantis šampaninio aukso šviesos žybsnis ant priekinės orbitos dalies
-                    val rad = (orbitAngle % 360f) * (PI / 180.0)
-                    val gx = cx + (ringRx * cos(rad)).toFloat()
-                    val gy = cy + (ringRy * sin(rad)).toFloat()
-                    if (sin(rad) >= -0.05) {
-                        drawCircle(
-                            color = gold.copy(alpha = 0.45f),
-                            radius = 7.dp.toPx(),
-                            center = Offset(gx, gy)
-                        )
-                        drawCircle(
-                            color = Color(0xFFFFF9EB),
-                            radius = 2.6.dp.toPx(),
-                            center = Offset(gx, gy)
-                        )
-                    }
                 }
             }
 
-            // Tekstas rutulio centre: žalias taškelis + „Liko šį mėnesį“, didelis baltas likutis, „Išleista ... iš ...“
+            // =====================================================================
+            // SLUOKSNIS F: Tekstas rutulio centre
+            // =====================================================================
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.padding(horizontal = 52.dp)
@@ -1114,14 +1239,14 @@ private fun FramelessLiquidBudgetOrb(
                         text = "Liko šį mėnesį",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Medium,
-                        color = if (isDark) Color(0xFFD6F5E6) else ForestColors.TextSecondary
+                        color = if (isDark) Color(0xFFE0F7EC) else ForestColors.TextSecondary
                     )
                 }
                 Spacer(modifier = Modifier.height(3.dp))
                 Text(
                     text = remainingDisplay,
                     style = MaterialTheme.typography.headlineLarge.copy(
-                        fontSize = if (remainingDisplay.length > 10) 24.sp else 29.sp,
+                        fontSize = if (remainingDisplay.length > 10) 24.sp else 30.sp,
                         letterSpacing = (-0.6).sp
                     ),
                     fontWeight = FontWeight.ExtraBold,
@@ -1132,7 +1257,7 @@ private fun FramelessLiquidBudgetOrb(
                 Text(
                     text = spentSubtitle,
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (isDark) Color(0xFFE8F5EE).copy(alpha = 0.88f) else ForestColors.TextSecondary,
+                    color = if (isDark) Color(0xFFEBF7F1).copy(alpha = 0.92f) else ForestColors.TextSecondary,
                     textAlign = TextAlign.Center,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
