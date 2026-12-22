@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -94,6 +95,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import lt.cekiukas.app.data.local.ReceiptWithItems
 import lt.cekiukas.app.data.model.ProductPriceNormalizer
+import lt.cekiukas.app.ui.components.AutoResizeAmountText
 import lt.cekiukas.app.ui.components.ForestCard
 import lt.cekiukas.app.ui.components.ScreenHeader
 import lt.cekiukas.app.ui.theme.ForestColors
@@ -846,11 +848,12 @@ private fun WarrantyVaultCard(
             }
             Spacer(modifier = Modifier.width(8.dp))
             Column(horizontalAlignment = Alignment.End) {
-                Text(
+                AutoResizeAmountText(
                     text = Formatters.formatEur(receipt.totalAmount),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    color = ForestColors.TextPrimary
+                    color = ForestColors.TextPrimary,
+                    modifier = Modifier.wrapContentWidth()
                 )
                 if (photoPath != null) {
                     Text(
@@ -930,11 +933,12 @@ private fun ShelfProductCard(
 
             // Dešinė: paskutinė bazinė kaina ir % pokytis
             Column(horizontalAlignment = Alignment.End) {
-                Text(
+                AutoResizeAmountText(
                     text = formatUnitPrice(group.latestNormalizedPrice, group.displayUnitLabel),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = ForestColors.TextPrimary
+                    color = ForestColors.TextPrimary,
+                    modifier = Modifier.wrapContentWidth()
                 )
                 if (pct != null) {
                     val sign = if (pct > 0.0) "+" else ""
@@ -944,12 +948,14 @@ private fun ShelfProductCard(
                         shape = RoundedCornerShape(8.dp),
                         color = trendColor.copy(alpha = 0.14f)
                     ) {
-                        Text(
+                        AutoResizeAmountText(
                             text = pctText,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
                             color = trendColor,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            modifier = Modifier
+                                .wrapContentWidth()
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }
                 }

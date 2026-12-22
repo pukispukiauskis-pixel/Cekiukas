@@ -1231,9 +1231,9 @@ fun SettingsScreen(
         // 10) Dirbtinis intelektas (Naudoti AI + Gemini / ChatGPT / Claude + aktyvaus tiekėjo API raktas)
         item(key = "sec_ai") {
             val aiSummary = when {
-                !settings.aiEnabled -> strings.aiDisabled
+                !settings.aiEnabled -> "Offline OCR režimas"
                 activeSavedKey.isNotBlank() -> "${activeProvider.label} · ${strings.aiEnabled}"
-                else -> "${activeProvider.label} · ${strings.aiDisabled}"
+                else -> "${activeProvider.label} · Offline atsarginis"
             }
             val providerKeyTitle = when (activeProvider) {
                 AiProvider.GEMINI -> strings.geminiKeyTitle
@@ -1258,6 +1258,15 @@ fun SettingsScreen(
                     checked = settings.aiEnabled,
                     onCheckedChange = onAiEnabledChange,
                     switchColors = mintSwitchColors
+                )
+                Text(
+                    text = if (settings.aiEnabled) {
+                        "3 pakopų apsauga: Pagrindinis DI → Atsarginis DI (jei įvestas raktas) → 100 % autonominis Offline ML Kit OCR."
+                    } else {
+                        "Įjungtas Offline režimas: čekiai skanuojami tiesiogiai telefone su ML Kit OCR be interneto."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ForestColors.TextSecondary
                 )
 
                 HorizontalDivider(color = ForestColors.CardBorder, modifier = Modifier.padding(vertical = 8.dp))

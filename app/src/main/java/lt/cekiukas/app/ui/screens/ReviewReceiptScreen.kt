@@ -24,8 +24,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SwapHoriz
@@ -76,6 +78,7 @@ import coil.compose.AsyncImage
 import lt.cekiukas.app.data.model.CategoryCatalog
 import lt.cekiukas.app.data.remote.ReceiptDraft
 import lt.cekiukas.app.data.remote.ReceiptItemDraft
+import lt.cekiukas.app.ui.components.AutoResizeAmountText
 import lt.cekiukas.app.ui.components.CategoryChipBadge
 import lt.cekiukas.app.ui.components.CategoryIconCircle
 import lt.cekiukas.app.ui.components.CategoryPickerDialog
@@ -166,7 +169,7 @@ fun ReviewReceiptScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Text(
+                        AutoResizeAmountText(
                             text = Formatters.formatEur(draft.totalAmount),
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
@@ -199,6 +202,36 @@ fun ReviewReceiptScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // Skaidrus pranešimo ženkliukas apie suveikusį nuskaitymo variklį (DI arba Offline OCR)
+            if (!draft.scanEngineLabel.isNullOrBlank()) {
+                item(key = "scan_engine_badge") {
+                    val accent = if (draft.isOfflineScan) ForestColors.ChampagneGold else ForestColors.Mint
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(accent.copy(alpha = 0.14f))
+                            .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (draft.isOfflineScan) Icons.Default.DocumentScanner else Icons.Default.AutoAwesome,
+                            contentDescription = null,
+                            tint = accent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = draft.scanEngineLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = accent
+                        )
+                    }
+                }
+            }
+
             // Optional receipt thumbnail
             if (!draft.imagePath.isNullOrBlank()) {
                 item {

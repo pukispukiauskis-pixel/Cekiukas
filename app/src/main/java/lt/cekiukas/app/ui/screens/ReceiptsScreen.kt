@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -73,6 +74,7 @@ import lt.cekiukas.app.data.local.ReceiptWithItems
 import lt.cekiukas.app.ui.DayGroup
 import lt.cekiukas.app.ui.HomeUiState
 import lt.cekiukas.app.ui.TimelineEntry
+import lt.cekiukas.app.ui.components.AutoResizeAmountText
 import lt.cekiukas.app.ui.components.ForestCard
 import lt.cekiukas.app.ui.components.InteractiveReceiptCalendarDialog
 import lt.cekiukas.app.ui.components.PeriodSwitcher
@@ -458,18 +460,22 @@ private fun ReceiptsDayGroupSection(
                 text = Formatters.formatDayHeader(group.date, today),
                 style = MaterialTheme.typography.titleSmall,
                 color = ForestColors.TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
+            Spacer(modifier = Modifier.width(8.dp))
             val (sumText, sumColor) = if (group.expenseTotal > 0.0 || group.incomeTotal == 0.0) {
                 "-${Formatters.formatEur(group.expenseTotal)}" to ForestColors.TextPrimary
             } else {
                 "+${Formatters.formatEur(group.incomeTotal)}" to ForestColors.Mint
             }
-            Text(
+            AutoResizeAmountText(
                 text = sumText,
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
-                color = sumColor
+                color = sumColor,
+                modifier = Modifier.wrapContentWidth()
             )
         }
 
@@ -604,13 +610,14 @@ private fun ReceiptsItemRow(entry: TimelineEntry.Receipt, onClick: () -> Unit) {
                 overflow = TextOverflow.Ellipsis
             )
         }
-        Spacer(modifier = Modifier.width(10.dp))
+        Spacer(modifier = Modifier.width(8.dp))
         Column(horizontalAlignment = Alignment.End) {
-            Text(
+            AutoResizeAmountText(
                 text = "-${Formatters.formatEur(receipt.totalAmount)}",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
-                color = ForestColors.TextPrimary
+                color = ForestColors.TextPrimary,
+                modifier = Modifier.wrapContentWidth()
             )
             Text(
                 text = Formatters.formatShortDate(entry.date),
@@ -651,13 +658,14 @@ private fun ReceiptsIncomeRow(entry: TimelineEntry.Income, onClick: () -> Unit) 
                 color = ForestColors.TextSecondary
             )
         }
-        Spacer(modifier = Modifier.width(10.dp))
+        Spacer(modifier = Modifier.width(8.dp))
         Column(horizontalAlignment = Alignment.End) {
-            Text(
+            AutoResizeAmountText(
                 text = "+${Formatters.formatEur(income.amount)}",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
-                color = ForestColors.Mint
+                color = ForestColors.Mint,
+                modifier = Modifier.wrapContentWidth()
             )
             Text(
                 text = Formatters.formatShortDate(entry.date),

@@ -112,40 +112,40 @@ object ForestColors {
 private val ForestDarkScheme = darkColorScheme(
     primary = DarkForestPalette.mint,
     onPrimary = DarkForestPalette.onAccent,
-    primaryContainer = Color(0xFF1F3A2C),
+    primaryContainer = Color(0xFF10291F),
     onPrimaryContainer = DarkForestPalette.textPrimary,
     inversePrimary = Color(0xFF2E8B57),
     secondary = DarkForestPalette.amber,
-    onSecondary = Color(0xFF2A1C00),
-    secondaryContainer = DarkForestPalette.amberDark,
-    onSecondaryContainer = Color(0xFFFFE0A3),
+    onSecondary = Color(0xFF04120C),
+    secondaryContainer = Color(0xFF0E221A),
+    onSecondaryContainer = DarkForestPalette.champagneGold,
     tertiary = DarkForestPalette.coral,
     onTertiary = Color(0xFF2D0A0A),
-    tertiaryContainer = Color(0xFF4A2222),
+    tertiaryContainer = Color(0xFF3A1A1E),
     onTertiaryContainer = Color(0xFFFFDAD6),
-    background = DarkForestPalette.background,
+    background = Color(0xFF040806),
     onBackground = DarkForestPalette.textPrimary,
-    surface = Color(0xFF0E1C16),
+    surface = Color(0xFF07130E),
     onSurface = DarkForestPalette.textPrimary,
-    surfaceVariant = Color(0xFF162B22),
+    surfaceVariant = Color(0xFF0B1C15),
     onSurfaceVariant = DarkForestPalette.textSecondary,
-    surfaceTint = DarkForestPalette.emerald,
+    surfaceTint = Color.Transparent,
     inverseSurface = DarkForestPalette.textPrimary,
-    inverseOnSurface = DarkForestPalette.background,
+    inverseOnSurface = Color(0xFF040806),
     error = DarkForestPalette.coral,
     onError = DarkForestPalette.onAccent,
-    errorContainer = Color(0xFF4A2222),
+    errorContainer = Color(0xFF3A1A1E),
     onErrorContainer = Color(0xFFFFDAD6),
-    outline = Color(0xFF285241),
+    outline = Color(0xFF234A3B),
     outlineVariant = DarkForestPalette.cardBorder,
     scrim = Color.Black,
-    surfaceBright = Color(0xFF1A3127),
-    surfaceDim = DarkForestPalette.background,
-    surfaceContainerLowest = Color(0xFF040907),
-    surfaceContainerLow = Color(0xFF0A1410),
-    surfaceContainer = Color(0xFF0D1A14),
-    surfaceContainerHigh = Color(0xFF13251D),
-    surfaceContainerHighest = Color(0xFF1B3328)
+    surfaceBright = Color(0xFF12281F),
+    surfaceDim = Color(0xFF040806),
+    surfaceContainerLowest = Color(0xFF040806),
+    surfaceContainerLow = Color(0xFF06100B),
+    surfaceContainer = Color(0xFF07130E),
+    surfaceContainerHigh = Color(0xFF0B1C15),
+    surfaceContainerHighest = Color(0xFF10261D)
 )
 
 private val ForestLightScheme = lightColorScheme(
@@ -253,6 +253,7 @@ private val CekiukasShapes = Shapes(
 fun CekiukasTheme(
     themeMode: AppThemeMode = AppThemeMode.DARK,
     language: AppLanguage = AppLanguage.SYSTEM,
+    dynamicColor: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val useDark = when (themeMode) {
@@ -260,6 +261,9 @@ fun CekiukasTheme(
         AppThemeMode.LIGHT -> false
         AppThemeMode.SYSTEM -> isSystemInDarkTheme()
     }
+    // Tamsioje temoje dynamicColor (Material You) griežtai išjungta, kad neatsirastų rudo atspalvio.
+    @Suppress("UNUSED_VARIABLE")
+    val allowDynamicColor = if (useDark) false else dynamicColor
     val palette = if (useDark) DarkForestPalette else LightForestPalette
     val strings = remember(language) { appStringsFor(language) }
 

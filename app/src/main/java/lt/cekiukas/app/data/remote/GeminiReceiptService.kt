@@ -72,11 +72,19 @@ class GeminiReceiptService(
         AiProvider.CLAUDE to ClaudeAiProvider(client, json)
     )
 
+    private val offlineParser = OfflineMlKitReceiptParser(context, receiptsImageDir)
+
     suspend fun analyzeReceiptImage(
         imageUri: Uri,
         onProgress: (String) -> Unit = {}
     ): GeminiReceiptResult = analyzeReceiptImages(listOf(imageUri), onProgress)
 
+    /**
+     * 3 pakopų patikima čekio nuskaitymo grandinė:
+     * 1) Pagrindinis DI (vartotojo pasirinktas tiekėjas, pvz., Gemini);
+     * 2) Atsarginis DI (jei nustatymuose yra išsaugotas papildomas raktas, pvz., Claude / ChatGPT);
+     * 3) 100 % autonominis Offline ML Kit + lietuviškų čekių erdvinis X/Y parseris.
+     */
     suspend fun analyzeReceiptImages(
         imageUris: List<Uri>,
         onProgress: (String) -> Unit = {}
@@ -84,32 +92,75 @@ class GeminiReceiptService(
         if (imageUris.isEmpty()) {
             return@withContext GeminiReceiptResult.Error(message = "Nepasirinkta nė viena čekio nuotrauka.")
         }
+
+        // Jei vartotojas nustatymuose išjungė DI (Offline režimas) – iškart 3 pakopa (Offline ML Kit)
         if (!securePreferences.isAiEnabled()) {
-            return@withContext GeminiReceiptResult.Error(
-                message = "DI čekių atpažinimas išjungtas. Įjunkite „Naudoti AI“ skiltyje „Daugiau“ → „Dirbtinis intelektas“.",
-                isMissingApiKey = true
-            )
+            return@withContext runOfflineTier3(imageUris, onProgress)
         }
 
-        val activeProviderType = securePreferences.settingsFlow.value.aiProvider
-        val apiKey = securePreferences.getApiKey(activeProviderType)
-        if (apiKey.isBlank()) {
-            return@withContext GeminiReceiptResult.Error(
-                message = "Nenurodytas ${activeProviderType.label} API raktas. Eikite į „Daugiau“ → „Dirbtinis intelektas“ ir įveskite raktą.",
-                isMissingApiKey = true
+        val primaryProvider = securePreferences.settingsFlow.value.aiProvider
+        val fallbackProviders = listOf(AiProvider.GEMINI, AiProvider.CLAUDE, AiProvider.CHATGPT)
+            .filter { it != primaryProvider && securePreferences.getApiKey(it).isNotBlank() }
+
+        val liveCategoryTree = runCatching { categoriesProvider() }.getOrDefault(emptyList())
+
+        // 1 PAKOPA: Pagrindinis DI (pvz., Gemini)
+        val primaryKey = securePreferences.getApiKey(primaryProvider)
+        if (primaryKey.isNotBlank()) {
+            onProgress("Nuskaitomas čekis su ${primaryProvider.label} DI…")
+            val tier1 = tryAiProvider(
+                providerType = primaryProvider,
+                apiKey = primaryKey,
+                imageUris = imageUris,
+                categoryTree = liveCategoryTree,
+                engineLabel = "Nuskaityta su ${primaryProvider.label} DI",
+                onProgress = onProgress
             )
+            if (tier1 != null) {
+                return@withContext GeminiReceiptResult.Success(tier1)
+            }
         }
 
-        onProgress("Nuskaitomas čekis…")
-        val prepared = try {
+        // 2 PAKOPA: Atsarginis DI (jei nustatymuose įvestas papildomas raktas, pvz., Claude / ChatGPT)
+        for (backupProvider in fallbackProviders) {
+            val backupKey = securePreferences.getApiKey(backupProvider)
+            if (backupKey.isBlank()) continue
+            onProgress("Jungiamas atsarginis DI (${backupProvider.label})…")
+            val tier2 = tryAiProvider(
+                providerType = backupProvider,
+                apiKey = backupKey,
+                imageUris = imageUris,
+                categoryTree = liveCategoryTree,
+                engineLabel = "Nuskaityta su ${backupProvider.label} DI (atsarginis)",
+                onProgress = onProgress
+            )
+            if (tier2 != null) {
+                return@withContext GeminiReceiptResult.Success(tier2)
+            }
+        }
+
+        // 3 PAKOPA: 100 % autonominis Offline ML Kit + lietuviškų čekių erdvinis parseris
+        onProgress("DI nepasiekiamas – jungiamas Offline OCR…")
+        runOfflineTier3(imageUris, onProgress)
+    }
+
+    private suspend fun tryAiProvider(
+        providerType: AiProvider,
+        apiKey: String,
+        imageUris: List<Uri>,
+        categoryTree: List<CategoryNode>,
+        engineLabel: String,
+        onProgress: (String) -> Unit
+    ): ReceiptDraft? {
+        val prepared = runCatching {
             if (imageUris.size == 1) {
-                prepareInput(imageUris.first(), activeProviderType)
+                prepareInput(imageUris.first(), providerType)
             } else {
                 val allMediaParts = mutableListOf<PreparedMediaPart>()
                 var firstSavedPath: String? = null
                 var totalKb = 0
                 imageUris.take(4).forEach { uri ->
-                    val single = prepareInput(uri, activeProviderType)
+                    val single = prepareInput(uri, providerType)
                     allMediaParts.addAll(single.mediaParts)
                     if (firstSavedPath == null && single.savedImagePath != null) {
                         firstSavedPath = single.savedImagePath
@@ -122,20 +173,14 @@ class GeminiReceiptService(
                     totalSizeKb = totalKb.coerceAtLeast(1)
                 )
             }
-        } catch (t: Throwable) {
-            return@withContext GeminiReceiptResult.Error(
-                message = "Nepavyko paruošti čekio failo: ${t.localizedMessage ?: t.javaClass.simpleName}"
-            )
-        }
+        }.getOrNull() ?: return null
 
-        val liveCategoryTree = runCatching { categoriesProvider() }.getOrDefault(emptyList())
         val prompt = buildSharedPrompt(
-            categoryTree = liveCategoryTree,
+            categoryTree = categoryTree,
             sliceCount = prepared.mediaParts.size,
             isMultiPhotoCapture = imageUris.size > 1
         )
-        val providerImpl = providers[activeProviderType] ?: providers.getValue(AiProvider.GEMINI)
-
+        val providerImpl = providers[providerType] ?: providers.getValue(AiProvider.GEMINI)
         val startTimeMs = System.currentTimeMillis()
         val response = providerImpl.analyze(
             prepared = prepared,
@@ -144,50 +189,28 @@ class GeminiReceiptService(
             onProgress = onProgress
         )
 
-        when (response) {
-            is RawAiResponse.NetworkError -> {
-                val msg = if (response.isTimeout) {
-                    "Serveris laikinai neatsakė per nustatytą laiką. Bandykite dar kartą arba išsaugokite į eilę."
-                } else {
-                    "Nėra interneto ryšio arba nepavyko prisijungti prie ${activeProviderType.label}. Galite išsaugoti čekį į eilę ir išanalizuoti vėliau."
-                }
-                GeminiReceiptResult.Error(message = msg, isNetworkError = true)
-            }
+        if (response !is RawAiResponse.Success) return null
+        val parsed = parseReceiptJsonWithRepair(response.text).getOrNull() ?: return null
+        val durationMs = (System.currentTimeMillis() - startTimeMs).coerceAtLeast(100L)
+        securePreferences.recordAiScanDuration(durationMs)
+        return buildDraftFromParsed(parsed, prepared.savedImagePath).copy(
+            scanEngineLabel = engineLabel,
+            isOfflineScan = false
+        )
+    }
 
-            is RawAiResponse.HttpError -> {
-                val isAuthErr = response.code == 401 || response.code == 403
-                val humanMessage = when {
-                    isAuthErr ->
-                        "Neteisingas ${activeProviderType.label} API raktas (HTTP ${response.code}). Patikrinkite skiltyje „Daugiau“ → „Dirbtinis intelektas“."
-                    response.code == 429 ->
-                        "Baigėsi ${activeProviderType.label} API limitas (HTTP 429). Palaukite akimirką arba pasirinkite kitą tiekėją."
-                    response.code == 503 || response.code == 529 ->
-                        "Serveris laikinai užimtas (HTTP ${response.code}), bandykite dar kartą."
-                    response.apiMessage.isNotBlank() ->
-                        "HTTP ${response.code}: ${response.apiMessage}"
-                    else ->
-                        "API klaida (HTTP ${response.code}). Bandykite dar kartą."
-                }
-                GeminiReceiptResult.Error(message = humanMessage, isMissingApiKey = isAuthErr)
-            }
-
-            is RawAiResponse.Success -> {
-                val parsed = parseReceiptJsonWithRepair(response.text)
-                parsed.fold(
-                    onSuccess = { receiptResponse ->
-                        val durationMs = (System.currentTimeMillis() - startTimeMs).coerceAtLeast(100L)
-                        securePreferences.recordAiScanDuration(durationMs)
-                        GeminiReceiptResult.Success(buildDraftFromParsed(receiptResponse, prepared.savedImagePath))
-                    },
-                    onFailure = { parseErr ->
-                        val reason = parseErr.localizedMessage?.take(180) ?: parseErr.javaClass.simpleName
-                        GeminiReceiptResult.Error(
-                            "Nepavyko išparsinti JSON: $reason"
-                        )
-                    }
+    private suspend fun runOfflineTier3(
+        imageUris: List<Uri>,
+        onProgress: (String) -> Unit
+    ): GeminiReceiptResult {
+        return offlineParser.parseReceipts(imageUris, onProgress).fold(
+            onSuccess = { draft -> GeminiReceiptResult.Success(draft) },
+            onFailure = { err ->
+                GeminiReceiptResult.Error(
+                    message = "Nepavyko nuskaityti čekio net autonominiu (Offline OCR) režimu: ${err.localizedMessage ?: err.javaClass.simpleName}"
                 )
             }
-        }
+        )
     }
 
     private fun buildSharedPrompt(

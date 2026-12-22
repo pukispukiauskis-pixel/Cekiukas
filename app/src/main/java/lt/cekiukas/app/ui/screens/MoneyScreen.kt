@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
@@ -104,6 +105,7 @@ import lt.cekiukas.app.ui.StatsRange
 import lt.cekiukas.app.ui.StoreSpendingStats
 import lt.cekiukas.app.ui.StoreSummary
 import lt.cekiukas.app.ui.YearlyMonthBar
+import lt.cekiukas.app.ui.components.AutoResizeAmountText
 import lt.cekiukas.app.ui.components.CategoryIconCircle
 import lt.cekiukas.app.ui.components.ForestDatePickerDialog
 import lt.cekiukas.app.ui.components.GlassCard
@@ -427,11 +429,12 @@ fun MoneyScreen(
                                     color = ForestColors.TextSecondary
                                 )
                             }
-                            Text(
+                            AutoResizeAmountText(
                                 text = Formatters.formatEur(entry.receipt.totalAmount),
-                                style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                                style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = ForestColors.TextPrimary
+                                color = ForestColors.TextPrimary,
+                                modifier = Modifier.wrapContentWidth()
                             )
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
@@ -935,13 +938,18 @@ private fun YearlyBarChartCard(
                     text = chosenBar.fullLabel,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = ForestColors.TextPrimary
+                    color = ForestColors.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
-                Text(
+                Spacer(modifier = Modifier.width(8.dp))
+                AutoResizeAmountText(
                     text = Formatters.formatEur(chosenAmt),
-                    style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                    style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = accentColor
+                    color = accentColor,
+                    modifier = Modifier.wrapContentWidth()
                 )
             }
         }
@@ -1195,24 +1203,23 @@ private fun InflationCard(
 
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.padding(top = 14.dp)
+                    modifier = Modifier.padding(top = 14.dp, start = 14.dp, end = 14.dp)
                 ) {
-                    Text(
+                    AutoResizeAmountText(
                         text = gaugeCenterText,
-                        style = MaterialTheme.typography.titleLarge.copy(
-                            fontSize = if (gaugeCenterText.length > 7) 18.sp else 22.sp,
-                            fontFeatureSettings = "tnum"
-                        ),
+                        style = MaterialTheme.typography.titleLarge.copy(fontSize = 22.sp),
                         fontWeight = FontWeight.ExtraBold,
                         color = gold,
-                        maxLines = 1
+                        textAlign = TextAlign.Center,
+                        minFontSize = 12.sp
                     )
                     Text(
                         text = "Krepšelio pokytis",
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                         color = ForestColors.TextSecondary,
                         textAlign = TextAlign.Center,
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -1258,15 +1265,15 @@ private fun InflationCard(
                     val monthly = stats.monthlyImpactEur ?: 0.0
                     val yearly = stats.yearlyImpactEur ?: 0.0
                     val impactColor = if (monthly > 0.0) gold else mint
-                    Text(
+                    AutoResizeAmountText(
                         text = "Poveikis: ${formatSignedEurAmount(monthly)}/mėn.",
-                        style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                        style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = impactColor
                     )
-                    Text(
+                    AutoResizeAmountText(
                         text = "(${formatSignedEurAmount(yearly)}/metus)",
-                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                        style = MaterialTheme.typography.bodySmall,
                         color = ForestColors.TextSecondary
                     )
 
@@ -1440,14 +1447,17 @@ private fun MonthlySpendingCard(
         Spacer(modifier = Modifier.height(10.dp))
 
         Row(
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text(
+            AutoResizeAmountText(
                 text = Formatters.formatEur(stats.currentTotal),
-                style = MaterialTheme.typography.displaySmall.copy(fontFeatureSettings = "tnum"),
+                style = MaterialTheme.typography.displaySmall,
                 fontWeight = FontWeight.ExtraBold,
-                color = Color.White
+                color = Color.White,
+                minFontSize = 18.sp,
+                modifier = Modifier.weight(1f, fill = false)
             )
             stats.percentChange?.let { pct ->
                 val isIncrease = pct > 0.0
@@ -1459,11 +1469,12 @@ private fun MonthlySpendingCard(
                         .border(1.dp, pillColor.copy(alpha = 0.50f), CircleShape)
                         .padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
-                    Text(
+                    AutoResizeAmountText(
                         text = "${if (pct > 0) "+" else ""}${pct.roundToInt()} %",
-                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                        style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
-                        color = pillColor
+                        color = pillColor,
+                        modifier = Modifier.wrapContentWidth()
                     )
                 }
             }
@@ -1533,11 +1544,12 @@ private fun MonthlySpendingCard(
                     .border(1.dp, balanceColor.copy(alpha = 0.45f), CircleShape)
                     .padding(horizontal = 14.dp, vertical = 8.dp)
             ) {
-                Text(
+                AutoResizeAmountText(
                     text = balanceText,
-                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                    style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.Bold,
-                    color = balanceColor
+                    color = balanceColor,
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
         }
@@ -1587,17 +1599,19 @@ private fun SixMonthCashflowCard(
                     color = CASHFLOW_NET_CYAN
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
+                    AutoResizeAmountText(
                         text = "+${Formatters.formatEur(inspected.income)}",
-                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                        style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = CASHFLOW_INCOME_EMERALD
+                        color = CASHFLOW_INCOME_EMERALD,
+                        modifier = Modifier.wrapContentWidth()
                     )
-                    Text(
+                    AutoResizeAmountText(
                         text = "-${Formatters.formatEur(inspected.expenses)}",
-                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                        style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = CASHFLOW_EXPENSE_ORANGE
+                        color = CASHFLOW_EXPENSE_ORANGE,
+                        modifier = Modifier.wrapContentWidth()
                     )
                 }
             }
@@ -1793,14 +1807,13 @@ private fun SixMonthCashflowCard(
                             color = if (isSelected) CASHFLOW_NET_CYAN else ForestColors.TextSecondary,
                             maxLines = 1
                         )
-                        Text(
+                        AutoResizeAmountText(
                             text = netLabel,
-                            fontSize = 10.sp,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                             fontWeight = FontWeight.Bold,
-                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                             color = netColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Clip
+                            textAlign = TextAlign.Center,
+                            minFontSize = 9.5.sp
                         )
                     }
                 }
@@ -1912,18 +1925,20 @@ private fun CategoryMoMCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text(
+                    AutoResizeAmountText(
                         text = Formatters.formatEur(row.currentAmount),
-                        style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                        style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White
+                        color = Color.White,
+                        modifier = Modifier.wrapContentWidth()
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(
+                    AutoResizeAmountText(
                         text = "$sharePct %",
-                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
-                        color = accentColor
+                        color = accentColor,
+                        modifier = Modifier.wrapContentWidth()
                     )
                     if (showComparison && row.percentChange != null) {
                         val rounded = row.percentChange.roundToInt()
@@ -2098,11 +2113,13 @@ private fun BasketCompositionCard(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            Text(
+                            Spacer(modifier = Modifier.width(8.dp))
+                            AutoResizeAmountText(
                                 text = "${cat.sharePercent.roundToInt()} %",
-                                style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                                style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = Color.White
+                                color = Color.White,
+                                modifier = Modifier.wrapContentWidth()
                             )
                             cat.percentagePointDelta?.let { delta ->
                                 val roundedDelta = delta.roundToInt()
@@ -2373,32 +2390,36 @@ private fun StoreSpendingCard(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            Text(
+                            AutoResizeAmountText(
                                 text = Formatters.formatEur(focusedStore.totalAmount),
-                                style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                                style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = Color.White,
-                                maxLines = 1
+                                textAlign = TextAlign.Center,
+                                minFontSize = 11.sp
                             )
-                            Text(
+                            AutoResizeAmountText(
                                 text = "${(focusedStore.shareOfTotal * 100f).roundToInt()} % · ${formatKartai(focusedStore.tripCount)}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = ForestColors.TextSecondary,
-                                maxLines = 1
+                                textAlign = TextAlign.Center,
+                                minFontSize = 10.sp
                             )
                         } else {
-                            Text(
+                            AutoResizeAmountText(
                                 text = Formatters.formatEur(stats.totalAmount),
-                                style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
+                                style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = Color.White,
-                                maxLines = 1
+                                textAlign = TextAlign.Center,
+                                minFontSize = 12.sp
                             )
-                            Text(
+                            AutoResizeAmountText(
                                 text = formatApsipirkimai(stats.totalTrips),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = ForestColors.TextSecondary,
-                                maxLines = 1
+                                textAlign = TextAlign.Center,
+                                minFontSize = 10.sp
                             )
                         }
                     }
@@ -2450,17 +2471,19 @@ private fun StoreSpendingCard(
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     Column(horizontalAlignment = Alignment.End) {
-                        Text(
+                        AutoResizeAmountText(
                             text = Formatters.formatEur(store.totalAmount),
-                            style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                            style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White
+                            color = Color.White,
+                            modifier = Modifier.wrapContentWidth()
                         )
-                        Text(
+                        AutoResizeAmountText(
                             text = "${(store.shareOfTotal * 100f).roundToInt()} %",
-                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = storeColor
+                            color = storeColor,
+                            modifier = Modifier.wrapContentWidth()
                         )
                     }
                 }
@@ -2488,13 +2511,18 @@ private fun StoreSpendingCard(
                     text = "Šį mėnesį pritaikyta nuolaidų:",
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.Medium,
-                    color = ForestColors.TextPrimary
+                    color = ForestColors.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
-                Text(
+                Spacer(modifier = Modifier.width(8.dp))
+                AutoResizeAmountText(
                     text = Formatters.formatEur(totalRealDiscounts),
-                    style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                    style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    color = gold
+                    color = gold,
+                    modifier = Modifier.wrapContentWidth()
                 )
             }
         }
@@ -2558,11 +2586,12 @@ private fun DiscountsLoyaltyCard(
                 style = MaterialTheme.typography.labelMedium,
                 color = ForestColors.TextSecondary
             )
-            Text(
+            AutoResizeAmountText(
                 text = Formatters.formatEur(stats.totalDiscountSaved),
-                style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"),
+                style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.ExtraBold,
-                color = gold
+                color = gold,
+                minFontSize = 16.sp
             )
         }
 
@@ -2623,11 +2652,13 @@ private fun DiscountsLoyaltyCard(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Text(
+                        Spacer(modifier = Modifier.width(8.dp))
+                        AutoResizeAmountText(
                             text = Formatters.formatEur(storeTotal),
-                            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                            style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
-                            color = gold
+                            color = gold,
+                            modifier = Modifier.wrapContentWidth()
                         )
                     }
 
@@ -2669,13 +2700,18 @@ private fun DiscountsLoyaltyCard(
                             Text(
                                 text = "Sutaupyta nuolaidomis",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = ForestColors.TextSecondary
+                                color = ForestColors.TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
                             )
-                            Text(
+                            Spacer(modifier = Modifier.width(8.dp))
+                            AutoResizeAmountText(
                                 text = Formatters.formatEur(store.discountSaved),
-                                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.SemiBold,
-                                color = gold
+                                color = gold,
+                                modifier = Modifier.wrapContentWidth()
                             )
                         }
                     }
@@ -2687,13 +2723,18 @@ private fun DiscountsLoyaltyCard(
                             Text(
                                 text = "Panaudota lojalumo pinigų",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = ForestColors.TextSecondary
+                                color = ForestColors.TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
                             )
-                            Text(
+                            Spacer(modifier = Modifier.width(8.dp))
+                            AutoResizeAmountText(
                                 text = Formatters.formatEur(store.loyaltyUsed),
-                                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.SemiBold,
-                                color = CASHFLOW_EXPENSE_ORANGE
+                                color = CASHFLOW_EXPENSE_ORANGE,
+                                modifier = Modifier.wrapContentWidth()
                             )
                         }
                     }
@@ -2705,13 +2746,18 @@ private fun DiscountsLoyaltyCard(
                             Text(
                                 text = "Sukaupta už šį čekį",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = ForestColors.TextSecondary
+                                color = ForestColors.TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
                             )
-                            Text(
+                            Spacer(modifier = Modifier.width(8.dp))
+                            AutoResizeAmountText(
                                 text = "+${Formatters.formatEur(store.loyaltyEarned)}",
-                                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.SemiBold,
-                                color = mint
+                                color = mint,
+                                modifier = Modifier.wrapContentWidth()
                             )
                         }
                     }
@@ -2731,13 +2777,18 @@ private fun SummaryAmountRow(label: String, value: String, valueColor: Color) {
         Text(
             text = label,
             style = MaterialTheme.typography.bodyMedium,
-            color = ForestColors.TextPrimary
+            color = ForestColors.TextPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
         )
-        Text(
+        Spacer(modifier = Modifier.width(8.dp))
+        AutoResizeAmountText(
             text = value,
-            style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+            style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
-            color = valueColor
+            color = valueColor,
+            modifier = Modifier.wrapContentWidth()
         )
     }
 }

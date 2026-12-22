@@ -46,6 +46,8 @@ data class ReceiptDraft(
     val warrantyImagePath: String? = null,
     val primaryCategory: String = CategoryCatalog.MAISTAS,
     val imagePath: String? = null,
+    val scanEngineLabel: String? = null,
+    val isOfflineScan: Boolean = false,
     val items: List<ReceiptItemDraft> = emptyList()
 )
 

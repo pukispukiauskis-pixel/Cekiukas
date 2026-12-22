@@ -373,17 +373,22 @@ fun EmeraldAuroraBackground(
             val pxShiftY = tilt.y * maxBgShiftPx
 
             if (isDark) {
-                // 1. Viršuje dešinėje – ryškus smaragdas už 3D biudžeto rutulio
+                // Grynai šalti smaragdo ir tamsaus turkio radialiniai švytėjimai – jokių šiltų/auksinių fono dėmių
+                val coldEmerald = Color(0xFF10B981)
+                val deepEmerald = Color(0xFF059669)
+                val darkTeal = Color(0xFF0D9488)
+
+                // 1. Viršuje dešinėje – subtilus smaragdas (#10B981, alpha <= 0.14f)
                 val c1 = Offset(
                     x = size.width * (0.76f + orb1DriftX) + pxShiftX,
                     y = size.height * (0.17f + orb1DriftY) + pxShiftY
                 )
-                val r1 = size.width * 0.74f * orb1RadiusScale
+                val r1 = size.width * 0.72f * orb1RadiusScale
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            emerald.copy(alpha = 0.30f),
-                            mint.copy(alpha = 0.12f),
+                            coldEmerald.copy(alpha = 0.14f),
+                            deepEmerald.copy(alpha = 0.05f),
                             Color.Transparent
                         ),
                         center = c1,
@@ -393,7 +398,7 @@ fun EmeraldAuroraBackground(
                     center = c1
                 )
 
-                // 2. Viduryje kairėje – šiltas šampaninis auksas (#E6C27A)
+                // 2. Viduryje kairėje – gilus smaragdas (#059669, alpha <= 0.12f)
                 val c2 = Offset(
                     x = size.width * (0.18f + orb2DriftX) + pxShiftX * 0.9f,
                     y = size.height * (0.48f + orb2DriftY) + pxShiftY * 0.9f
@@ -402,8 +407,8 @@ fun EmeraldAuroraBackground(
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            gold.copy(alpha = 0.24f),
-                            gold.copy(alpha = 0.08f),
+                            deepEmerald.copy(alpha = 0.12f),
+                            darkTeal.copy(alpha = 0.05f),
                             Color.Transparent
                         ),
                         center = c2,
@@ -413,17 +418,17 @@ fun EmeraldAuroraBackground(
                     center = c2
                 )
 
-                // 3. Apačioje – mėtinis smaragdas po paskutinėmis išlaidomis ir kapsule
+                // 3. Apačioje – šaltas tamsus turkis (#0D9488, alpha <= 0.08f)
                 val c3 = Offset(
                     x = size.width * (0.64f + orb3DriftX) + pxShiftX * 0.85f,
                     y = size.height * (0.85f + orb3DriftY) + pxShiftY * 0.85f
                 )
-                val r3 = size.width * 0.72f * orb3RadiusScale
+                val r3 = size.width * 0.70f * orb3RadiusScale
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            mint.copy(alpha = 0.24f),
-                            emerald.copy(alpha = 0.10f),
+                            darkTeal.copy(alpha = 0.08f),
+                            coldEmerald.copy(alpha = 0.04f),
                             Color.Transparent
                         ),
                         center = c3,

@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -120,6 +121,7 @@ import lt.cekiukas.app.ui.BudgetSummary
 import lt.cekiukas.app.ui.CategoryLimitAlert
 import lt.cekiukas.app.ui.HomeUiState
 import lt.cekiukas.app.ui.TimelineEntry
+import lt.cekiukas.app.ui.components.AutoResizeAmountText
 import lt.cekiukas.app.ui.components.CategoryGlassIconCircle
 import lt.cekiukas.app.ui.components.CekiukasEmblem
 import lt.cekiukas.app.ui.components.GlassCard
@@ -1271,24 +1273,26 @@ private fun FramelessLiquidBudgetOrb(
                     )
                 }
                 Spacer(modifier = Modifier.height(3.dp))
-                Text(
+                AutoResizeAmountText(
                     text = remainingDisplay,
                     style = MaterialTheme.typography.headlineLarge.copy(
-                        fontSize = if (remainingDisplay.length > 10) 24.sp else 30.sp,
+                        fontSize = 30.sp,
                         letterSpacing = (-0.6).sp
                     ),
                     fontWeight = FontWeight.ExtraBold,
                     color = if (isNegative) coral else Color.White,
-                    maxLines = 1
+                    textAlign = TextAlign.Center,
+                    minFontSize = 14.sp,
+                    modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(modifier = Modifier.height(3.dp))
-                Text(
+                AutoResizeAmountText(
                     text = spentSubtitle,
                     style = MaterialTheme.typography.labelSmall,
                     color = if (isDark) Color(0xFFEBF7F1).copy(alpha = 0.92f) else ForestColors.TextSecondary,
                     textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    minFontSize = 11.sp,
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
         }
@@ -1687,12 +1691,13 @@ private fun RecentExpenseSheetRow(
                 overflow = TextOverflow.Ellipsis
             )
         }
-        Spacer(modifier = Modifier.width(10.dp))
-        Text(
+        Spacer(modifier = Modifier.width(8.dp))
+        AutoResizeAmountText(
             text = "-${Formatters.formatEur(receipt.totalAmount)}",
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Bold,
-            color = ForestColors.TextPrimary
+            color = ForestColors.TextPrimary,
+            modifier = Modifier.wrapContentWidth()
         )
     }
 }

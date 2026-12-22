@@ -55,9 +55,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import lt.cekiukas.app.ui.PurchaseRhythmEntry
 import lt.cekiukas.app.ui.ShelfInflationInsight
 import lt.cekiukas.app.ui.StoreDuelEntry
+import lt.cekiukas.app.ui.components.AutoResizeAmountText
 import lt.cekiukas.app.ui.components.ForestCard
 import lt.cekiukas.app.ui.theme.ForestColors
 import java.util.Locale
@@ -123,11 +125,12 @@ fun ShelfInflationCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
+                    AutoResizeAmountText(
                         text = formattedPct,
                         style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.Bold,
-                        color = accentColor
+                        color = accentColor,
+                        minFontSize = 14.sp
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
