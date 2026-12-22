@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -441,11 +442,13 @@ fun ShelfScreen(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = ForestColors.TextSecondary
                                 )
-                                Text(
+                                AutoResizeAmountText(
                                     text = "~${Formatters.formatEur(uncheckedEstimatedTotal)}",
                                     style = MaterialTheme.typography.headlineSmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = ForestColors.Mint
+                                    color = ForestColors.Mint,
+                                    minFontSize = 14.sp,
+                                    modifier = Modifier.fillMaxWidth()
                                 )
                             }
                             if (checkedShoppingCount > 0) {
@@ -525,11 +528,13 @@ fun ShelfScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = ForestColors.TextSecondary
                             )
-                            Text(
+                            AutoResizeAmountText(
                                 text = "${Formatters.formatEur(accumulatedDeposit)} ($estUnits vnt.)",
                                 style = MaterialTheme.typography.headlineSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = if (accumulatedDeposit > 0.0) ForestColors.Mint else ForestColors.TextPrimary
+                                color = if (accumulatedDeposit > 0.0) ForestColors.Mint else ForestColors.TextPrimary,
+                                minFontSize = 13.sp,
+                                modifier = Modifier.fillMaxWidth()
                             )
                             Text(
                                 text = "Taros užstatas (0,10 €) atskiriamas nuo maisto kainų ir neiškreipia infliacijos.",
@@ -585,11 +590,16 @@ fun ShelfScreen(
                                     color = ForestColors.TextSecondary
                                 )
                             }
-                            Text(
+                            Spacer(modifier = Modifier.width(8.dp))
+                            AutoResizeAmountText(
                                 text = "+${Formatters.formatEur(entry.receipt.depositAmount)}",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = ForestColors.Mint
+                                color = ForestColors.Mint,
+                                textAlign = TextAlign.End,
+                                modifier = Modifier
+                                    .widthIn(max = 104.dp)
+                                    .wrapContentWidth(Alignment.End)
                             )
                         }
                     }
@@ -853,7 +863,10 @@ private fun WarrantyVaultCard(
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = ForestColors.TextPrimary,
-                    modifier = Modifier.wrapContentWidth()
+                    textAlign = TextAlign.End,
+                    modifier = Modifier
+                        .widthIn(max = 108.dp)
+                        .wrapContentWidth(Alignment.End)
                 )
                 if (photoPath != null) {
                     Text(
@@ -932,13 +945,17 @@ private fun ShelfProductCard(
             Spacer(modifier = Modifier.width(8.dp))
 
             // Dešinė: paskutinė bazinė kaina ir % pokytis
-            Column(horizontalAlignment = Alignment.End) {
+            Column(
+                horizontalAlignment = Alignment.End,
+                modifier = Modifier.widthIn(max = 114.dp)
+            ) {
                 AutoResizeAmountText(
                     text = formatUnitPrice(group.latestNormalizedPrice, group.displayUnitLabel),
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp),
                     fontWeight = FontWeight.Bold,
                     color = ForestColors.TextPrimary,
-                    modifier = Modifier.wrapContentWidth()
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.wrapContentWidth(Alignment.End)
                 )
                 if (pct != null) {
                     val sign = if (pct > 0.0) "+" else ""
@@ -1222,19 +1239,26 @@ private fun ShelfDetailScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text(
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column(
+                            horizontalAlignment = Alignment.End,
+                            modifier = Modifier.widthIn(max = 124.dp)
+                        ) {
+                            AutoResizeAmountText(
                                 text = formatUnitPrice(activeVal, activeUnit),
-                                style = MaterialTheme.typography.titleLarge,
+                                style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp),
                                 fontWeight = FontWeight.Bold,
-                                color = ForestColors.TextPrimary
+                                color = ForestColors.TextPrimary,
+                                textAlign = TextAlign.End,
+                                modifier = Modifier.wrapContentWidth(Alignment.End)
                             )
                             if (priceMode == ShelfPriceMode.PER_UNIT && activePoint.displayUnitLabel != "€/vnt.") {
-                                Text(
+                                AutoResizeAmountText(
                                     text = Formatters.formatEur(activePoint.packPrice),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = ForestColors.TextSecondary
+                                    color = ForestColors.TextSecondary,
+                                    textAlign = TextAlign.End,
+                                    modifier = Modifier.wrapContentWidth(Alignment.End)
                                 )
                             }
                         }
@@ -1339,18 +1363,25 @@ private fun ShelfDetailScreen(
                         )
                     }
                     Spacer(modifier = Modifier.width(8.dp))
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text(
+                    Column(
+                        horizontalAlignment = Alignment.End,
+                        modifier = Modifier.widthIn(max = 112.dp)
+                    ) {
+                        AutoResizeAmountText(
                             text = formatUnitPrice(shownPrice, activeUnit),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
-                            color = ForestColors.TextPrimary
+                            color = ForestColors.TextPrimary,
+                            textAlign = TextAlign.End,
+                            modifier = Modifier.wrapContentWidth(Alignment.End)
                         )
                         if (priceMode == ShelfPriceMode.PER_UNIT && point.displayUnitLabel != "€/vnt.") {
-                            Text(
+                            AutoResizeAmountText(
                                 text = Formatters.formatEur(point.packPrice),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = ForestColors.TextSecondary
+                                color = ForestColors.TextSecondary,
+                                textAlign = TextAlign.End,
+                                modifier = Modifier.wrapContentWidth(Alignment.End)
                             )
                         }
                     }
@@ -1429,13 +1460,13 @@ private fun StatMiniCard(
             overflow = TextOverflow.Ellipsis
         )
         Spacer(modifier = Modifier.height(4.dp))
-        Text(
+        AutoResizeAmountText(
             text = value,
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Bold,
             color = valueColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            minFontSize = 10.sp,
+            modifier = Modifier.fillMaxWidth()
         )
         if (subtitle.isNotBlank()) {
             Spacer(modifier = Modifier.height(2.dp))

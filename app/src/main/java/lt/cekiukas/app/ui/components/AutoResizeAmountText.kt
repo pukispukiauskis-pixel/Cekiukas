@@ -19,10 +19,10 @@ import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
 
 /**
- * Bendras automatiškai prisitaikantis skaičių / sumų / procentų komponentas:
- * - Visada vienoje eilutėje (`maxLines = 1`, `softWrap = false`) su `fontFeatureSettings = "tnum"`.
- * - Jei tekstas netelpa į plotį (`didOverflowWidth`), automatiškai mažina šriftą po `0.9f`
- *   iki saugios `minFontSize = 11.sp` ribos, kol idealiai telpa be nukirpimo ir lūžimo.
+ * Garantuotai prisitaikantis skaičių, sumų ir procentų komponentas:
+ * - Visada 1 eilutėje (`maxLines = 1`, `softWrap = false`, `overflow = TextOverflow.Visible`, `tnum`).
+ * - Jei `didOverflowWidth == true`, automatiškai mažina šriftą po `0.9f` iki `minFontSize` (`10.sp`),
+ *   kol tekstas idealiai telpa į jam skirtą plotį be nukirpimo ir lūžimo.
  */
 @Composable
 fun AutoResizeAmountText(
@@ -32,35 +32,31 @@ fun AutoResizeAmountText(
     style: TextStyle = LocalTextStyle.current,
     fontWeight: FontWeight? = null,
     textAlign: TextAlign? = null,
-    minFontSize: TextUnit = 11.sp
+    maxFontSize: TextUnit = if (style.fontSize.isSpecified) style.fontSize else 14.sp,
+    minFontSize: TextUnit = 10.sp
 ) {
-    val initialFontSize = remember(style.fontSize) {
-        if (style.fontSize.isSpecified) style.fontSize else 14.sp
-    }
-    var scaledFontSize by remember(text, initialFontSize) { mutableStateOf(initialFontSize) }
-    var readyToDraw by remember(text, initialFontSize) { mutableStateOf(false) }
-
-    val effectiveStyle = style.copy(
-        fontSize = scaledFontSize,
-        fontFeatureSettings = "tnum"
-    )
+    var currentFontSize by remember(text, maxFontSize) { mutableStateOf(maxFontSize) }
+    var readyToDraw by remember(text, maxFontSize) { mutableStateOf(false) }
 
     Text(
         text = text,
         color = color,
-        style = effectiveStyle,
+        style = style.copy(
+            fontSize = currentFontSize,
+            fontFeatureSettings = "tnum"
+        ),
         fontWeight = fontWeight,
         textAlign = textAlign,
         maxLines = 1,
         softWrap = false,
-        overflow = TextOverflow.Clip,
+        overflow = TextOverflow.Visible,
         onTextLayout = { result ->
-            if (result.didOverflowWidth && scaledFontSize > minFontSize) {
-                val nextValue = (scaledFontSize.value * 0.9f).coerceAtLeast(minFontSize.value)
-                if (nextValue < scaledFontSize.value - 0.05f) {
-                    scaledFontSize = nextValue.sp
+            if (result.didOverflowWidth && currentFontSize > minFontSize) {
+                val nextValue = (currentFontSize.value * 0.9f).coerceAtLeast(minFontSize.value)
+                if (nextValue < currentFontSize.value - 0.05f) {
+                    currentFontSize = nextValue.sp
                 } else {
-                    scaledFontSize = minFontSize
+                    currentFontSize = minFontSize
                     readyToDraw = true
                 }
             } else {

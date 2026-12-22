@@ -821,7 +821,7 @@ internal fun AiFinanceAssistantSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color(0xFF08120E),
+        containerColor = Color(0xFF06110C),
         scrimColor = Color.Black.copy(alpha = 0.68f),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         dragHandle = {
@@ -852,7 +852,7 @@ internal fun AiFinanceAssistantSheet(
                 .clip(RoundedCornerShape(24.dp))
                 .background(
                     Brush.verticalGradient(
-                        listOf(Color(0xFF0D1E17), Color(0xFF07110D))
+                        listOf(Color(0xFF0A1712), Color(0xFF06100C))
                     )
                 )
                 .navigationBarsPadding()
@@ -940,7 +940,7 @@ internal fun AiFinanceAssistantSheet(
                         modifier = Modifier
                             .clip(CircleShape)
                             .background(
-                                if (summarySpeaking) emerald.copy(alpha = 0.25f) else gold.copy(alpha = 0.14f)
+                                if (summarySpeaking) emerald.copy(alpha = 0.22f) else Color(0xFF0A1712)
                             )
                             .border(
                                 1.dp,
@@ -1101,7 +1101,7 @@ internal fun AiFinanceAssistantSheet(
                                     modifier = Modifier
                                         .clip(CircleShape)
                                         .background(
-                                            if (isSpeakingThis) emerald.copy(alpha = 0.24f) else gold.copy(alpha = 0.14f)
+                                            if (isSpeakingThis) emerald.copy(alpha = 0.22f) else Color(0xFF0A1712)
                                         )
                                         .border(
                                             1.dp,
@@ -1242,7 +1242,7 @@ internal fun AiFinanceAssistantSheet(
                             if (isListening) {
                                 Brush.radialGradient(listOf(Color(0xFFEF4444), Color(0xFFB91C1C)))
                             } else {
-                                Brush.radialGradient(listOf(gold.copy(alpha = 0.26f), Color(0xFF14271F)))
+                                Brush.radialGradient(listOf(Color(0xFF0F241C), Color(0xFF06110C)))
                             }
                         )
                         .border(

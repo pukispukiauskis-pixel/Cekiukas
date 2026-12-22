@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -475,7 +476,10 @@ private fun ReceiptsDayGroupSection(
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
                 color = sumColor,
-                modifier = Modifier.wrapContentWidth()
+                textAlign = TextAlign.End,
+                modifier = Modifier
+                    .widthIn(max = 116.dp)
+                    .wrapContentWidth(Alignment.End)
             )
         }
 
@@ -617,7 +621,10 @@ private fun ReceiptsItemRow(entry: TimelineEntry.Receipt, onClick: () -> Unit) {
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
                 color = ForestColors.TextPrimary,
-                modifier = Modifier.wrapContentWidth()
+                textAlign = TextAlign.End,
+                modifier = Modifier
+                    .widthIn(max = 116.dp)
+                    .wrapContentWidth(Alignment.End)
             )
             Text(
                 text = Formatters.formatShortDate(entry.date),
@@ -665,7 +672,10 @@ private fun ReceiptsIncomeRow(entry: TimelineEntry.Income, onClick: () -> Unit) 
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
                 color = ForestColors.Mint,
-                modifier = Modifier.wrapContentWidth()
+                textAlign = TextAlign.End,
+                modifier = Modifier
+                    .widthIn(max = 116.dp)
+                    .wrapContentWidth(Alignment.End)
             )
             Text(
                 text = Formatters.formatShortDate(entry.date),

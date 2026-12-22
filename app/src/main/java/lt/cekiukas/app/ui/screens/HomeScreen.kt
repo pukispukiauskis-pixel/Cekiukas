@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
@@ -872,13 +873,13 @@ private fun FramelessLiquidBudgetOrb(
                 val bubbleShiftX = tilt.x * 8.dp.toPx()
 
                 // =====================================================================
-                // SLUOKSNIS A: Išorinis švytėjimas ir GALINĖ orbitos dalis (UŽ rutulio)
+                // SLUOKSNIS A: Išorinis švytėjimas (tik šaltas smaragdas/turkis) ir GALINĖ orbitos dalis
                 // =====================================================================
                 drawCircle(
                     brush = Brush.radialGradient(
                         colorStops = arrayOf(
-                            0.0f to (if (isNegative) coral else Color(0xFF10B981)).copy(alpha = if (isDark) 0.25f else 0.14f),
-                            0.55f to Color(0xFFE6C27A).copy(alpha = if (isDark) 0.12f else 0.06f),
+                            0.0f to (if (isNegative) coral else Color(0xFF10B981)).copy(alpha = if (isDark) 0.16f else 0.14f),
+                            0.55f to (if (isDark) Color(0xFF0D9488).copy(alpha = 0.08f) else Color(0xFFE6C27A).copy(alpha = 0.06f)),
                             1.0f to Color.Transparent
                         ),
                         center = Offset(cx, cy),
@@ -1160,23 +1161,31 @@ private fun FramelessLiquidBudgetOrb(
                         center = Offset(cx - orbRadius * 0.52f + specShiftX * 0.7f, cy - orbRadius * 0.52f + specShiftY * 0.7f)
                     )
 
-                    // D3) Apatinis dešinysis šiltas šampaninio aukso atspindys (#E6C27A 0.28)
-                    val warmCenter = Offset(
+                    // D3) Apatinis dešinysis subtilus stiklo atspindys (tamsioje temoje – šaltas smaragdas/turkis, be rudo atspalvio)
+                    val sheenCenter = Offset(
                         x = cx + orbRadius * 0.50f - specShiftX * 0.5f,
                         y = cy + orbRadius * 0.54f - specShiftY * 0.5f
                     )
                     drawCircle(
                         brush = Brush.radialGradient(
-                            colors = listOf(
-                                Color(0xFFE6C27A).copy(alpha = 0.28f),
-                                Color(0xFFE6C27A).copy(alpha = 0.08f),
-                                Color.Transparent
-                            ),
-                            center = warmCenter,
+                            colors = if (isDark) {
+                                listOf(
+                                    Color(0xFF10B981).copy(alpha = 0.12f),
+                                    Color(0xFF0D9488).copy(alpha = 0.04f),
+                                    Color.Transparent
+                                )
+                            } else {
+                                listOf(
+                                    Color(0xFFE6C27A).copy(alpha = 0.28f),
+                                    Color(0xFFE6C27A).copy(alpha = 0.08f),
+                                    Color.Transparent
+                                )
+                            },
+                            center = sheenCenter,
                             radius = orbRadius * 0.62f
                         ),
                         radius = orbRadius * 0.62f,
-                        center = warmCenter
+                        center = sheenCenter
                     )
 
                     // F1) Švelnus tamsus radialinis šešėlis po tekstu, kad skaičiai būtų 100 % ryškūs
@@ -1249,11 +1258,11 @@ private fun FramelessLiquidBudgetOrb(
             }
 
             // =====================================================================
-            // SLUOKSNIS F: Tekstas rutulio centre
+            // SLUOKSNIS F: Tekstas rutulio centre (griežtai apriboto 196.dp pločio, kad skaičiai visada tilptų)
             // =====================================================================
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.padding(horizontal = 52.dp)
+                modifier = Modifier.width(196.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -1269,29 +1278,33 @@ private fun FramelessLiquidBudgetOrb(
                         text = "Liko šį mėnesį",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Medium,
-                        color = if (isDark) Color(0xFFE0F7EC) else ForestColors.TextSecondary
+                        color = if (isDark) Color(0xFFE0F7EC) else ForestColors.TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 Spacer(modifier = Modifier.height(3.dp))
                 AutoResizeAmountText(
                     text = remainingDisplay,
                     style = MaterialTheme.typography.headlineLarge.copy(
-                        fontSize = 30.sp,
-                        letterSpacing = (-0.6).sp
+                        fontSize = 28.sp,
+                        letterSpacing = (-0.5).sp
                     ),
                     fontWeight = FontWeight.ExtraBold,
                     color = if (isNegative) coral else Color.White,
                     textAlign = TextAlign.Center,
-                    minFontSize = 14.sp,
+                    maxFontSize = 28.sp,
+                    minFontSize = 13.sp,
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(modifier = Modifier.height(3.dp))
                 AutoResizeAmountText(
                     text = spentSubtitle,
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
                     color = if (isDark) Color(0xFFEBF7F1).copy(alpha = 0.92f) else ForestColors.TextSecondary,
                     textAlign = TextAlign.Center,
-                    minFontSize = 11.sp,
+                    maxFontSize = 11.5.sp,
+                    minFontSize = 9.5.sp,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -1697,7 +1710,10 @@ private fun RecentExpenseSheetRow(
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Bold,
             color = ForestColors.TextPrimary,
-            modifier = Modifier.wrapContentWidth()
+            textAlign = TextAlign.End,
+            modifier = Modifier
+                .widthIn(max = 112.dp)
+                .wrapContentWidth(Alignment.End)
         )
     }
 }
@@ -1801,15 +1817,17 @@ private fun NotificationsCenterDialog(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(
+                                AutoResizeAmountText(
                                     text = "${alert.categoryName} (${alert.percent} %)",
                                     style = MaterialTheme.typography.labelLarge,
-                                    color = ForestColors.TextPrimary
+                                    color = ForestColors.TextPrimary,
+                                    modifier = Modifier.fillMaxWidth()
                                 )
-                                Text(
+                                AutoResizeAmountText(
                                     text = "${Formatters.formatEur(alert.spent)} / ${Formatters.formatEur(alert.limit)}",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = accent
+                                    color = accent,
+                                    modifier = Modifier.fillMaxWidth()
                                 )
                             }
                         }
@@ -1849,8 +1867,8 @@ private fun NotificationsCenterDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
-                            .background(ForestColors.Amber.copy(alpha = 0.14f))
-                            .border(1.dp, ForestColors.Amber.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                            .background(if (ForestColors.IsDark) Color(0xFF0A1712) else ForestColors.Amber.copy(alpha = 0.14f))
+                            .border(1.dp, ForestColors.Amber.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
                             .clickable(enabled = !isProcessingQueue, onClick = onAnalyzeQueue)
                             .padding(10.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -1889,8 +1907,8 @@ private fun NotificationsCenterDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
-                            .background(ForestColors.Amber.copy(alpha = 0.12f))
-                            .border(1.dp, ForestColors.Amber.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                            .background(if (ForestColors.IsDark) Color(0xFF0A1712) else ForestColors.Amber.copy(alpha = 0.12f))
+                            .border(1.dp, ForestColors.Amber.copy(alpha = 0.40f), RoundedCornerShape(12.dp))
                             .clickable(onClick = onOpenSettings)
                             .padding(10.dp),
                         verticalAlignment = Alignment.CenterVertically

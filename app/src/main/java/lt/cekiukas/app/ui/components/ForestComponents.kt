@@ -373,22 +373,21 @@ fun EmeraldAuroraBackground(
             val pxShiftY = tilt.y * maxBgShiftPx
 
             if (isDark) {
-                // Grynai šalti smaragdo ir tamsaus turkio radialiniai švytėjimai – jokių šiltų/auksinių fono dėmių
+                // Grynai šalti smaragdo (#10B981, <= 0.12f) ir tamsaus turkio (#0D9488, <= 0.08f) švytėjimai – jokių auksinių/rudų fono dėmių
                 val coldEmerald = Color(0xFF10B981)
-                val deepEmerald = Color(0xFF059669)
                 val darkTeal = Color(0xFF0D9488)
 
-                // 1. Viršuje dešinėje – subtilus smaragdas (#10B981, alpha <= 0.14f)
+                // 1. Viršuje dešinėje – šaltas smaragdas (#10B981, alpha = 0.12f)
                 val c1 = Offset(
                     x = size.width * (0.76f + orb1DriftX) + pxShiftX,
                     y = size.height * (0.17f + orb1DriftY) + pxShiftY
                 )
-                val r1 = size.width * 0.72f * orb1RadiusScale
+                val r1 = size.width * 0.70f * orb1RadiusScale
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            coldEmerald.copy(alpha = 0.14f),
-                            deepEmerald.copy(alpha = 0.05f),
+                            coldEmerald.copy(alpha = 0.12f),
+                            darkTeal.copy(alpha = 0.04f),
                             Color.Transparent
                         ),
                         center = c1,
@@ -398,17 +397,17 @@ fun EmeraldAuroraBackground(
                     center = c1
                 )
 
-                // 2. Viduryje kairėje – gilus smaragdas (#059669, alpha <= 0.12f)
+                // 2. Viduryje kairėje – šaltas tamsus turkis (#0D9488, alpha = 0.08f)
                 val c2 = Offset(
                     x = size.width * (0.18f + orb2DriftX) + pxShiftX * 0.9f,
                     y = size.height * (0.48f + orb2DriftY) + pxShiftY * 0.9f
                 )
-                val r2 = size.width * 0.66f * orb2RadiusScale
+                val r2 = size.width * 0.64f * orb2RadiusScale
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            deepEmerald.copy(alpha = 0.12f),
-                            darkTeal.copy(alpha = 0.05f),
+                            darkTeal.copy(alpha = 0.08f),
+                            coldEmerald.copy(alpha = 0.03f),
                             Color.Transparent
                         ),
                         center = c2,
@@ -418,17 +417,17 @@ fun EmeraldAuroraBackground(
                     center = c2
                 )
 
-                // 3. Apačioje – šaltas tamsus turkis (#0D9488, alpha <= 0.08f)
+                // 3. Apačioje – subtilus šaltas smaragdas (#10B981, alpha = 0.08f)
                 val c3 = Offset(
                     x = size.width * (0.64f + orb3DriftX) + pxShiftX * 0.85f,
                     y = size.height * (0.85f + orb3DriftY) + pxShiftY * 0.85f
                 )
-                val r3 = size.width * 0.70f * orb3RadiusScale
+                val r3 = size.width * 0.68f * orb3RadiusScale
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            darkTeal.copy(alpha = 0.08f),
-                            coldEmerald.copy(alpha = 0.04f),
+                            darkTeal.copy(alpha = 0.07f),
+                            coldEmerald.copy(alpha = 0.03f),
                             Color.Transparent
                         ),
                         center = c3,
@@ -568,8 +567,8 @@ fun GlassCard(
     val bgBrush = if (isDark) {
         Brush.verticalGradient(
             colors = listOf(
-                Color(0xFF173629).copy(alpha = 0.46f),
-                Color(0xFF08140E).copy(alpha = 0.68f)
+                Color(0xFF0A1712).copy(alpha = 0.85f),
+                Color(0xFF06100C).copy(alpha = 0.90f)
             )
         )
     } else {
@@ -1109,7 +1108,7 @@ fun EmeraldFloatingBottomBar(
                     .clip(pillShape)
                     .background(
                         if (isDark) {
-                            Color(0xFF0A1711).copy(alpha = 0.92f)
+                            Color(0xFF06110C).copy(alpha = 0.92f)
                         } else {
                             Color(0xF5FFFFFF)
                         }
