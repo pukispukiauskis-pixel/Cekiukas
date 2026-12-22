@@ -1082,7 +1082,8 @@ fun EmeraldFloatingBottomBar(
 ) {
     val isDark = ForestColors.IsDark
     val emerald = ForestColors.Emerald
-    val pillShape = RoundedCornerShape(28.dp)
+    val gold = ForestColors.ChampagneGold
+    val pillShape = CircleShape
 
     Box(
         modifier = modifier
@@ -1103,9 +1104,9 @@ fun EmeraldFloatingBottomBar(
                     .clip(pillShape)
                     .background(
                         if (isDark) {
-                            Color(0xFF0E2018).copy(alpha = 0.82f)
+                            Color(0xFF0A1711).copy(alpha = 0.92f)
                         } else {
-                            Color(0xEBFFFFFF)
+                            Color(0xF5FFFFFF)
                         }
                     )
                     .border(
@@ -1113,8 +1114,9 @@ fun EmeraldFloatingBottomBar(
                         brush = Brush.linearGradient(
                             colors = if (isDark) {
                                 listOf(
-                                    Color.White.copy(alpha = 0.30f),
-                                    Color(0xFF34D399).copy(alpha = 0.22f),
+                                    Color(0xFFFFF3D6).copy(alpha = 0.30f),
+                                    gold.copy(alpha = 0.24f),
+                                    emerald.copy(alpha = 0.20f),
                                     Color.White.copy(alpha = 0.06f)
                                 )
                             } else {
@@ -1126,7 +1128,7 @@ fun EmeraldFloatingBottomBar(
                         ),
                         shape = pillShape
                     )
-                    .padding(horizontal = 8.dp),
+                    .padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 tabs.forEach { tab ->
