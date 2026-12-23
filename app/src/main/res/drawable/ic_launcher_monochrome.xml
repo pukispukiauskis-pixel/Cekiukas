@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Caron (varnelė) virš raidės Č saugiojoje zonoje -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M43.5,24.5 L49.0,24.5 L54.0,30.2 L59.0,24.5 L64.5,24.5 L56.4,34.4 L51.6,34.4 Z" />
+    <!-- Stilizuota „C“ raidė saugiojoje zonoje -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M69.2,52.2 C67.8,44.4 61.8,39.2 53.8,39.2 C42.8,39.2 35.5,47.4 35.5,58.8 C35.5,70.2 42.8,78.5 53.8,78.5 C62.0,78.5 68.0,73.1 69.3,65.2 L61.6,65.2 C60.5,69.5 57.6,71.8 53.8,71.8 C47.3,71.8 43.4,66.6 43.4,58.8 C43.4,51.0 47.3,45.9 53.8,45.9 C57.6,45.9 60.4,48.1 61.5,52.2 Z" />
+</vector>

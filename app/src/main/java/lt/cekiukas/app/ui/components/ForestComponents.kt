@@ -22,6 +22,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -102,15 +103,18 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import lt.cekiukas.app.R
 import lt.cekiukas.app.ui.theme.ForestColors
 import lt.cekiukas.app.ui.theme.LocalAppStrings
 
@@ -466,7 +470,7 @@ fun EmeraldAuroraBackground(
 }
 
 /**
- * Minimalistinė švytinti „Čekiuko“ emblema (lapelis-čekis) smaragdo ir šampaninio aukso rėmelyje.
+ * Skysto stiklo „Čekiukas“ emblema (`R.drawable.cekiukas_brand_icon`) smaragdo ir šampaninio aukso rėmelyje.
  */
 @Composable
 fun CekiukasEmblem(
@@ -482,62 +486,36 @@ fun CekiukasEmblem(
         modifier = modifier
             .size(size)
             .shadow(
-                elevation = if (isDark) 10.dp else 4.dp,
+                elevation = if (isDark) 8.dp else 4.dp,
                 shape = shape,
                 ambientColor = emerald,
                 spotColor = emerald
             )
             .clip(shape)
             .background(
-                Brush.linearGradient(
+                Brush.radialGradient(
                     colors = listOf(
-                        emerald.copy(alpha = if (isDark) 0.36f else 0.22f),
-                        Color(0xFF064E3B).copy(alpha = if (isDark) 0.80f else 0.15f)
+                        Color(0xFF0A1C15),
+                        Color(0xFF040806)
                     )
                 )
             )
             .border(
                 width = 1.dp,
                 brush = Brush.linearGradient(
-                    colors = listOf(gold.copy(alpha = 0.75f), emerald.copy(alpha = 0.35f))
+                    colors = listOf(gold.copy(alpha = 0.72f), emerald.copy(alpha = 0.40f))
                 ),
                 shape = shape
-            ),
+            )
+            .padding(3.dp),
         contentAlignment = Alignment.Center
     ) {
-        Canvas(modifier = Modifier.size(size * 0.58f)) {
-            val w = this.size.width
-            val h = this.size.height
-            val leafReceipt = Path().apply {
-                moveTo(w * 0.20f, h * 0.10f)
-                cubicTo(w * 0.58f, h * 0.04f, w * 0.88f, h * 0.24f, w * 0.84f, h * 0.62f)
-                lineTo(w * 0.84f, h * 0.90f)
-                lineTo(w * 0.68f, h * 0.80f)
-                lineTo(w * 0.52f, h * 0.90f)
-                lineTo(w * 0.36f, h * 0.80f)
-                lineTo(w * 0.20f, h * 0.90f)
-                close()
-            }
-            drawPath(
-                path = leafReceipt,
-                color = if (isDark) Color.White else Color(0xFF047857),
-                style = Stroke(width = 1.8.dp.toPx(), join = StrokeJoin.Round, cap = StrokeCap.Round)
-            )
-            drawLine(
-                color = if (isDark) gold else Color(0xFF047857),
-                start = Offset(w * 0.34f, h * 0.38f),
-                end = Offset(w * 0.66f, h * 0.38f),
-                strokeWidth = 1.6.dp.toPx(),
-                cap = StrokeCap.Round
-            )
-            drawLine(
-                color = if (isDark) Color(0xFFA7F3D0) else Color(0xFF059669),
-                start = Offset(w * 0.34f, h * 0.56f),
-                end = Offset(w * 0.56f, h * 0.56f),
-                strokeWidth = 1.5.dp.toPx(),
-                cap = StrokeCap.Round
-            )
-        }
+        Image(
+            painter = painterResource(id = R.drawable.cekiukas_brand_icon),
+            contentDescription = "Čekiukas",
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxSize()
+        )
     }
 }
 
