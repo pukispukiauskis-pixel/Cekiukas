@@ -39,6 +39,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import lt.cekiukas.app.data.local.ReceiptWithItems
 import lt.cekiukas.app.data.model.ProductPriceNormalizer
+import lt.cekiukas.app.ui.components.AutoResizeAmountText
 import lt.cekiukas.app.ui.components.ForestDateField
 import lt.cekiukas.app.ui.components.ForestDatePickerDialog
 import lt.cekiukas.app.ui.theme.ForestColors
@@ -309,7 +310,7 @@ fun PriceCheckDialog(
                                         )
                                     }
                                     Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
+                                    AutoResizeAmountText(
                                         text = Formatters.formatEur(match.unitPrice),
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold,

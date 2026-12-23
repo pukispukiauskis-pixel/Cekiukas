@@ -125,6 +125,7 @@ import lt.cekiukas.app.data.model.CategoryCatalog
 import lt.cekiukas.app.data.model.ProductDictionary
 import lt.cekiukas.app.ui.BackupUiState
 import lt.cekiukas.app.ui.BudgetPeriods
+import lt.cekiukas.app.ui.components.AutoResizeAmountText
 import lt.cekiukas.app.ui.components.ForestCard
 import lt.cekiukas.app.ui.components.ForestDatePickerDialog
 import lt.cekiukas.app.ui.components.ScreenHeader
@@ -852,10 +853,13 @@ fun SettingsScreen(
                                 Text(
                                     text = "${entry.dayOfMonth} d. · ${if (entry.isIncome) "Pajamos" else entry.category}",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = ForestColors.TextSecondary
+                                    color = ForestColors.TextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            Text(
+                            Spacer(modifier = Modifier.width(8.dp))
+                            AutoResizeAmountText(
                                 text = "${if (entry.isIncome) "+" else "-"}${Formatters.formatEur(entry.amount)}",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,

@@ -677,7 +677,7 @@ private fun DraftItemCard(
             }
             Spacer(modifier = Modifier.width(8.dp))
             Column(horizontalAlignment = Alignment.End) {
-                Text(
+                AutoResizeAmountText(
                     text = Formatters.formatEur(item.price),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold
@@ -688,7 +688,7 @@ private fun DraftItemCard(
                         shape = RoundedCornerShape(8.dp),
                         color = ForestColors.Amber.copy(alpha = 0.2f)
                     ) {
-                        Text(
+                        AutoResizeAmountText(
                             text = "↑ +$spike %",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,

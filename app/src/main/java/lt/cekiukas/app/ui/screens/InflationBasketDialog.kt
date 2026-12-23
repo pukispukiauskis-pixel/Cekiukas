@@ -60,6 +60,7 @@ import lt.cekiukas.app.data.local.ReceiptWithItems
 import lt.cekiukas.app.data.model.ProductDictionary
 import lt.cekiukas.app.ui.InflationBasketItemUi
 import lt.cekiukas.app.ui.InflationStats
+import lt.cekiukas.app.ui.components.AutoResizeAmountText
 import lt.cekiukas.app.ui.theme.ForestColors
 import lt.cekiukas.app.util.Formatters
 import java.util.Locale
@@ -153,19 +154,21 @@ fun InflationBasketDialog(
                                     }
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        modifier = Modifier.fillMaxWidth()
                                     ) {
-                                        Text(
+                                        AutoResizeAmountText(
                                             text = formatSignedPct(headlinePct),
                                             style = MaterialTheme.typography.headlineMedium,
                                             fontWeight = FontWeight.Bold,
                                             color = impactColor
                                         )
                                         if (stats.basketItems.isNotEmpty()) {
-                                            Text(
+                                            AutoResizeAmountText(
                                                 text = "${Formatters.formatEur(stats.basketOldMonthlyTotal)} → ${Formatters.formatEur(stats.basketNewMonthlyTotal)}/mėn.",
                                                 style = MaterialTheme.typography.bodySmall,
-                                                color = ForestColors.TextSecondary
+                                                color = ForestColors.TextSecondary,
+                                                modifier = Modifier.weight(1f)
                                             )
                                         }
                                     }
@@ -428,7 +431,7 @@ private fun InflationBasketItemRow(
                         shape = RoundedCornerShape(8.dp),
                         color = diffColor.copy(alpha = 0.16f)
                     ) {
-                        Text(
+                        AutoResizeAmountText(
                             text = formatSignedPct(item.changePercent),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,

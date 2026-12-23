@@ -21,7 +21,7 @@ object StoreBrandResolver {
         // ---------- Maisto parduotuvės ----------
         StoreBrand("Maxima", "maxima.lt", "M", 0xFFE30613, aliases = listOf("maxima lt", "maxima xxx", "maxima xx", "maxima x", "maxima", "barbora")),
         StoreBrand("Lidl", "lidl.lt", "L", 0xFF0050AA, aliases = listOf("lidl lietuva", "lidl")),
-        StoreBrand("IKI", "iki.lt", "IKI", 0xFF009A44, aliases = listOf("iki express", "iki centukas", "palink", "iki")),
+        StoreBrand("IKI", "iki.lt", "IKI", 0xFF009A44, aliases = listOf("iki express", "iki centukas", "palink")),
         StoreBrand("Rimi", "rimi.lt", "R", 0xFFE11B22, aliases = listOf("rimi lietuva", "rimi express", "rimi hyper", "rimi super", "rimi mini", "rimi")),
         StoreBrand("Norfa", "norfa.lt", "N", 0xFF008C45, aliases = listOf("norfos mazmena", "norfa xxl", "norfa xl", "rivona", "norfa")),
         StoreBrand("Aibė", "aibe.lt", "A", 0xFFE6332A, aliases = listOf("aibes aljansas", "aibe")),
@@ -46,7 +46,7 @@ object StoreBrandResolver {
         StoreBrand("IKEA", "ikea.lt", "IK", 0xFF0058A3, aliases = listOf("ikea", "felit")),
         StoreBrand("JYSK", "jysk.lt", "JY", 0xFF153E7E, aliases = listOf("jysk baltic", "jysk")),
         StoreBrand("Pepco", "pepco.lt", "P", 0xFF0054A6, aliases = listOf("pepco")),
-        StoreBrand("Sinsay", "sinsay.com", "SI", 0xFF212121, aliases = listOf("lpp lithuania", "sinsay")),
+        StoreBrand("Sinsay", "sinsay.com", "SI", 0xFF212121, aliases = listOf("sinsay")),
         StoreBrand("Action", "action.com", "AC", 0xFF003399, aliases = listOf("action")),
         StoreBrand("Drogas", "drogas.lt", "DR", 0xFF009FE3, aliases = listOf("drogas")),
         StoreBrand("Eurokos", "eurokos.lt", "EK", 0xFFC2185B, aliases = listOf("eurokos", "kosmelita")),
@@ -56,7 +56,7 @@ object StoreBrandResolver {
         StoreBrand("Elesen", "elesen.lt", "EL", 0xFF0288D1, aliases = listOf("elektromarkt", "elesen")),
         StoreBrand("Varlė", "varle.lt", "VR", 0xFF43A047, aliases = listOf("varle")),
         StoreBrand("Pigu.lt", "pigu.lt", "PG", 0xFF1E88E5, aliases = listOf("pigu.lt", "pigu")),
-        StoreBrand("1a.lt", "1a.lt", "1A", 0xFFD81B60, aliases = listOf("1a.lt", "1a")),
+        StoreBrand("1a.lt", "1a.lt", "1A", 0xFFD81B60, aliases = listOf("1a.lt", "1a lt")),
         StoreBrand("Kika", "kika.lt", "KK", 0xFF7CB342, aliases = listOf("kika group", "kika")),
 
         // ---------- Degalinės ir transportas ----------
@@ -80,20 +80,21 @@ object StoreBrandResolver {
 
         // ---------- Apranga, sportas ir knygos ----------
         StoreBrand("H&M", "hm.com", "H&M", 0xFFCC071E, aliases = listOf("hennes", "mauritz", "h&m")),
-        StoreBrand("Zara", "zara.com", "Z", 0xFF1C1C1C, aliases = listOf("aprangos", "apranga", "zara")),
+        StoreBrand("Zara", "zara.com", "Z", 0xFF1C1C1C, aliases = listOf("zara home", "zara")),
         StoreBrand("Reserved", "reserved.com", "RE", 0xFF212121, aliases = listOf("reserved")),
         StoreBrand("Sportland", "sportland.lt", "SL", 0xFFE53935, aliases = listOf("sportland")),
         StoreBrand("Decathlon", "decathlon.lt", "DC", 0xFF0082C3, aliases = listOf("decathlon")),
         StoreBrand("Deichmann", "deichmann.com", "DM", 0xFF006837, aliases = listOf("deichmann")),
-        StoreBrand("Pegasas", "pegasas.lt", "PG", 0xFF6A1B9A, aliases = listOf("pegasas", "alga")),
+        StoreBrand("Pegasas", "pegasas.lt", "PG", 0xFF6A1B9A, aliases = listOf("knygynas pegasas", "pegasas")),
         StoreBrand("Vaga", "vaga.lt", "VG", 0xFFC62828, aliases = listOf("vaga")),
 
         // ---------- Kavinės, maistas ir pramogos ----------
-        StoreBrand("Caffeine", "caffeine.lt", "CF", 0xFF3E2723, aliases = listOf("reitan convenience", "narvesen", "caffeine")),
+        StoreBrand("Caffeine", "caffeine.lt", "CF", 0xFF3E2723, aliases = listOf("caffeine lt", "coffee inn", "caffeine")),
+        StoreBrand("Narvesen", "narvesen.lt", "NV", 0xFF0055A5, aliases = listOf("reitan convenience", "narvesen")),
         StoreBrand("Vero Cafe", "verocafe.lt", "VC", 0xFF4E342E, aliases = listOf("vero cafe", "verocafe")),
         StoreBrand("McDonald's", "mcdonalds.lt", "Mc", 0xFFDA291C, aliases = listOf("premier restaurants", "mcdonald")),
         StoreBrand("Hesburger", "hesburger.lt", "HB", 0xFFC62828, aliases = listOf("hesburger")),
-        StoreBrand("KFC", "kfc.lt", "KFC", 0xFFA3080C, aliases = listOf("apollo group", "kfc")),
+        StoreBrand("KFC", "kfc.lt", "KFC", 0xFFA3080C, aliases = listOf("kentucky fried chicken", "kfc")),
         StoreBrand("Wolt", "wolt.com", "W", 0xFF009DE0, aliases = listOf("wolt")),
         StoreBrand("Čili Pizza", "cili.lt", "ČP", 0xFFD32F2F, aliases = listOf("cili pizza", "cili pica", "cili")),
         StoreBrand("Forum Cinemas", "forumcinemas.lt", "FC", 0xFFF9A825, onBrandColorHex = 0xFF111111, aliases = listOf("forum cinemas")),
@@ -132,6 +133,10 @@ object StoreBrandResolver {
         .filter { it.alias.isNotBlank() }
         .sortedByDescending { it.alias.length }
 
+    private val ikiBrand: StoreBrand by lazy {
+        brands.first { it.canonicalName == "IKI" }
+    }
+
     /**
      * Normalizuoja parduotuvės pavadinimą (mažosios raidės, pašalina lietuviškus diakritikus,
      * juridines formas UAB/MB/AB/IĮ/VŠĮ ir kabutes) ir suranda geriausią atitikmenį.
@@ -148,9 +153,20 @@ object StoreBrandResolver {
             }
         }
 
-        // 2) Saugus dalinis atitikimas ilgesniems (>= 4 simbolių) aliasams (pvz., OCR sulieti žodžiai „MAXIMALT“, „EUROVAISTINE24“)
+        // 1b) Speciali apsauga trumpam „IKI“ pavadinimui, kad lietuviškas prielinksnis „iki“
+        // (pvz., „Kavinė iki ryto“) nebūtų klaidingai priskirtas IKI tinklui.
+        if (normalized == "iki" ||
+            normalized.startsWith("iki ") ||
+            normalized.startsWith("iki-") ||
+            normalized.startsWith("parduotuve iki") ||
+            normalized.startsWith("pc iki")
+        ) {
+            return ikiBrand
+        }
+
+        // 2) Saugus dalinis atitikimas tik ilgesniems (>= 6 simbolių) aliasams (pvz., OCR sulieti „MAXIMALT“, „EUROVAISTINE24“)
         for (entry in sortedAliases) {
-            if (entry.alias.length >= 4 && normalized.contains(entry.alias)) {
+            if (entry.alias.length >= 6 && normalized.contains(entry.alias)) {
                 return entry.brand
             }
         }

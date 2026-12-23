@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -1507,6 +1508,7 @@ class CekiukasViewModel(
                     }
                 }
             } catch (t: Throwable) {
+                if (t is CancellationException) throw t
                 _scanState.value = ScanUiState(
                     isAnalyzing = false,
                     errorMessage = "Nepavyko išanalizuoti čekio: ${t.localizedMessage ?: "bandykite dar kartą"}",

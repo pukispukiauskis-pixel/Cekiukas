@@ -4,6 +4,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import lt.cekiukas.app.data.local.ReceiptWithItems
 import lt.cekiukas.app.data.model.ProductPriceNormalizer
+import lt.cekiukas.app.data.model.StoreBrandResolver
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import java.util.Locale
@@ -100,6 +101,7 @@ object ShelfInsightsEngine {
             if (receipt.isWithoutReceipt) continue
             val storeClean = receipt.storeName.trim()
             if (storeClean.isBlank()) continue
+            val canonicalStore = StoreBrandResolver.canonicalDisplayName(storeClean)
             val date = runCatching { LocalDate.parse(receipt.dateIso) }.getOrNull() ?: continue
 
             for (item in rwi.items) {
@@ -124,8 +126,8 @@ object ShelfInsightsEngine {
                     productKey = prodKey,
                     displayName = info.specificName.trim(),
                     date = date,
-                    storeKey = storeClean.lowercase(locale),
-                    storeDisplayName = storeClean,
+                    storeKey = canonicalStore.lowercase(locale),
+                    storeDisplayName = canonicalStore,
                     normalizedPrice = info.normalizedPrice,
                     packPrice = packPrice,
                     unitLabel = info.displayUnitLabel

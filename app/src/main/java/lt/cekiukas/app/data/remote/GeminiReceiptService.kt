@@ -11,6 +11,7 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.util.Base64
 import androidx.exifinterface.media.ExifInterface
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -102,7 +103,13 @@ class GeminiReceiptService(
         val fallbackProviders = listOf(AiProvider.GEMINI, AiProvider.CLAUDE, AiProvider.CHATGPT)
             .filter { it != primaryProvider && securePreferences.getApiKey(it).isNotBlank() }
 
-        val liveCategoryTree = runCatching { categoriesProvider() }.getOrDefault(emptyList())
+        val liveCategoryTree = try {
+            categoriesProvider()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            emptyList()
+        }
 
         // 1 PAKOPA: Pagrindinis DI (pvz., Gemini)
         val primaryKey = securePreferences.getApiKey(primaryProvider)
@@ -189,14 +196,29 @@ class GeminiReceiptService(
             onProgress = onProgress
         )
 
-        if (response !is RawAiResponse.Success) return null
-        val parsed = parseReceiptJsonWithRepair(response.text).getOrNull() ?: return null
+        if (response !is RawAiResponse.Success) {
+            deleteTempSavedPreview(prepared.savedImagePath)
+            return null
+        }
+        val parsed = parseReceiptJsonWithRepair(response.text).getOrNull()
+        if (parsed == null) {
+            deleteTempSavedPreview(prepared.savedImagePath)
+            return null
+        }
         val durationMs = (System.currentTimeMillis() - startTimeMs).coerceAtLeast(100L)
         securePreferences.recordAiScanDuration(durationMs)
         return buildDraftFromParsed(parsed, prepared.savedImagePath).copy(
             scanEngineLabel = engineLabel,
             isOfflineScan = false
         )
+    }
+
+    private fun deleteTempSavedPreview(path: String?) {
+        if (path.isNullOrBlank()) return
+        runCatching {
+            val f = File(path)
+            if (f.exists() && f.isFile) f.delete()
+        }
     }
 
     private suspend fun runOfflineTier3(
@@ -599,9 +621,12 @@ class GeminiReceiptService(
             val isPortraitOrTall = orientedH >= orientedW
             val maxAllowedWidth = if (isPortraitOrTall) MAX_RECEIPT_WIDTH_PX else MAX_LANDSCAPE_WIDTH_PX
 
-            // Mažiname dekodavimo metu TIK pagal plotį (ir RAM apsaugą), kad ilgi siauri čekiai neprarastų pločio ryškumo
+            // Mažiname dekodavimo metu pagal plotį ir bendrą pikselių biudžetą (RAM apsauga Galaxy A10),
+            // kad ilgi siauri čekiai neišnaudotų atminties ir neprarastų skaitomumo
             var inSampleSize = 1
-            while ((orientedW / (inSampleSize * 2)) >= maxAllowedWidth) {
+            while ((orientedW / (inSampleSize * 2)) >= maxAllowedWidth ||
+                ((orientedW.toLong() / inSampleSize) * (orientedH.toLong() / inSampleSize) > MAX_DECODE_PIXELS)
+            ) {
                 inSampleSize *= 2
             }
 
@@ -752,7 +777,8 @@ class GeminiReceiptService(
         private const val MAX_SINGLE_SLICE_HEIGHT_PX = 2400
         private const val TARGET_SLICE_HEIGHT_PX = 2000
         private const val SLICE_OVERLAP_PX = 80
-        private const val MAX_VERTICAL_SLICES = 3
+        private const val MAX_VERTICAL_SLICES = 5
+        private const val MAX_DECODE_PIXELS = 6_000_000L
         private const val DIGITAL_JPEG_QUALITY = 78
     }
 }

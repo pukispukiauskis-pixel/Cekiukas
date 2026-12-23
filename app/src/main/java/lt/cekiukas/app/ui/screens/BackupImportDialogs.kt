@@ -63,6 +63,7 @@ import lt.cekiukas.app.data.backup.CsvColumnMapping
 import lt.cekiukas.app.data.backup.CsvExportType
 import lt.cekiukas.app.data.backup.ImportedTransactionRecord
 import lt.cekiukas.app.data.backup.ParsedCsvTable
+import lt.cekiukas.app.ui.components.AutoResizeAmountText
 import lt.cekiukas.app.ui.theme.ForestColors
 import lt.cekiukas.app.util.Formatters
 
@@ -562,7 +563,7 @@ fun ForeignJsonImportDialog(
                                     modifier = Modifier.weight(1f)
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text(
+                                AutoResizeAmountText(
                                     text = "${if (rec.isIncome) "+" else ""}${Formatters.formatEur(rec.amount)}",
                                     style = MaterialTheme.typography.bodySmall,
                                     fontWeight = FontWeight.Bold,

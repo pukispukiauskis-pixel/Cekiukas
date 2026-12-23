@@ -149,6 +149,53 @@ class SecurePreferences(context: Context) {
         saveSafeVaultEntries(updated)
     }
 
+    fun replaceSafeVaultEntries(entries: List<SafeVaultEntry>) {
+        val cleaned = entries
+            .filter { it.amount > 0.0 && it.monthKey.isNotBlank() }
+            .map { e ->
+                e.copy(
+                    id = e.id.ifBlank { UUID.randomUUID().toString() },
+                    monthKey = e.monthKey.trim(),
+                    title = e.title.trim().ifBlank { "Rezervas" },
+                    amount = (e.amount * 100.0).roundToInt() / 100.0
+                )
+            }
+        saveSafeVaultEntries(cleaned)
+    }
+
+    fun mergeSafeVaultEntries(entries: List<SafeVaultEntry>) {
+        if (entries.isEmpty()) return
+        val existing = _safeVaultEntriesFlow.value
+        val existingKeys = existing.map {
+            "${it.monthKey.trim()}|${it.title.trim().lowercase()}|${(it.amount * 100.0).roundToInt()}"
+        }.toMutableSet()
+        val toAdd = entries
+            .filter { it.amount > 0.0 && it.monthKey.isNotBlank() }
+            .mapNotNull { e ->
+                val cleanAmt = (e.amount * 100.0).roundToInt() / 100.0
+                val cleanTitle = e.title.trim().ifBlank { "Rezervas" }
+                val cleanMonth = e.monthKey.trim()
+                val key = "$cleanMonth|${cleanTitle.lowercase()}|${(cleanAmt * 100.0).roundToInt()}"
+                if (existingKeys.add(key)) {
+                    e.copy(
+                        id = e.id.ifBlank { UUID.randomUUID().toString() },
+                        monthKey = cleanMonth,
+                        title = cleanTitle,
+                        amount = cleanAmt
+                    )
+                } else {
+                    null
+                }
+            }
+        if (toAdd.isNotEmpty()) {
+            saveSafeVaultEntries(existing + toAdd)
+        }
+    }
+
+    fun clearSafeVaultEntries() {
+        saveSafeVaultEntries(emptyList())
+    }
+
     private fun prefKeyFor(provider: AiProvider): String = when (provider) {
         AiProvider.GEMINI -> KEY_GEMINI_API_KEY
         AiProvider.CHATGPT -> KEY_OPENAI_API_KEY

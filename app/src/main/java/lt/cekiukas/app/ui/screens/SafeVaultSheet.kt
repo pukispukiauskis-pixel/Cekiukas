@@ -82,10 +82,22 @@ internal fun ProtectedSafeVaultSheet(
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val isDark = ForestColors.IsDark
     val gold = ForestColors.ChampagneGold
     val mint = ForestColors.Mint
     val emerald = ForestColors.Emerald
     val coral = ForestColors.Coral
+    val sheetBg = if (isDark) Color(0xFF06110C) else ForestColors.Background
+    val panelGradient = if (isDark) {
+        listOf(Color(0xFF0A1712), Color(0xFF06100C))
+    } else {
+        listOf(Color(0xFFFFFFFF), Color(0xFFF3F8F5))
+    }
+    val innerSurfaceBg = if (isDark) Color(0xFF06110C) else Color(0xFFF2F7F4)
+    val primaryText = if (isDark) Color.White else ForestColors.TextPrimary
+    val subtleDivider = if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.08f)
+    val subtleStroke = if (isDark) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.14f)
+    val closeBtnBg = if (isDark) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.06f)
 
     var goalTitle by remember { mutableStateOf("") }
     var amountText by remember { mutableStateOf("") }
@@ -105,8 +117,8 @@ internal fun ProtectedSafeVaultSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color(0xFF06110C),
-        scrimColor = Color.Black.copy(alpha = 0.70f),
+        containerColor = sheetBg,
+        scrimColor = Color.Black.copy(alpha = if (isDark) 0.70f else 0.45f),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         dragHandle = {
             Box(
@@ -128,17 +140,13 @@ internal fun ProtectedSafeVaultSheet(
                         listOf(
                             gold.copy(alpha = 0.55f),
                             emerald.copy(alpha = 0.30f),
-                            Color.White.copy(alpha = 0.08f)
+                            subtleDivider
                         )
                     ),
                     shape = RoundedCornerShape(24.dp)
                 )
                 .clip(RoundedCornerShape(24.dp))
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Color(0xFF0A1712), Color(0xFF06100C))
-                    )
-                )
+                .background(Brush.verticalGradient(panelGradient))
                 .navigationBarsPadding()
                 .imePadding()
                 .verticalScroll(rememberScrollState())
@@ -160,7 +168,7 @@ internal fun ProtectedSafeVaultSheet(
                         modifier = Modifier
                             .size(36.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFF06110C))
+                            .background(innerSurfaceBg)
                             .border(1.dp, gold.copy(alpha = 0.65f), CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
@@ -176,7 +184,7 @@ internal fun ProtectedSafeVaultSheet(
                             text = "Apsaugotas seifas",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White,
+                            color = primaryText,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -191,7 +199,7 @@ internal fun ProtectedSafeVaultSheet(
                     modifier = Modifier
                         .size(34.dp)
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.06f))
+                        .background(closeBtnBg)
                         .pressScaleClickable(pressedScale = 0.90f, onClick = onDismiss),
                     contentAlignment = Alignment.Center
                 ) {
@@ -219,7 +227,7 @@ internal fun ProtectedSafeVaultSheet(
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(16.dp))
-                        .background(Color(0xFF06110C))
+                        .background(innerSurfaceBg)
                         .border(1.dp, emerald.copy(alpha = 0.40f), RoundedCornerShape(16.dp))
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(3.dp)
@@ -246,7 +254,7 @@ internal fun ProtectedSafeVaultSheet(
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(16.dp))
-                        .background(Color(0xFF06110C))
+                        .background(innerSurfaceBg)
                         .border(1.dp, gold.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(3.dp)
@@ -281,14 +289,14 @@ internal fun ProtectedSafeVaultSheet(
                 }
             }
 
-            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+            HorizontalDivider(color = subtleDivider)
 
             // Greitas atidėjimas
             Text(
                 text = "Greitas atidėjimas",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
-                color = Color.White
+                color = primaryText
             )
 
             // Greito tikslo kapsulės
@@ -303,10 +311,10 @@ internal fun ProtectedSafeVaultSheet(
                     Box(
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(if (selected) emerald.copy(alpha = 0.22f) else Color(0xFF06110C))
+                            .background(if (selected) emerald.copy(alpha = 0.22f) else innerSurfaceBg)
                             .border(
                                 width = 1.dp,
-                                color = if (selected) gold.copy(alpha = 0.80f) else Color.White.copy(alpha = 0.16f),
+                                color = if (selected) gold.copy(alpha = 0.80f) else subtleStroke,
                                 shape = CircleShape
                             )
                             .pressScaleClickable(pressedScale = 0.94f) { goalTitle = preset }
@@ -316,7 +324,7 @@ internal fun ProtectedSafeVaultSheet(
                             text = preset,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (selected) gold else ForestColors.TextPrimary,
+                            color = if (selected) gold else primaryText,
                             maxLines = 1
                         )
                     }
@@ -331,14 +339,14 @@ internal fun ProtectedSafeVaultSheet(
                 singleLine = true,
                 shape = RoundedCornerShape(16.dp),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White,
+                    focusedTextColor = primaryText,
+                    unfocusedTextColor = primaryText,
                     focusedBorderColor = gold.copy(alpha = 0.85f),
-                    unfocusedBorderColor = Color.White.copy(alpha = 0.18f),
+                    unfocusedBorderColor = subtleStroke,
                     focusedLabelColor = gold,
                     unfocusedLabelColor = ForestColors.TextSecondary,
-                    focusedContainerColor = Color(0xFF06110C),
-                    unfocusedContainerColor = Color(0xFF06110C),
+                    focusedContainerColor = innerSurfaceBg,
+                    unfocusedContainerColor = innerSurfaceBg,
                     cursorColor = gold
                 ),
                 modifier = Modifier.fillMaxWidth()
@@ -355,15 +363,15 @@ internal fun ProtectedSafeVaultSheet(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 shape = RoundedCornerShape(16.dp),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White,
+                    focusedTextColor = primaryText,
+                    unfocusedTextColor = primaryText,
                     focusedBorderColor = gold.copy(alpha = 0.85f),
-                    unfocusedBorderColor = Color.White.copy(alpha = 0.18f),
+                    unfocusedBorderColor = subtleStroke,
                     errorBorderColor = coral,
                     focusedLabelColor = gold,
                     unfocusedLabelColor = ForestColors.TextSecondary,
-                    focusedContainerColor = Color(0xFF06110C),
-                    unfocusedContainerColor = Color(0xFF06110C),
+                    focusedContainerColor = innerSurfaceBg,
+                    unfocusedContainerColor = innerSurfaceBg,
                     cursorColor = gold
                 ),
                 modifier = Modifier.fillMaxWidth()
@@ -380,10 +388,10 @@ internal fun ProtectedSafeVaultSheet(
                         modifier = Modifier
                             .weight(1f)
                             .clip(CircleShape)
-                            .background(Color(0xFF06110C))
+                            .background(innerSurfaceBg)
                             .border(
                                 width = 1.dp,
-                                color = if (enabled) gold.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.10f),
+                                color = if (enabled) gold.copy(alpha = 0.45f) else subtleDivider,
                                 shape = CircleShape
                             )
                             .pressScaleClickable(enabled = enabled, pressedScale = 0.94f) {
@@ -431,7 +439,7 @@ internal fun ProtectedSafeVaultSheet(
                 colors = ButtonDefaults.buttonColors(
                     containerColor = gold,
                     contentColor = Color(0xFF04120C),
-                    disabledContainerColor = Color.White.copy(alpha = 0.10f),
+                    disabledContainerColor = if (isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.08f),
                     disabledContentColor = ForestColors.TextSecondary
                 ),
                 shape = CircleShape,
@@ -452,13 +460,13 @@ internal fun ProtectedSafeVaultSheet(
             }
 
             // Užrakintų tikslų sąrašas šiam mėnesiui
-            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+            HorizontalDivider(color = subtleDivider)
 
             Text(
                 text = "Užrakinti tikslai (${entries.size})",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
-                color = Color.White
+                color = primaryText
             )
 
             if (entries.isEmpty()) {
@@ -469,9 +477,7 @@ internal fun ProtectedSafeVaultSheet(
                 )
             } else {
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 220.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     entries.forEach { entry ->
@@ -479,7 +485,7 @@ internal fun ProtectedSafeVaultSheet(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(16.dp))
-                                .background(Color(0xFF06110C))
+                                .background(innerSurfaceBg)
                                 .border(1.dp, gold.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -495,7 +501,7 @@ internal fun ProtectedSafeVaultSheet(
                                 text = entry.title,
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.SemiBold,
-                                color = Color.White,
+                                color = primaryText,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)

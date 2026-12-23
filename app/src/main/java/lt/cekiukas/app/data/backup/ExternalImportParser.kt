@@ -2,6 +2,7 @@ package lt.cekiukas.app.data.backup
 
 import android.net.Uri
 import androidx.room.withTransaction
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -117,6 +118,8 @@ class ExternalImportParser(
 
         val raw = try {
             backupExportService.readTextFromUri(uri)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             return@withContext ExternalFileInspection.Unrecognized(
                 "Nepavyko perskaityti pasirinkto failo: ${e.localizedMessage ?: "nežinoma klaida"}"
@@ -195,6 +198,20 @@ class ExternalImportParser(
         val records = mutableListOf<ImportedTransactionRecord>()
         var invalidCount = 0
 
+        // Jei tipo stulpelio nėra, patikriname ar CSV turi tiek teigiamų, tiek neigiamų sumų (pvz. banko išrašas)
+        val hasMixedSigns = if (mapping.typeCol < 0) {
+            var hasPos = false
+            var hasNeg = false
+            for (row in table.rows) {
+                val amt = parseFlexibleNumber(row.getOrNull(mapping.amountCol)?.trim().orEmpty()) ?: continue
+                if (amt > 0.0) hasPos = true else if (amt < 0.0) hasNeg = true
+                if (hasPos && hasNeg) break
+            }
+            hasPos && hasNeg
+        } else {
+            false
+        }
+
         for (row in table.rows) {
             val rawAmount = row.getOrNull(mapping.amountCol)?.trim().orEmpty()
             val signedAmount = parseFlexibleNumber(rawAmount)
@@ -210,7 +227,7 @@ class ExternalImportParser(
             val isIncome = when {
                 rawType.contains("pajam") || rawType.contains("income") || rawType == "credit" || rawType == "+" -> true
                 rawType.contains("išlaid") || rawType.contains("islaid") || rawType.contains("expense") || rawType == "debit" || rawType == "-" -> false
-                signedAmount < 0.0 -> false
+                hasMixedSigns -> signedAmount > 0.0
                 else -> false
             }
 
@@ -242,7 +259,7 @@ class ExternalImportParser(
         records: List<ImportedTransactionRecord>,
         invalidRowsSkipped: Int = 0
     ): Result<ExternalImportReport> = withContext(Dispatchers.IO) {
-        runCatching {
+        try {
             var receiptsAdded = 0
             var incomesAdded = 0
             var duplicatesSkipped = 0
@@ -316,12 +333,18 @@ class ExternalImportParser(
                 }
             }
 
-            ExternalImportReport(
-                receiptsAdded = receiptsAdded,
-                incomesAdded = incomesAdded,
-                duplicatesSkipped = duplicatesSkipped,
-                invalidRowsSkipped = invalidRowsSkipped
+            Result.success(
+                ExternalImportReport(
+                    receiptsAdded = receiptsAdded,
+                    incomesAdded = incomesAdded,
+                    duplicatesSkipped = duplicatesSkipped,
+                    invalidRowsSkipped = invalidRowsSkipped
+                )
             )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Result.failure(e)
         }
     }
 

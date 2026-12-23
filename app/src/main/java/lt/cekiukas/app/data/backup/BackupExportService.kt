@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.core.content.FileProvider
 import androidx.room.withTransaction
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -21,6 +22,7 @@ import lt.cekiukas.app.data.local.InflationItemEntity
 import lt.cekiukas.app.data.local.ReceiptEntity
 import lt.cekiukas.app.data.local.ReceiptItemEntity
 import lt.cekiukas.app.data.local.RecurringEntryEntity
+import lt.cekiukas.app.data.local.SafeVaultEntry
 import lt.cekiukas.app.data.local.SecurePreferences
 import lt.cekiukas.app.data.local.ShoppingListItemEntity
 import lt.cekiukas.app.data.model.CategoryCatalog
@@ -78,7 +80,17 @@ data class BackupSettings(
     val accumulatedDeposit: Double = 0.0,
     val reserveRecurringBills: Boolean = true,
     val pinnedShelfProducts: List<String> = emptyList(),
-    val categoryLimits: Map<String, Double> = emptyMap()
+    val categoryLimits: Map<String, Double> = emptyMap(),
+    val safeVaultEntries: List<BackupSafeVaultEntry> = emptyList()
+)
+
+@Serializable
+data class BackupSafeVaultEntry(
+    val id: String = "",
+    val monthKey: String,
+    val title: String,
+    val amount: Double,
+    val createdAt: Long = System.currentTimeMillis()
 )
 
 @Serializable
@@ -340,7 +352,16 @@ class BackupExportService(
                 accumulatedDeposit = s.accumulatedDeposit,
                 reserveRecurringBills = s.reserveRecurringBills,
                 pinnedShelfProducts = s.pinnedShelfProducts.sorted(),
-                categoryLimits = s.categoryLimits
+                categoryLimits = s.categoryLimits,
+                safeVaultEntries = securePreferences.safeVaultEntriesFlow.value.map { entry ->
+                    BackupSafeVaultEntry(
+                        id = entry.id,
+                        monthKey = entry.monthKey,
+                        title = entry.title,
+                        amount = entry.amount,
+                        createdAt = entry.createdAt
+                    )
+                }
             ),
             categories = categoryTree.map { node ->
                 BackupCategory(
@@ -438,7 +459,7 @@ class BackupExportService(
     }
 
     suspend fun writeBackupToUri(targetUri: Uri): Result<Int> = withContext(Dispatchers.IO) {
-        runCatching {
+        try {
             val prepared = prepareBackupArchive()
             val out = context.contentResolver.openOutputStream(targetUri, "wt")
                 ?: context.contentResolver.openOutputStream(targetUri)
@@ -446,19 +467,27 @@ class BackupExportService(
             out.use { stream ->
                 writeZipArchiveToStream(prepared, stream)
             }
-            prepared.imageEntries.size
+            Result.success(prepared.imageEntries.size)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Result.failure(e)
         }
     }
 
     suspend fun createShareableBackupFile(): Result<Pair<File, Int>> = withContext(Dispatchers.IO) {
-        runCatching {
+        try {
             val prepared = prepareBackupArchive()
             val dir = File(context.cacheDir, "exports").apply { if (!exists()) mkdirs() }
             val file = File(dir, defaultBackupFileName())
             file.outputStream().use { stream ->
                 writeZipArchiveToStream(prepared, stream)
             }
-            file to prepared.imageEntries.size
+            Result.success(file to prepared.imageEntries.size)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Result.failure(e)
         }
     }
 
@@ -501,8 +530,8 @@ class BackupExportService(
     }
 
     suspend fun parseCekiukasBackupFromUri(uri: Uri): Result<ParsedBackupPackage> = withContext(Dispatchers.IO) {
-        runCatching {
-            if (isZipUri(uri)) {
+        try {
+            val pkg = if (isZipUri(uri)) {
                 parseZipBackupFromUri(uri)
             } else {
                 val raw = readTextFromUri(uri)
@@ -517,6 +546,11 @@ class BackupExportService(
                     imageEntryCount = 0
                 )
             }
+            Result.success(pkg)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Result.failure(e)
         }
     }
 
@@ -705,6 +739,11 @@ class BackupExportService(
                     ruleDao.deleteAll()
                     inflationDao.deleteAll()
                     shoppingDao.deleteAll()
+
+                    // Išvalome senas nuotraukas vidinėje atmintyje prieš atkuriant naujas iš archyvo
+                    listOf("receipt_images", "warranties", "expense_attachments").forEach { dirName ->
+                        runCatching { File(context.filesDir, dirName).deleteRecursively() }
+                    }
 
                     // Categories & subcategories
                     if (backup.categories.isNotEmpty()) {
@@ -1058,6 +1097,17 @@ class BackupExportService(
                 securePreferences.setAccumulatedDeposit(bs.accumulatedDeposit)
                 securePreferences.setReserveRecurringBills(bs.reserveRecurringBills)
                 securePreferences.setPinnedShelfProducts(bs.pinnedShelfProducts.toSet())
+                securePreferences.replaceSafeVaultEntries(
+                    bs.safeVaultEntries.map { entry ->
+                        SafeVaultEntry(
+                            id = entry.id,
+                            monthKey = entry.monthKey,
+                            title = entry.title,
+                            amount = entry.amount,
+                            createdAt = entry.createdAt
+                        )
+                    }
+                )
                 if (bs.categoryLimits.isNotEmpty()) {
                     securePreferences.saveCategoryLimits(bs.categoryLimits)
                 } else {
@@ -1078,6 +1128,19 @@ class BackupExportService(
                 if (bs.pinnedShelfProducts.isNotEmpty()) {
                     securePreferences.setPinnedShelfProducts(
                         currentSettings.pinnedShelfProducts + bs.pinnedShelfProducts
+                    )
+                }
+                if (bs.safeVaultEntries.isNotEmpty()) {
+                    securePreferences.mergeSafeVaultEntries(
+                        bs.safeVaultEntries.map { entry ->
+                            SafeVaultEntry(
+                                id = entry.id,
+                                monthKey = entry.monthKey,
+                                title = entry.title,
+                                amount = entry.amount,
+                                createdAt = entry.createdAt
+                            )
+                        }
                     )
                 }
                 if (bs.categoryLimits.isNotEmpty()) {
@@ -1102,6 +1165,8 @@ class BackupExportService(
                     imagesRestored = restoredImageCache.size
                 )
             )
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         } finally {
@@ -1112,7 +1177,7 @@ class BackupExportService(
     // ---------- Finansinių duomenų išvalymas (Reset) – neliečiant nustatymų ----------
 
     suspend fun resetFinancialData(): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
+        try {
             val pendingFiles = database.pendingReceiptDao().getAll().map { it.filePath }
             val receiptImagePaths = database.receiptDao().getAllReceiptsWithItems().flatMap { entry ->
                 listOfNotNull(
@@ -1140,8 +1205,14 @@ class BackupExportService(
                 }
             }
 
-            // Nunuliname tik sukauptos taros likutį – visi kiti nustatymai, API raktai, kategorijos ir taisyklės lieka nepaliesti
+            // Nunuliname sukauptos taros likutį ir užrakintus „Apsaugoto seifo“ tikslus – kiti nustatymai, API raktai, kategorijos ir taisyklės lieka nepaliesti
             securePreferences.resetAccumulatedDeposit()
+            securePreferences.clearSafeVaultEntries()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Result.failure(e)
         }
     }
 
@@ -1224,16 +1295,25 @@ class BackupExportService(
     }
 
     suspend fun writeCsvToUri(targetUri: Uri, type: CsvExportType): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
+        try {
             val csv = buildCsvString(type)
             writeUtf8ToUri(targetUri, csv, includeBom = true)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Result.failure(e)
         }
     }
 
     suspend fun createShareableCsvFile(type: CsvExportType): Result<File> = withContext(Dispatchers.IO) {
-        runCatching {
+        try {
             val csv = buildCsvString(type)
-            writeExportCacheFile(defaultCsvFileName(type), csv, includeBom = true)
+            Result.success(writeExportCacheFile(defaultCsvFileName(type), csv, includeBom = true))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Result.failure(e)
         }
     }
 

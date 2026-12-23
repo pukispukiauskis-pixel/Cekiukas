@@ -74,6 +74,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import lt.cekiukas.app.data.model.CategoryCatalog
+import lt.cekiukas.app.ui.components.AutoResizeAmountText
 import lt.cekiukas.app.ui.components.CategoryIconCircle
 import lt.cekiukas.app.ui.components.CategoryPickerDialog
 import lt.cekiukas.app.ui.components.ForestCard
@@ -357,12 +358,12 @@ fun UtilityBillScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = ForestColors.TextSecondary
                             )
-                            Text(
+                            AutoResizeAmountText(
                                 text = Formatters.formatEur(parsedAmount),
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = if (parsedAmount > 0.0) ForestColors.Mint else ForestColors.TextPrimary,
-                                maxLines = 1
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
                         Button(

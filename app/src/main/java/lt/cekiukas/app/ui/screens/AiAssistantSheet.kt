@@ -818,11 +818,27 @@ internal fun AiFinanceAssistantSheet(
         label = "micScale"
     )
 
+    val isDark = ForestColors.IsDark
+    val sheetBg = if (isDark) Color(0xFF06110C) else ForestColors.Background
+    val panelGradient = if (isDark) {
+        listOf(Color(0xFF0A1712), Color(0xFF06100C))
+    } else {
+        listOf(Color(0xFFFFFFFF), Color(0xFFF3F8F5))
+    }
+    val innerCardBg = if (isDark) Color(0xFF0A1913).copy(alpha = 0.85f) else Color(0xFFF2F7F4)
+    val chipBg = if (isDark) Color.White.copy(alpha = 0.06f) else Color(0xFFEBF3EE)
+    val aiBubbleBg = if (isDark) Color(0xFF0E2119) else Color(0xFFEAF3EE)
+    val pillIdleBg = if (isDark) Color(0xFF0A1712) else Color(0xFFFFFFFF)
+    val inputBg = if (isDark) Color(0xFF0A1913) else Color(0xFFF2F7F4)
+    val primaryText = if (isDark) Color.White else ForestColors.TextPrimary
+    val subtleStroke = if (isDark) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.14f)
+    val errorTextColor = if (isDark) Color(0xFFFCA5A5) else Color(0xFFB91C1C)
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color(0xFF06110C),
-        scrimColor = Color.Black.copy(alpha = 0.68f),
+        containerColor = sheetBg,
+        scrimColor = Color.Black.copy(alpha = if (isDark) 0.68f else 0.45f),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         dragHandle = {
             Box(
@@ -844,17 +860,13 @@ internal fun AiFinanceAssistantSheet(
                         listOf(
                             gold.copy(alpha = 0.45f),
                             emerald.copy(alpha = 0.35f),
-                            Color.White.copy(alpha = 0.08f)
+                            if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f)
                         )
                     ),
                     shape = RoundedCornerShape(24.dp)
                 )
                 .clip(RoundedCornerShape(24.dp))
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Color(0xFF0A1712), Color(0xFF06100C))
-                    )
-                )
+                .background(Brush.verticalGradient(panelGradient))
                 .navigationBarsPadding()
                 .imePadding()
                 .padding(16.dp)
@@ -880,7 +892,7 @@ internal fun AiFinanceAssistantSheet(
                             text = "DI finansų asistentas",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White
+                            color = primaryText
                         )
                         Text(
                             text = "$monthLabel · Gemini",
@@ -893,7 +905,7 @@ internal fun AiFinanceAssistantSheet(
                     modifier = Modifier
                         .size(34.dp)
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.07f))
+                        .background(if (isDark) Color.White.copy(alpha = 0.07f) else Color.Black.copy(alpha = 0.06f))
                         .pressScaleClickable(pressedScale = 0.90f, onClick = onDismiss),
                     contentAlignment = Alignment.Center
                 ) {
@@ -913,7 +925,7 @@ internal fun AiFinanceAssistantSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(18.dp))
-                    .background(Color(0xFF0A1913).copy(alpha = 0.85f))
+                    .background(innerCardBg)
                     .border(
                         width = 1.dp,
                         brush = Brush.horizontalGradient(
@@ -940,7 +952,7 @@ internal fun AiFinanceAssistantSheet(
                         modifier = Modifier
                             .clip(CircleShape)
                             .background(
-                                if (summarySpeaking) emerald.copy(alpha = 0.22f) else Color(0xFF0A1712)
+                                if (summarySpeaking) emerald.copy(alpha = 0.22f) else pillIdleBg
                             )
                             .border(
                                 1.dp,
@@ -1012,7 +1024,7 @@ internal fun AiFinanceAssistantSheet(
                     Box(
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.06f))
+                            .background(chipBg)
                             .border(1.dp, emerald.copy(alpha = 0.30f), CircleShape)
                             .pressScaleClickable(pressedScale = 0.95f) { submitQuestion(prompt) }
                             .padding(horizontal = 12.dp, vertical = 7.dp)
@@ -1069,9 +1081,9 @@ internal fun AiFinanceAssistantSheet(
                                 )
                                 .background(
                                     when {
-                                        msg.isUser -> emerald.copy(alpha = 0.22f)
+                                        msg.isUser -> emerald.copy(alpha = if (isDark) 0.22f else 0.14f)
                                         msg.isError -> Color(0xFFEF4444).copy(alpha = 0.14f)
-                                        else -> Color(0xFF0E2119)
+                                        else -> aiBubbleBg
                                     }
                                 )
                                 .border(
@@ -1094,14 +1106,14 @@ internal fun AiFinanceAssistantSheet(
                             Text(
                                 text = msg.text,
                                 style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                                color = if (msg.isError) Color(0xFFFCA5A5) else Color.White
+                                color = if (msg.isError) errorTextColor else primaryText
                             )
                             if (!msg.isUser && !msg.isError) {
                                 Row(
                                     modifier = Modifier
                                         .clip(CircleShape)
                                         .background(
-                                            if (isSpeakingThis) emerald.copy(alpha = 0.22f) else Color(0xFF0A1712)
+                                            if (isSpeakingThis) emerald.copy(alpha = 0.22f) else pillIdleBg
                                         )
                                         .border(
                                             1.dp,
@@ -1221,12 +1233,12 @@ internal fun AiFinanceAssistantSheet(
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                     keyboardActions = KeyboardActions(onSend = { submitQuestion(inputText) }),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
+                        focusedTextColor = primaryText,
+                        unfocusedTextColor = primaryText,
                         focusedBorderColor = mint.copy(alpha = 0.70f),
-                        unfocusedBorderColor = Color.White.copy(alpha = 0.18f),
-                        focusedContainerColor = Color(0xFF0A1913),
-                        unfocusedContainerColor = Color(0xFF0A1913),
+                        unfocusedBorderColor = subtleStroke,
+                        focusedContainerColor = inputBg,
+                        unfocusedContainerColor = inputBg,
                         cursorColor = gold
                     ),
                     modifier = Modifier.weight(1f)
@@ -1241,8 +1253,10 @@ internal fun AiFinanceAssistantSheet(
                         .background(
                             if (isListening) {
                                 Brush.radialGradient(listOf(Color(0xFFEF4444), Color(0xFFB91C1C)))
-                            } else {
+                            } else if (isDark) {
                                 Brush.radialGradient(listOf(Color(0xFF0F241C), Color(0xFF06110C)))
+                            } else {
+                                Brush.radialGradient(listOf(Color(0xFFFFFFFF), Color(0xFFE7F2EC)))
                             }
                         )
                         .border(
@@ -1270,13 +1284,15 @@ internal fun AiFinanceAssistantSheet(
                         .background(
                             if (canSend) {
                                 Brush.horizontalGradient(listOf(Color(0xFF2ED188), Color(0xFF059669)))
-                            } else {
+                            } else if (isDark) {
                                 Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0.08f), Color.White.copy(alpha = 0.05f)))
+                            } else {
+                                Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.06f), Color.Black.copy(alpha = 0.04f)))
                             }
                         )
                         .border(
                             width = 1.dp,
-                            color = if (canSend) Color.White.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.14f),
+                            color = if (canSend) Color.White.copy(alpha = 0.45f) else subtleStroke,
                             shape = CircleShape
                         )
                         .pressScaleClickable(pressedScale = 0.92f) {
