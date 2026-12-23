@@ -1,6 +1,10 @@
 package lt.cekiukas.app
 
 import android.app.Application
+import coil.ImageLoader
+import coil.ImageLoaderFactory
+import coil.disk.DiskCache
+import coil.memory.MemoryCache
 import lt.cekiukas.app.data.backup.BackupExportService
 import lt.cekiukas.app.data.backup.ExternalImportParser
 import lt.cekiukas.app.data.local.CekiukasDatabase
@@ -8,8 +12,9 @@ import lt.cekiukas.app.data.local.SecurePreferences
 import lt.cekiukas.app.data.remote.AppUpdateService
 import lt.cekiukas.app.data.remote.GeminiReceiptService
 import lt.cekiukas.app.data.repository.ReceiptRepository
+import java.io.File
 
-class CekiukasApplication : Application() {
+class CekiukasApplication : Application(), ImageLoaderFactory {
 
     lateinit var database: CekiukasDatabase
         private set
@@ -63,5 +68,23 @@ class CekiukasApplication : Application() {
             backupExportService = backupExportService,
             database = database
         )
+    }
+
+    override fun newImageLoader(): ImageLoader {
+        return ImageLoader.Builder(this)
+            .diskCache {
+                DiskCache.Builder()
+                    .directory(File(cacheDir, "store_logo_cache"))
+                    .maxSizeBytes(25L * 1024L * 1024L)
+                    .build()
+            }
+            .memoryCache {
+                MemoryCache.Builder(this)
+                    .maxSizePercent(0.20)
+                    .build()
+            }
+            .respectCacheHeaders(false)
+            .crossfade(true)
+            .build()
     }
 }

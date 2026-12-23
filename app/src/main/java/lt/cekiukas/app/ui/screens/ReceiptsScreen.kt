@@ -72,6 +72,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import lt.cekiukas.app.data.local.IncomeEntity
 import lt.cekiukas.app.data.local.ReceiptWithItems
+import lt.cekiukas.app.data.model.CategoryCatalog
+import lt.cekiukas.app.data.model.StoreBrandResolver
 import lt.cekiukas.app.ui.DayGroup
 import lt.cekiukas.app.ui.HomeUiState
 import lt.cekiukas.app.ui.TimelineEntry
@@ -81,6 +83,7 @@ import lt.cekiukas.app.ui.components.InteractiveReceiptCalendarDialog
 import lt.cekiukas.app.ui.components.PeriodSwitcher
 import lt.cekiukas.app.ui.components.ReceiptStoreAvatar
 import lt.cekiukas.app.ui.components.StoreBadge
+import lt.cekiukas.app.ui.components.StoreLogoAvatar
 import lt.cekiukas.app.ui.resolvePrimaryCategory
 import lt.cekiukas.app.ui.theme.ForestColors
 import lt.cekiukas.app.ui.theme.LocalAppStrings
@@ -592,11 +595,21 @@ private fun ReceiptsItemRow(entry: TimelineEntry.Receipt, onClick: () -> Unit) {
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        ReceiptStoreAvatar(
-            storeName = receipt.storeName,
-            primaryCategory = entry.data.resolvePrimaryCategory(),
-            isWithoutReceipt = receipt.isWithoutReceipt
-        )
+        val primaryCat = entry.data.resolvePrimaryCategory()
+        val hasBrand = remember(receipt.storeName) { StoreBrandResolver.resolve(receipt.storeName) != null }
+        if (hasBrand || !receipt.isWithoutReceipt) {
+            StoreLogoAvatar(
+                storeName = receipt.storeName,
+                categoryIcon = CategoryCatalog.definitionFor(primaryCat).icon,
+                size = 40.dp
+            )
+        } else {
+            ReceiptStoreAvatar(
+                storeName = receipt.storeName,
+                primaryCategory = primaryCat,
+                isWithoutReceipt = receipt.isWithoutReceipt
+            )
+        }
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(

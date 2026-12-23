@@ -99,6 +99,7 @@ import lt.cekiukas.app.data.model.ProductPriceNormalizer
 import lt.cekiukas.app.ui.components.AutoResizeAmountText
 import lt.cekiukas.app.ui.components.ForestCard
 import lt.cekiukas.app.ui.components.ScreenHeader
+import lt.cekiukas.app.ui.components.StoreLogoAvatar
 import lt.cekiukas.app.ui.theme.ForestColors
 import lt.cekiukas.app.ui.theme.LocalAppStrings
 import lt.cekiukas.app.util.Formatters
@@ -576,6 +577,11 @@ fun ShelfScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
+                            StoreLogoAvatar(
+                                storeName = entry.receipt.storeName,
+                                size = 34.dp
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = entry.receipt.storeName,
@@ -1345,6 +1351,11 @@ private fun ShelfDetailScreen(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    StoreLogoAvatar(
+                        storeName = point.storeName,
+                        size = 34.dp
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = point.rawName,

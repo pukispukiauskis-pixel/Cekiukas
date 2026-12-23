@@ -7,6 +7,7 @@ import lt.cekiukas.app.data.local.ReceiptEntity
 import lt.cekiukas.app.data.local.ReceiptWithItems
 import lt.cekiukas.app.data.model.CategoryCatalog
 import lt.cekiukas.app.data.model.ProductDictionary
+import lt.cekiukas.app.data.model.StoreBrandResolver
 import lt.cekiukas.app.util.Formatters
 import java.time.LocalDate
 import java.time.YearMonth
@@ -651,7 +652,7 @@ object StatisticsEngine {
         val denom = grandTotal.coerceAtLeast(0.01)
 
         val grouped = receipts
-            .groupBy { it.receipt.storeName.trim().ifBlank { "Parduotuvė" } }
+            .groupBy { StoreBrandResolver.canonicalDisplayName(it.receipt.storeName) }
             .entries
             .map { (name, list) ->
                 val sum = list.sumOf { effectiveReceiptCost(it.receipt, includeLoyalty) }

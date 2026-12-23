@@ -61,6 +61,7 @@ import lt.cekiukas.app.ui.ShelfInflationInsight
 import lt.cekiukas.app.ui.StoreDuelEntry
 import lt.cekiukas.app.ui.components.AutoResizeAmountText
 import lt.cekiukas.app.ui.components.ForestCard
+import lt.cekiukas.app.ui.components.StoreLogoAvatar
 import lt.cekiukas.app.ui.theme.ForestColors
 import java.util.Locale
 
@@ -288,6 +289,11 @@ fun ShelfCheapestStoreCard(
                             .padding(vertical = 10.dp, horizontal = 2.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        StoreLogoAvatar(
+                            storeName = duel.storeName,
+                            size = 30.dp
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
                         Text(
                             text = duel.storeName,
                             style = MaterialTheme.typography.titleSmall,

@@ -124,6 +124,7 @@ import lt.cekiukas.app.data.local.ReceiptWithItems
 import lt.cekiukas.app.data.local.RecurringEntryEntity
 import lt.cekiukas.app.data.local.SafeVaultEntry
 import lt.cekiukas.app.data.model.CategoryCatalog
+import lt.cekiukas.app.data.model.StoreBrandResolver
 import lt.cekiukas.app.ui.BudgetSummary
 import lt.cekiukas.app.ui.CategoryLimitAlert
 import lt.cekiukas.app.ui.HomeUiState
@@ -134,6 +135,7 @@ import lt.cekiukas.app.ui.components.CekiukasEmblem
 import lt.cekiukas.app.ui.components.GlassCard
 import lt.cekiukas.app.ui.components.InteractiveReceiptCalendarDialog
 import lt.cekiukas.app.ui.components.LocalParallaxTilt
+import lt.cekiukas.app.ui.components.StoreLogoAvatar
 import lt.cekiukas.app.ui.components.pressScaleClickable
 import lt.cekiukas.app.ui.resolvePrimaryCategory
 import lt.cekiukas.app.ui.theme.ForestColors
@@ -1908,12 +1910,21 @@ private fun RecentExpenseSheetRow(
             .padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        CategoryGlassIconCircle(
-            storeName = receipt.storeName,
-            primaryCategory = primaryCat,
-            isWithoutReceipt = receipt.isWithoutReceipt,
-            size = 42.dp
-        )
+        val hasBrand = remember(receipt.storeName) { StoreBrandResolver.resolve(receipt.storeName) != null }
+        if (hasBrand || !receipt.isWithoutReceipt) {
+            StoreLogoAvatar(
+                storeName = receipt.storeName,
+                categoryIcon = CategoryCatalog.definitionFor(primaryCat).icon,
+                size = 42.dp
+            )
+        } else {
+            CategoryGlassIconCircle(
+                storeName = receipt.storeName,
+                primaryCategory = primaryCat,
+                isWithoutReceipt = receipt.isWithoutReceipt,
+                size = 42.dp
+            )
+        }
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(

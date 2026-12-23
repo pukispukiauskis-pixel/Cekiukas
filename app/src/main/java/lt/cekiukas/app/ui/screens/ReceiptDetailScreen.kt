@@ -72,6 +72,7 @@ import lt.cekiukas.app.data.model.CategoryCatalog
 import lt.cekiukas.app.ui.components.CategoryChipBadge
 import lt.cekiukas.app.ui.components.CategoryIconCircle
 import lt.cekiukas.app.ui.components.CategoryPickerDialog
+import lt.cekiukas.app.ui.components.StoreLogoAvatar
 import lt.cekiukas.app.ui.resolvePrimaryCategory
 import lt.cekiukas.app.ui.theme.ForestColors
 import lt.cekiukas.app.util.Formatters
@@ -226,21 +227,34 @@ fun ReceiptDetailScreen(
                             .fillMaxWidth()
                             .padding(20.dp)
                     ) {
-                        Text(
-                            text = receipt.storeName,
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = if (receipt.isWithoutReceipt) {
-                                "${Formatters.formatDateLt(receipt.dateIso)} · Išlaida be čekio"
-                            } else {
-                                Formatters.formatDateLt(receipt.dateIso)
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            StoreLogoAvatar(
+                                storeName = receipt.storeName,
+                                categoryIcon = catDef.icon,
+                                size = 46.dp
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = receipt.storeName,
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = if (receipt.isWithoutReceipt) {
+                                        "${Formatters.formatDateLt(receipt.dateIso)} · Išlaida be čekio"
+                                    } else {
+                                        Formatters.formatDateLt(receipt.dateIso)
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                                )
+                            }
+                        }
                         Spacer(modifier = Modifier.height(12.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),

@@ -112,6 +112,7 @@ import lt.cekiukas.app.ui.components.ForestDatePickerDialog
 import lt.cekiukas.app.ui.components.GlassCard
 import lt.cekiukas.app.ui.components.LocalParallaxTilt
 import lt.cekiukas.app.ui.components.ScreenHeader
+import lt.cekiukas.app.ui.components.StoreLogoAvatar
 import lt.cekiukas.app.ui.components.pressScaleClickable
 import lt.cekiukas.app.ui.theme.ForestColors
 import lt.cekiukas.app.ui.theme.LocalAppStrings
@@ -2489,9 +2490,14 @@ private fun StoreSpendingCard(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(12.dp)
+                            .size(10.dp)
                             .clip(CircleShape)
                             .background(storeColor)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    StoreLogoAvatar(
+                        storeName = store.storeName,
+                        size = 36.dp
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
